@@ -881,11 +881,17 @@ namespace Ciel.Conversation
             // 受信が止まる（TrackUnsubscribed で _voiceStream が片付く）のを待つ。来なくても 2 秒で先へ進む
             var until = Time.realtimeSinceStartup + 2f;
             while ((_voiceStream != null || _aizuchiStream != null) && Time.realtimeSinceStartup < until) yield return null;
-            // 再生が止まるまで少しかかることがあるので、1 秒のあいだ選び直す
+            // 再生が止まるまで少しかかることがあるので、選び直し続ける
             var ok = false;
-            until = Time.realtimeSinceStartup + 1f;
+            var started = Time.realtimeSinceStartup;
+            var attempts = 0;
+            until = started + 10f;
             while (!(ok = TrySetSpeaker(_pendingSpeaker.guid, _pendingSpeaker.name, warn: false)) && Time.realtimeSinceStartup < until)
-                yield return null;
+            {
+                attempts++;
+                yield return new WaitForSecondsRealtime(0.1f);
+            }
+            Trace($"スピーカーの切り替え：{(ok ? "できた" : "できない")}（{Time.realtimeSinceStartup - started:0.00} 秒、{attempts} 回）");
             if (!ok) TrySetSpeaker(_pendingSpeaker.guid, _pendingSpeaker.name, warn: true);
             publication?.SetSubscribed(true);   // 受け直す（OnTrackSubscribed で口パク用の受信も作り直す）
             aizuchi?.SetSubscribed(true);
