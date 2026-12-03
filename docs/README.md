@@ -40,6 +40,7 @@
 | [project/documentation-policy-ja.md](project/documentation-policy-ja.md) | 資料の所有範囲、更新・統合・削除、リンク検証の管理ルール。 |
 | [project/design-policy-ja.md](project/design-policy-ja.md) | 責任分担と採用する設計判断。詳細スキーマ・コマンド・測定値は各正本へ委ねる。 |
 | [project/architecture-ja.md](project/architecture-ja.md) | プロセス・配置・接続・共有範囲の地図。 |
+| [project/system-redesign-ja.md](project/system-redesign-ja.md) | シエルの全体構成を、博士ひとりのための中核と、HTTPで疎結合にしたゲーム（世界）に組み直す設計案。中核とゲームで持つデータの分け方、今の機能を残す・直す・外す判断、世界APIとゲームの作業場の形、移行の段階と採用条件。 |
 | [project/third-party-dependencies.md](project/third-party-dependencies.md) | SDK・モデル・素材の依存と利用許諾、リポジトリへ含める範囲。 |
 
 ## 開発環境とビルド
