@@ -118,6 +118,12 @@ export class MindcraftRunner extends BodyCommands {
   trackReplies(agent) {
     const handleMessage = agent.handleMessage.bind(agent);
     agent.handleMessage = async (...args) => {
+      // Driven through the world API, nothing in the body asks a model: a mode that interrupted an
+      // action, or any other prompt, becomes an event for the caller's own loop (src/world/).
+      if (this.direct && !this.coreModel) {
+        this.report('event', { kind: 'body_message', source: String(args[0] ?? ''), text: String(args[1] ?? '').slice(0, 1000) });
+        return false;
+      }
       this.replying++;
       try {
         const used = await handleMessage(...args);
@@ -211,7 +217,7 @@ export class MindcraftRunner extends BodyCommands {
     const nativeRun=agent.actions.runAction.bind(agent.actions);
     agent.actions.runAction=(label,fn,options={})=>{
       const c=this.current;
-      if(!this.coreModel || c?.token.cancelled)return Promise.resolve({success:false,interrupted:true});
+      if(!(this.coreModel || this.direct) || c?.token.cancelled)return Promise.resolve({success:false,interrupted:true});
       // Keep upstream results and timeout choices intact. Only revoke stale I/O.
       const pending=nativeRun(label,()=>this.actionScope.run(fn),options);
       this.modeActions.add(pending);
@@ -221,11 +227,11 @@ export class MindcraftRunner extends BodyCommands {
     initModes(agent);
     agent.npc.init();
     bot.on('idle',()=>{
-      if(this.coreModel&&!agent.shut_up){bot.clearControlStates();bot.modes.unPauseAll();}
+      if((this.coreModel || this.direct)&&!agent.shut_up){bot.clearControlStates();bot.modes.unPauseAll();}
     });
     let ticking=false,previous=Date.now();
     this.timer=setInterval(async()=>{
-      if(ticking || this.bot!==bot || !this.coreModel || !bot.entity || this.current?.token.cancelled)return;
+      if(ticking || this.bot!==bot || !(this.coreModel || this.direct) || !bot.entity || this.current?.token.cancelled)return;
       ticking=true;
       const now=Date.now();
       try {await agent.update(now-previous);}
@@ -318,6 +324,7 @@ export class MindcraftRunner extends BodyCommands {
     try {
       await this.ready;
       if (c.skill === 'pursue') return { ok: true, note: await this.pursue(c) };
+      if (c.skill === 'command') return { ok: true, note: { output: await this.command(c) } };
       const note = await this.perform(c);
       return { ok: true, note };
     } catch (e) {
@@ -328,6 +335,16 @@ export class MindcraftRunner extends BodyCommands {
       this.interrupt();
       await this.actionScope?.settle();
     }
+  }
+
+  // One Mindcraft command sent through the world API (src/world/), already checked by the caller.
+  // Its text result is the observation; deciding what it means is left to the caller.
+  async command(c) {
+    if (!this.direct) throw new Failed('not_direct');
+    this.agent.shut_up = false;
+    this.activity(c, 'executing', c.args.text);
+    const output = await executeCommand(this.agent, c.args.text);
+    return typeof output === 'string' ? output.slice(0, 4000) : output ?? '';
   }
 
   async perform(c) {

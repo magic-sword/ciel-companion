@@ -113,6 +113,9 @@ services:
       BODY_HOST: 127.0.0.1
       BODY_PORT: '8772'
       CIEL_PORT: '8773'
+      # World API (redesign stage 1; minecraft/src/world/). Only this host, like the other ports.
+      WORLD_PORT: '8776'
+      CIEL_WORKSPACE_DIR: /app/benchmark-data/workspace
       EYE_PORT: '3008'
       KNOWLEDGE_DATA: /app/knowledge-data
       CIEL_POINTING_FILE: /app/pointing/selection.json

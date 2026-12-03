@@ -1,0 +1,234 @@
+// 世界API（docs/games/world-api-ja.md）。シエルの中核が、どのゲームとも同じ形の HTTP で体を動かす入口。
+// - 体を動かせるのは 1 つだけ（MCP・WebSocket の会話も合わせて）。受け持ちは main.js の claim・release が決める。
+// - 操作は Mindcraft の命令 1 つ。調べる命令はすぐ答え、動く命令は BodyCommands の作業として走らせる。
+// - 体の知らせ（作業の受付・終わり、被ダメージ、チャット…）は番号付きの出来事として残し、呼ぶ側が読む。
+import http from 'node:http';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/agent/commands/index.js';
+import { EventLog } from './events.js';
+import { check } from './checks.js';
+import { allowedCommands } from './docs.js';
+
+const MAX_BODY = 400 * 1024;
+const MAX_WAIT_MS = 120_000;
+const MAX_EVENTS_WAIT_MS = 30_000;
+const STOP_WAIT_MS = 8_000;
+const TEXT = /^[^"\n\r]{0,200}$/;
+
+// 体の知らせを受ける、会話の代わり（main.js の link と同じ形：readyState・bodyScope・send）
+export class WorldSession {
+  constructor() {
+    this.token = randomUUID();
+    this.bodyScope = randomUUID();
+    this.readyState = 1;
+    this.events = new EventLog();
+    this.nextId = 0;
+    this.results = new Map();
+    this.state = null;
+    this.body = null;
+    this.seen = Date.now();
+  }
+
+  send(raw) {
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    const { v, type, id, command_scope, ...rest } = m;
+    if (type === 'state') this.state = rest;
+    else if (type === 'body') this.body = rest;
+    else if (type === 'accepted') this.events.push('action_accepted', { action_id: id });
+    else if (type === 'started') this.events.push('action_started', { action_id: id });
+    else if (type === 'done') {
+      const result = { ok: Boolean(rest.ok), ...(rest.reason ? { reason: rest.reason } : {}), ...(rest.detail ? { detail: rest.detail } : {}),
+        ...(rest.note?.output !== undefined ? { output: rest.note.output } : {}) };
+      this.results.set(id, result);
+      if (this.results.size > 200) this.results.delete(this.results.keys().next().value);
+      this.events.push('action_done', { action_id: id, ...result });
+    } else if (type === 'error') this.events.push('action_error', { ...(id !== undefined ? { action_id: id } : {}), reason: rest.reason });
+    else if (type === 'event') {
+      const { kind, ...data } = rest;
+      this.events.push(String(kind), data);
+    }
+  }
+
+  close() {
+    this.readyState = 3;
+    this.events.wakeAll();
+  }
+}
+
+const sameToken = (a, b) => {
+  const x = Buffer.from(String(a ?? '')), y = Buffer.from(String(b ?? ''));
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+
+// {action, args} か {command: "!name(...)"} を Mindcraft の命令の文へ。形が違えば error
+export function commandText(body, allowed) {
+  let text;
+  if (typeof body?.command === 'string') text = body.command.trim();
+  else if (typeof body?.action === 'string' && /^[A-Za-z]{1,40}$/.test(body.action)) {
+    const args = body.args ?? [];
+    if (!Array.isArray(args) || args.length > 8) return { error: 'bad_args' };
+    const parts = [];
+    for (const a of args) {
+      if (typeof a === 'number' && Number.isFinite(a)) parts.push(String(a));
+      else if (typeof a === 'boolean') parts.push(String(a));
+      else if (typeof a === 'string' && TEXT.test(a)) parts.push(`"${a}"`);
+      else return { error: 'bad_args', detail: 'arguments are numbers, booleans or strings without double quotes' };
+    }
+    text = `!${body.action}${parts.length ? `(${parts.join(', ')})` : ''}`;
+  } else return { error: 'bad_request', detail: 'send {action, args} or {command}' };
+  if (text.length > 400) return { error: 'bad_args' };
+  const name = text.match(/^!(\w+)/)?.[0];
+  const known = name && allowed.find(c => c.name === name);
+  if (!known) return { error: 'unknown_action', detail: name ?? text.slice(0, 40) };
+  const parsed = parseCommandMessage(text);
+  if (typeof parsed === 'string') return { error: 'bad_args', detail: parsed };
+  return { text, name, query: known.query };
+}
+
+// deps: runner（MindcraftRunner）、bot()、observe()、references()、docs()、workspace、owner、world、
+//       claim(session) → 受け持てたか、release(session)、blocked（止めてある命令）
+export function createWorldApi(deps) {
+  const { runner, log = () => {}, idleMs = 120_000, joinKey = null } = deps;
+  let session = null;
+
+  const allowed = () => allowedCommands(deps.blocked ?? []);
+
+  function release(reason) {
+    const s = session;
+    if (!s) return;
+    session = null;
+    s.close();
+    deps.release(s);
+    log(`世界APIの受け持ちを終えた（${reason}）`);
+  }
+
+  const idle = setInterval(() => {
+    if (session && Date.now() - session.seen > idleMs) release('idle');
+  }, Math.min(idleMs, 10_000));
+  idle.unref?.();
+
+  async function act(s, body) {
+    const cmd = commandText(body, allowed());
+    if (cmd.error) return [400, cmd];
+    if (!deps.bot()?.entity || !runner.agent) return [409, { error: 'not_spawned' }];
+    if (cmd.query) {
+      const output = await executeCommand(runner.agent, cmd.text);
+      return [200, { status: 'done', query: true, output: typeof output === 'string' ? output.slice(0, 8000) : output ?? '' }];
+    }
+    const id = ++s.nextId;
+    const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, scope: s.bodyScope });
+    const wait = Math.min(Math.max(Number(body.wait_ms) || 0, 0), MAX_WAIT_MS);
+    if (wait > 0) {
+      let timer;
+      await Promise.race([done, new Promise(r => { timer = setTimeout(r, wait); })]);
+      clearTimeout(timer);
+    }
+    const result = s.results.get(id);
+    return [202, { action_id: id, status: result ? 'done' : 'running', ...(result ? { result } : {}) }];
+  }
+
+  async function stop(s) {
+    let timer;
+    await Promise.race([runner.stop('stopped', undefined, s.bodyScope), new Promise(r => { timer = setTimeout(r, STOP_WAIT_MS); })]);
+    clearTimeout(timer);
+    return [200, { stopped: !runner.current && !runner.pending, blocked: runner.blocked }];
+  }
+
+  function observe(s) {
+    const st = deps.observe();
+    return [200, { world: deps.world, owner: deps.owner, ...st, references: deps.references?.() ?? null,
+      last_result: runner.last ?? null, events_next: s.events.seq }];
+  }
+
+  async function workspace(method, rel, body) {
+    const ws = deps.workspace;
+    if (!ws?.available) return [503, { error: 'workspace_unavailable' }];
+    if (!rel) return method === 'GET' ? [200, await ws.list()] : [405, { error: 'method' }];
+    let r;
+    if (method === 'GET') r = await ws.read(rel);
+    else if (method === 'PUT') r = await ws.write(rel, body?.content, body?.base_version ?? null);
+    else if (method === 'POST') r = await ws.append(rel, body?.records);
+    else return [405, { error: 'method' }];
+    return [r.error === 'conflict' ? 409 : r.error ? 400 : 200, r];
+  }
+
+  async function route(req, url, body) {
+    const p = url.pathname;
+    const m = req.method;
+    if (m === 'GET' && p === '/health') return [200, { ok: true, joined: Boolean(session), spawned: Boolean(deps.bot()?.entity) }];
+    if (m === 'GET' && (p === '/docs' || p === '/api.md')) return [200, deps.docs(), 'text/markdown; charset=utf-8'];
+    const bearer = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    if (m === 'POST' && p === '/join') {
+      if (joinKey && !sameToken(bearer, joinKey)) return [401, { error: 'unauthorized' }];
+      if (session) return [409, { error: 'busy' }];
+      const s = new WorldSession();
+      if (!deps.claim(s)) return [409, { error: 'busy' }];
+      session = s;
+      log('世界APIが体を受け持った');
+      return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0 }];
+    }
+    const s = session;
+    if (!s || !sameToken(bearer, s.token)) return [401, { error: 'unauthorized' }];
+    s.seen = Date.now();
+    if (m === 'POST' && p === '/leave') { release('leave'); return [200, { ok: true }]; }
+    if (m === 'GET' && p === '/observe') return observe(s);
+    if (m === 'POST' && p === '/act') return act(s, body);
+    if (m === 'POST' && p === '/stop') return stop(s);
+    if (m === 'GET' && p === '/events') {
+      const after = Math.max(Number(url.searchParams.get('after')) || 0, 0);
+      const wait = Math.min(Math.max(Number(url.searchParams.get('wait_ms')) || 0, 0), MAX_EVENTS_WAIT_MS);
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 100, 1), 500);
+      const r = await s.events.wait(after, wait, limit);
+      s.seen = Date.now();
+      return [200, r];
+    }
+    if (m === 'POST' && p === '/check') {
+      const r = check(deps.bot(), body, { owner: deps.owner });
+      return [r.error ? 400 : 200, r];
+    }
+    if (p === '/workspace' || p.startsWith('/workspace/')) return workspace(m, decodeURIComponent(p.slice('/workspace/'.length)), body);
+    return [404, { error: 'not_found' }];
+  }
+
+  async function handle(req, res) {
+    let status = 500, out = { error: 'internal' }, type = 'application/json';
+    try {
+      const url = new URL(req.url, 'http://world');
+      let body = null;
+      if (req.method === 'POST' || req.method === 'PUT') {
+        const chunks = [];
+        let size = 0;
+        for await (const c of req) {
+          size += c.length;
+          if (size > MAX_BODY) { status = 413; out = { error: 'too_large' }; throw null; }
+          chunks.push(c);
+        }
+        const raw = Buffer.concat(chunks).toString('utf8');
+        if (raw) {
+          try { body = JSON.parse(raw); } catch { status = 400; out = { error: 'bad_json' }; throw null; }
+        }
+      }
+      [status, out, type = type] = await route(req, url, body);
+    } catch (e) {
+      if (e !== null) log('世界APIのエラー', e?.message ?? e);
+    }
+    const text = typeof out === 'string' ? out : JSON.stringify(out);
+    res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+    res.end(text);
+  }
+
+  const server = http.createServer((req, res) => { void handle(req, res); });
+  return {
+    server,
+    get session() { return session; },
+    listen(port, host) {
+      return new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, host, () => { log(`世界APIを待つ http://${host}:${server.address().port}`); resolve(server.address().port); });
+      });
+    },
+    release,
+    close() { clearInterval(idle); release('closed'); server.close(); },
+  };
+}

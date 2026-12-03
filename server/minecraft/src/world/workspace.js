@@ -1,0 +1,108 @@
+// ゲームとワールドの作業場（docs/project/system-redesign-ja.md の「ゲームの作業場」、docs/games/world-api-ja.md）。
+// - game/... はゲームの種類で共有（どのワールドでも使う技・事実）。world/... はこのワールドだけ（場所・拠点・出来事）。
+// - 正本はテキスト。版はファイルの中身の SHA-256。書き換えは読んだ版を添え、違えば断る（ほかの書き手の上書きを防ぐ）。
+// - .jsonl は追記だけもできる（出来事の記録）。
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+const KINDS = ['.md', '.jsonl', '.json'];
+export const MAX_BYTES = 256 * 1024;
+const MAX_DEPTH = 3;
+
+export const version = text => createHash('sha256').update(text).digest('hex');
+
+export class Workspace {
+  constructor({ root, game, world }) {
+    this.root = root ? path.resolve(root) : null;
+    this.game = game;
+    this.world = world;
+  }
+
+  get available() { return Boolean(this.root && this.game); }
+
+  // "game/KNOWLEDGE.md" → 実際の場所。範囲の外・知らない拡張子・深すぎる名前は null
+  resolve(rel) {
+    if (!this.available || typeof rel !== 'string') return null;
+    const parts = rel.split('/');
+    const [scope, ...rest] = parts;
+    if (!rest.length || rest.length > MAX_DEPTH || !rest.every(p => NAME.test(p) && p !== '..' && !p.startsWith('.'))) return null;
+    if (!KINDS.includes(path.extname(rest[rest.length - 1]))) return null;
+    let base;
+    if (scope === 'game') base = path.join(this.root, this.game);
+    else if (scope === 'world' && this.world) base = path.join(this.root, this.game, 'worlds', this.world);
+    else return null;
+    const full = path.resolve(base, ...rest);
+    return full.startsWith(base + path.sep) ? full : null;
+  }
+
+  async read(rel) {
+    const full = this.resolve(rel);
+    if (!full) return { error: 'bad_path' };
+    try {
+      const text = await fs.readFile(full, 'utf8');
+      return { path: rel, content: text, version: version(text) };
+    } catch (e) {
+      if (e.code === 'ENOENT') return { path: rel, content: null, version: null };
+      throw e;
+    }
+  }
+
+  // base_version は読んだときの版（新しく作るときは null）
+  async write(rel, content, baseVersion) {
+    const full = this.resolve(rel);
+    if (!full) return { error: 'bad_path' };
+    if (typeof content !== 'string') return { error: 'bad_content' };
+    if (Buffer.byteLength(content) > MAX_BYTES) return { error: 'too_large', max_bytes: MAX_BYTES };
+    if (rel.endsWith('.json')) {
+      try { JSON.parse(content); } catch { return { error: 'bad_json' }; }
+    }
+    const current = await this.read(rel);
+    if ((current.version ?? null) !== (baseVersion ?? null)) return { error: 'conflict', version: current.version };
+    await fs.mkdir(path.dirname(full), { recursive: true });
+    const tmp = `${full}.${process.pid}.tmp`;
+    await fs.writeFile(tmp, content, 'utf8');
+    await fs.rename(tmp, full);
+    return { path: rel, version: version(content) };
+  }
+
+  // .jsonl へ1件ずつ足す（追記だけ。版は見ない）
+  async append(rel, records) {
+    const full = this.resolve(rel);
+    if (!full || !rel.endsWith('.jsonl')) return { error: 'bad_path' };
+    if (!Array.isArray(records) || !records.length || records.length > 100
+        || !records.every(r => r && typeof r === 'object' && !Array.isArray(r))) return { error: 'bad_content' };
+    const lines = records.map(r => JSON.stringify(r)).join('\n') + '\n';
+    let size = 0;
+    try { size = (await fs.stat(full)).size; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    if (size + Buffer.byteLength(lines) > MAX_BYTES) return { error: 'too_large', max_bytes: MAX_BYTES };
+    await fs.mkdir(path.dirname(full), { recursive: true });
+    await fs.appendFile(full, lines, 'utf8');
+    return { path: rel, appended: records.length };
+  }
+
+  // 作業場のファイルの一覧（範囲ごと）
+  async list() {
+    if (!this.available) return { error: 'unavailable' };
+    const walk = async (dir, prefix, depth) => {
+      let entries = [];
+      try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+      const out = [];
+      for (const e of entries) {
+        if (e.name.startsWith('.')) continue;
+        if (e.isDirectory()) {
+          if (prefix === 'game' && depth === 0 && e.name === 'worlds') continue;   // ワールドの分は world/ で出す
+          if (depth < MAX_DEPTH - 1) out.push(...await walk(path.join(dir, e.name), `${prefix}/${e.name}`, depth + 1));
+        } else if (KINDS.includes(path.extname(e.name))) {
+          const st = await fs.stat(path.join(dir, e.name));
+          out.push({ path: `${prefix}/${e.name}`, bytes: st.size });
+        }
+      }
+      return out;
+    };
+    const game = await walk(path.join(this.root, this.game), 'game', 0);
+    const world = this.world ? await walk(path.join(this.root, this.game, 'worlds', this.world), 'world', 0) : [];
+    return { game: this.game, world: this.world, files: [...game, ...world] };
+  }
+}

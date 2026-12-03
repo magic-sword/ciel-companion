@@ -50,7 +50,7 @@ p=base/'.env.minecraft'
 if p.exists():
     accepted=any(s.strip().upper()=='MINECRAFT_EULA=TRUE' for s in p.read_text().splitlines())
 ports={}
-for port in (25566,25576,8772,8773,3008,8092,8096,8097):
+for port in (25566,25576,8772,8773,8776,3008,8092,8096,8097):
     with socket.socket() as s:
         s.settimeout(1)
         ports[port]=s.connect_ex(('127.0.0.1',port))!=0
@@ -184,7 +184,7 @@ print('Shared inference API:',json.dumps(status))
 
 if __name__ == '__main__':
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('action',choices=['inspect','stage','body','conversation','logs','status','pull','recover','stop'])
+    ap.add_argument('action',choices=['inspect','stage','body','conversation','world','logs','status','pull','recover','stop'])
     ap.add_argument('--task',choices=[t['id'] for t in load_tasks()],action='append',help='May repeat; default gather_logs')
     ap.add_argument('--run',action='append',default=[],help='Pull only this result directory name; may repeat')
     ap.add_argument('--all',action='store_true',help='Measure every supported task once, seed 11, whole-run budget 600s')

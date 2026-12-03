@@ -75,7 +75,8 @@ async def evaluate_navigation(task, world, driver, trace, initial, *, seconds, m
     near_since = stopping = stable_since = None
     stable_snapshot = None
     seen = set()
-    expected_skill = TOOLS[nav['kind']][1]
+    # The world API runs every operation as one body command.
+    expected_skill = getattr(driver, 'navigation_skill', None) or TOOLS[nav['kind']][1]
     stage_times = []
     while True:
         elapsed = clock() - started
@@ -124,7 +125,7 @@ async def evaluate_navigation(task, world, driver, trace, initial, *, seconds, m
             elif clock() - stable_since >= stable_seconds:
                 reason, passed = 'followed_stopped_and_stayed', True
         elif distance <= nav.get('range', 3):
-            confirmed = (active and active.get('skill') == 'follow' and active.get('phase') == 'running') if nav['kind'] == 'follow' else (idle and own_last and last.get('phase') == 'succeeded')
+            confirmed = (active and active.get('skill') == expected_skill and active.get('phase') == 'running') if nav['kind'] == 'follow' else (idle and own_last and last.get('phase') == 'succeeded')
             if confirmed:
                 near_since = clock() if near_since is None else near_since
                 if clock() - near_since >= nav.get('hold_seconds', 2):

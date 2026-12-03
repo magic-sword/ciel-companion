@@ -1,0 +1,178 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { Vec3 } from 'vec3';
+import { BodyCommands } from '../src/body-command.js';
+import { message } from '../src/protocol.js';
+import { createWorldApi, commandText } from '../src/world/server.js';
+import { allowedCommands, worldDocs } from '../src/world/docs.js';
+import { EventLog } from '../src/world/events.js';
+import { Workspace } from '../src/world/workspace.js';
+import { check } from '../src/world/checks.js';
+import { useVersion } from '../src/vendor/mindcraft/src/utils/mcdata.js';
+
+useVersion('1.21.11');
+
+function fakeBot() {
+  return {
+    entity: { position: new Vec3(10, 64, -5) },
+    health: 18,
+    players: { Hakase: { entity: { position: new Vec3(12, 64, -5) } } },
+    inventory: { items: () => [{ name: 'oak_log', count: 5 }, { name: 'oak_log', count: 3 }] },
+    blockAt: (p) => (p.x === 10 && p.y === 63 && p.z === -5 ? { name: 'grass_block' } : null),
+  };
+}
+
+async function setup({ claim = () => true, run } = {}) {
+  let link = null;
+  const send = (type, fields) => {
+    if (fields?.command_scope && fields.command_scope !== link?.bodyScope) return;
+    if (link?.readyState === 1) link.send(message(type, fields));
+  };
+  const runner = new BodyCommands({ report: send, run: run ?? (async c => ({ ok: true, note: { output: `ran ${c.args.text}` } })) });
+  runner.agent = {};
+  const bot = fakeBot();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ciel-world-'));
+  const released = [];
+  const api = createWorldApi({
+    runner, bot: () => bot, observe: () => ({ position: [10, 64, -5] }), references: () => [], docs: () => '# docs',
+    workspace: new Workspace({ root, game: 'minecraft', world: 'w1' }), owner: 'Hakase', world: 'w1', blocked: [],
+    claim: (s) => { if (!claim(s)) return false; link = s; return true; },
+    release: (s) => { released.push(s); runner.stop('unlinked'); if (link === s) link = null; },
+  });
+  const port = await api.listen(0, '127.0.0.1');
+  const base = `http://127.0.0.1:${port}`;
+  let token = null;
+  const call = async (method, p, body, auth = true) => {
+    const r = await fetch(base + p, { method, headers: { 'content-type': 'application/json', ...(auth && token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await r.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch {}
+    return { status: r.status, json, text };
+  };
+  const join = async () => { const r = await call('POST', '/join'); token = r.json?.token; return r; };
+  return { api, call, join, runner, root, released, close: () => api.close(), setToken: t => { token = t; } };
+}
+
+test('docs and health need no token; everything else does', async () => {
+  const w = await setup();
+  try {
+    assert.equal((await w.call('GET', '/docs')).text, '# docs');
+    assert.equal((await w.call('GET', '/health')).json.joined, false);
+    assert.equal((await w.call('GET', '/observe')).status, 401);
+    const j = await w.join();
+    assert.equal(j.status, 200);
+    assert.equal(j.json.world, 'w1');
+    assert.equal((await w.call('GET', '/observe')).status, 200);
+    w.setToken('wrong');
+    assert.equal((await w.call('GET', '/observe')).status, 401);
+  } finally { w.close(); }
+});
+
+test('only one caller holds the body, and a busy body refuses', async () => {
+  const w = await setup();
+  try {
+    assert.equal((await w.join()).status, 200);
+    assert.equal((await w.call('POST', '/join', undefined, false)).status, 409);
+    assert.equal((await w.call('POST', '/leave')).status, 200);
+    assert.equal(w.released.length, 1);
+    assert.equal((await w.join()).status, 200);
+  } finally { w.close(); }
+  const busy = await setup({ claim: () => false });
+  try { assert.equal((await busy.join()).status, 409); } finally { busy.close(); }
+});
+
+test('an action runs as one body command and reports its output as events', async () => {
+  const w = await setup();
+  try {
+    await w.join();
+    const r = await w.call('POST', '/act', { action: 'collectBlocks', args: ['oak_log', 4], wait_ms: 2000 });
+    assert.equal(r.status, 202);
+    assert.equal(r.json.status, 'done');
+    assert.equal(r.json.result.output, 'ran !collectBlocks("oak_log", 4)');
+    const e = await w.call('GET', '/events?after=0');
+    assert.deepEqual(e.json.events.map(x => x.kind), ['action_accepted', 'action_started', 'action_done']);
+    assert.equal(e.json.events[2].action_id, r.json.action_id);
+    assert.equal(e.json.next, e.json.events[2].seq);
+  } finally { w.close(); }
+});
+
+test('a new action replaces the running one, and stop waits for the body to stop', async () => {
+  const w = await setup({ run: c => new Promise(resolve => c.token.signal.addEventListener('abort', () => resolve({ ok: false }))) });
+  try {
+    await w.join();
+    const a = await w.call('POST', '/act', { action: 'goToCoordinates', args: [0, 64, 0, 1] });
+    assert.equal(a.json.status, 'running');
+    const b = await w.call('POST', '/act', { command: '!goToCoordinates(5, 64, 5, 1)' });
+    assert.equal(b.json.action_id, a.json.action_id + 1);
+    const s = await w.call('POST', '/stop');
+    assert.equal(s.json.stopped, true);
+    const done = (await w.call('GET', '/events?after=0')).json.events.filter(e => e.kind === 'action_done');
+    assert.deepEqual(done.map(e => [e.action_id, e.reason]), [[a.json.action_id, 'replaced'], [b.json.action_id, 'stopped']]);
+  } finally { w.close(); }
+});
+
+test('actions are checked before they reach the body', () => {
+  const allowed = allowedCommands([]);
+  assert.equal(commandText({ action: 'newAction', args: ['x'] }, allowed).error, 'unknown_action');
+  assert.equal(commandText({ action: 'stop' }, allowed).error, 'unknown_action');
+  assert.equal(commandText({ action: 'collectBlocks', args: ['oak_log'] }, allowed).error, 'bad_args');
+  assert.equal(commandText({ action: 'collectBlocks', args: ['oak"log', 1] }, allowed).error, 'bad_args');
+  assert.equal(commandText({ action: 'collectBlocks', args: ['not_a_block', 1] }, allowed).error, 'bad_args');
+  assert.equal(commandText({ action: 'inventory' }, allowed).query, true);
+  assert.equal(commandText({ action: 'collectBlocks', args: ['oak_log', 1] }, allowedCommands(['!collectBlocks'])).error, 'unknown_action');
+  const docs = worldDocs({ owner: 'Hakase', world: 'w1', version: '1.21.11' });
+  assert.match(docs, /collectBlocks\(type: block, num: integer\)/);
+  assert.doesNotMatch(docs, /newAction\(/);
+});
+
+test('events: later events only, long-poll wakes, dropped ranges are reported', async () => {
+  const log = new EventLog({ max: 3 });
+  const waiting = log.wait(0, 1000);
+  log.push('a');
+  assert.deepEqual((await waiting).events.map(e => e.kind), ['a']);
+  for (const k of ['b', 'c', 'd']) log.push(k);
+  const r = log.since(0);
+  assert.deepEqual(r.events.map(e => e.kind), ['b', 'c', 'd']);
+  assert.equal(r.dropped, true);
+  assert.equal(log.since(4).events.length, 0);
+  assert.equal(log.since(4).next, 4);
+});
+
+test('checks read only the world, and say unknown when they cannot see', () => {
+  const bot = fakeBot();
+  assert.equal(check(bot, { predicate: 'inventory_at_least', args: { item: 'oak_log', count: 8 } }).result, true);
+  assert.equal(check(bot, { predicate: 'inventory_at_least', args: { item: 'oak_log', count: 9 } }).result, false);
+  assert.equal(check(bot, { predicate: 'near_player', args: { distance: 3 } }, { owner: 'Hakase' }).result, true);
+  assert.equal(check(bot, { predicate: 'near_player', args: { player: 'Other', distance: 3 } }).result, 'unknown');
+  assert.equal(check(bot, { predicate: 'block_at', args: { x: 10, y: 63, z: -5, name: 'grass_block' } }).result, true);
+  assert.equal(check(bot, { predicate: 'block_at', args: { x: 0, y: 0, z: 0, name: 'stone' } }).result, 'unknown');
+  assert.equal(check(bot, { predicate: 'nope' }).error, 'unknown_predicate');
+  assert.equal(check(bot, { predicate: 'near_position', args: { x: 'a' } }).error, 'bad_args');
+  assert.match(check(bot, { predicate: 'health_at_least', args: { value: 10 } }).check_id, /^[0-9a-f-]{36}$/);
+});
+
+test('workspace: game and world scopes, versions, appends and path limits', async () => {
+  const w = await setup();
+  try {
+    await w.join();
+    const created = await w.call('PUT', '/workspace/game/KNOWLEDGE.md', { content: '# 知識\n', base_version: null });
+    assert.equal(created.status, 200);
+    const again = await w.call('PUT', '/workspace/game/KNOWLEDGE.md', { content: 'x', base_version: null });
+    assert.equal(again.status, 409);
+    const read = await w.call('GET', '/workspace/game/KNOWLEDGE.md');
+    assert.equal(read.json.content, '# 知識\n');
+    assert.equal(read.json.version, created.json.version);
+    assert.equal((await w.call('PUT', '/workspace/game/KNOWLEDGE.md', { content: 'y', base_version: read.json.version })).status, 200);
+    assert.equal((await w.call('POST', '/workspace/world/EPISODES.jsonl', { records: [{ a: 1 }, { b: 2 }] })).json.appended, 2);
+    assert.equal(await fs.readFile(path.join(w.root, 'minecraft', 'worlds', 'w1', 'EPISODES.jsonl'), 'utf8'), '{"a":1}\n{"b":2}\n');
+    assert.equal((await w.call('PUT', '/workspace/game/skills/a.json', { content: '{bad', base_version: null })).json.error, 'bad_json');
+    for (const bad of ['/workspace/game/../x.md', '/workspace/game/x.txt', '/workspace/other/x.md', '/workspace/game/a/b/c/d.md'])
+      assert.equal((await w.call('PUT', bad, { content: 'x', base_version: null })).status, 400, bad);
+    const list = await w.call('GET', '/workspace');
+    assert.deepEqual(list.json.files.map(f => f.path).sort(), ['game/KNOWLEDGE.md', 'world/EPISODES.jsonl']);
+  } finally { w.close(); }
+});

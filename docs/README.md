@@ -113,6 +113,7 @@
 | [games/game-environment-mcp-design-ja.md](games/game-environment-mcp-design-ja.md) | 環境を追加するためのMCP接続・profile・観測・所有権・通知。 |
 | [games/game-work-contract-ja.md](games/game-work-contract-ja.md) | ゲーム非依存の依頼・予算・判断・取消・work状態の契約。 |
 | [games/body-command-lifecycle-ja.md](games/body-command-lifecycle-ja.md) | 低水準の体の命令、世代・切替・後片付け・停止確認。 |
+| [games/world-api-ja.md](games/world-api-ja.md) | 中核がゲームを動かすHTTPの約束（再設計の段1）。窓口・受け持ち・操作・出来事・確かめ・作業場とMinecraftでの実装状況。 |
 
 ## Minecraft
 
