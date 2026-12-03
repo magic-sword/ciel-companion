@@ -321,8 +321,14 @@ class GameEnv:
         asyncio.create_task(self._link(on))
 
     async def _link(self, on: bool) -> None:
+        was_linked = self.linked
         async with self._link_lock:
             if self._closed or on != self.wanted or self._session is None:
+                return
+            # A retry queued while a slow link (with inference preparation) was
+            # running must not link and bind again: rebinding stops the body's work.
+            # A retry asked for while already linked still checks the session.
+            if on and self.linked and not was_linked:
                 return
             await self._link_once(on)
 
