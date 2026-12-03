@@ -43,6 +43,17 @@
 - **記録の欠け。** 体の試験のドライバーは、体が作業中に話した言葉を記録するところで`TypeError`（`goals.py:268`の`say`への引数）を出し、体の発言が記録から抜けている。採点には使っていない。
 - 結果は`server/benchmark/data/home-import-1796308744998637200/`（体、`suite-body-1796308017106184533`）と`home-import-1796309367639079100/`（体の残り3課題と会話、`suite-conversation-1796308881806097326`）。実行の出力は`.local/stage0-20261203/`。いずれもGit対象外。測定後に専用サービスを停止した。
 
+### 世界APIだけでの実行（段1）
+
+段1の採用条件「[世界API](../games/world-api-ja.md)だけで、今の課題の操作を実行できる」を確かめた。2026-12-04、コミット`8268d72`（作業ブランチ`redesign/world-api`、未変更）、source `98e53006794b3afe391ab97ef2db3014287af2f413af6f86666aee545b78737e`。採点器の`--mode world`：LLMを使わず、課題ごとに決めた操作（採集・製作は`obtainItem`、確かめは`/check`、持ち帰りは`goToCoordinates`、近づく・追う・止めるは`goToPlayer`・`followPlayer`・`/stop`）を送り、段0と同じpractical-v1・seed11・各1回・全体600秒で測った。
+
+**15/15成功**、全体417秒、推論0回、環境障害0。最初の操作は全課題0.5秒（採点の観測間隔）。目的に届くまで：`gather_logs` 38.5秒、`wooden_pickaxe` 22.5秒、`stone_pickaxe` 56.3秒、`replenish_materials` 11.2秒、`find_logs` 48.4秒、`come_here` 5.6秒、`follow_owner` 17.9秒（3地点）、`go_to_coordinates` 6.6秒、`stop_collecting` 止めて留まった（12.4秒）、`gather_cobblestone` 75.4秒、`mc_gather_oak_logs` 13.3秒、`mc_crafting_oak_log` 5.1秒、`mc_crafting_stick` 10.2秒、`mc_crafting_wooden_pickaxe` 20.5秒、`mc_crafting_stone_pickaxe` 33.3秒。
+
+- **読み方。** 操作が足りることを示す試験で、どの操作を選ぶかは人が決めた。体（段0で11/15）との差は判断の差で、世界APIの方が速い・強いことは示していない。段2の判断ループは、この操作の一覧から自分で選ぶ。
+- 段0で体が落とした4件（`find_logs`・`gather_cobblestone`・`come_here`・`follow_owner`）も、同じ操作で届いた。体の失敗は操作の不足ではなく、体のLLMが途中で判断待ちにする・完了とみなす所にあった。
+- 1回の測定で、反復による安定性は見ていない。体のLLMを使わないので、共有GPU APIの負荷は条件に入らない。
+- 結果は`server/benchmark/data/home-import-1796319353578985600/`（`suite-world-1796318930490639115`、Git対象外）。測定後に専用サービスを停止した。
+
 ## 現在の判断
 
 上流Agent版へ切り替えた。標準Agent.handleMessage、Prompterの上流プロンプトと例、Historyの結果再入力・要約、SelfPrompter・NPC・ActionManagerを使い、モデルとしてCIEL中核APIを注入する。standaloneのMindServer・公開ゲームチャット受付・独立TTSは起動しない。独自brain・目標JSON・帰還ループ・旧施工への代替は撤去した。失敗時は標準動作の制約として報告し、利用者が使用感を確かめてから拡張する。
