@@ -12,6 +12,37 @@
 
 [評価の見取り図](benchmark-guide-ja.md#minecraftの行動)と[採点・再実行の方法](../games/minecraft/minecraft-benchmark-ja.md)から読む。以下は異なる課題集合と時点の実測記録であり、合格数を合算しない。
 
+## 再設計前の基準値（段0）
+
+[システム全体の再設計](../project/system-redesign-ja.md)の段0として、今の構成（会話の判断と体のMindcraftのLLMループの2重）を、新しい構成と比べる物差しとして測った。2026-12-03、コミット`32ef9b2`（`4df30b5`の設計書と、下記の受け持ちの修正だけを`89871c3`に足した版）、source `718a56af3007da91f4780d00ae593e9cdaacf66e1b1bb047bf11cebeaf5c73a7`。practical-v1、seed11・各1回、`--failure-streak 0`、全体600秒。共有Qwen3.5-35B-A3B-Q4_K_M、GPU ready・context32768/parallel2、通常の本番・開発サービスは稼働したまま。環境障害0。
+
+| 課題 | 体（body） | 会話（conversation） |
+|---|---|---|
+| `gather_logs` | 成功 44.7秒 | 失敗 first_action_timeout |
+| `wooden_pickaxe` | 成功 66.6秒 | 失敗 time_budget（中間0.5） |
+| `stone_pickaxe` | 成功 56.2秒 | 失敗 first_action_timeout |
+| `replenish_materials` | 成功 26.6秒 | 成功 47.1秒 |
+| `find_logs` | 失敗 body_cannot_continue（原木6/8） | 成功 81.6秒 |
+| `come_here` | 失敗 false_completion（3ブロック手前で完了） | 失敗 false_completion |
+| `follow_owner` | 失敗 no_progress（2地点目の手前で停止） | 失敗 no_progress |
+| `go_to_coordinates` | 成功 6.6秒 | 成功 14.7秒 |
+| `stop_collecting` | 成功 | 成功 |
+| `gather_cobblestone` | 失敗 body_cannot_continue（丸石23/30） | 失敗 first_action_timeout |
+| `stone_pickaxe_unavailable` | （会話のみ） | 失敗 first_action_timeout |
+| `mc_gather_oak_logs` | 成功 12.8秒 | （体のみ） |
+| `mc_crafting_oak_log` | 成功 19.8秒 | （体のみ） |
+| `mc_crafting_stick` | 成功 14.3秒 | （体のみ） |
+| `mc_crafting_wooden_pickaxe` | 成功 38.7秒 | （体のみ） |
+| `mc_crafting_stone_pickaxe` | 成功 45.6秒 | （体のみ） |
+
+体11/15、会話4/11。時間は目的に届くまで。体の全課題の実行は全体600秒で`mc_crafting_stick`以降が未実施になったため、`mc_crafting_*`3課題は同じ版・同じ条件の別の実行で測った（`smoke-body-1796308617772547170`）。
+
+- **会話の遅れ。** 会話の失敗の4件は、30秒以内に最初の操作が出ない`first_action_timeout`。会話側の決定（`game_decision`）に7〜25秒（キャッシュが冷えた最初は25.5秒）、その後に体のLLMがもう一度考えるので、同じ依頼でも体から入れた場合より最初の操作が遅い（体2.5〜7.6秒、会話7.1〜12.6秒）。新しい構成の判断ループ1つで減らしたい遅れの基準になる。
+- **体の失敗の型。** 体の4件は、採集の途中で判断待ちに入って止まる（`find_logs`・`gather_cobblestone`）、接近を3ブロック手前で完了とする（`come_here`）、追従が止まる（`follow_owner`）。1回の測定で、反復による安定性は見ていない。
+- **受け持ちの二重の接続。** 最初の実行は、体の受け持ちと中核APIの準備（キャッシュが冷えて17.6秒）の間に、接続の見張りが受け持ちを予約し、終わった直後に接続し直して、受け付けたばかりの作業を`rebound`で止めた（環境障害として中止）。2026-11-18の`4f2b53c`からある不具合で、`32ef9b2`で、待っている間にほかの呼び出しが受け持ちを終えたら二度目をしないよう直した。本番・開発の会話サーバーは未配布。
+- **記録の欠け。** 体の試験のドライバーは、体が作業中に話した言葉を記録するところで`TypeError`（`goals.py:268`の`say`への引数）を出し、体の発言が記録から抜けている。採点には使っていない。
+- 結果は`server/benchmark/data/home-import-1796308744998637200/`（体、`suite-body-1796308017106184533`）と`home-import-1796309367639079100/`（体の残り3課題と会話、`suite-conversation-1796308881806097326`）。実行の出力は`.local/stage0-20261203/`。いずれもGit対象外。測定後に専用サービスを停止した。
+
 ## 現在の判断
 
 上流Agent版へ切り替えた。標準Agent.handleMessage、Prompterの上流プロンプトと例、Historyの結果再入力・要約、SelfPrompter・NPC・ActionManagerを使い、モデルとしてCIEL中核APIを注入する。standaloneのMindServer・公開ゲームチャット受付・独立TTSは起動しない。独自brain・目標JSON・帰還ループ・旧施工への代替は撤去した。失敗時は標準動作の制約として報告し、利用者が使用感を確かめてから拡張する。
