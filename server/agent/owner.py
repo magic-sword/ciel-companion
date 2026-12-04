@@ -50,6 +50,7 @@ class OwnerBook:
         self.on_notes_consent = self.on_split = self.on_merge = None
         self.on_change = self.on_enroll = self.on_enrolled = None
         self.private = None
+        self.memory_fixed = False   # 覚えていることを会話の始めに固定の指示へ置いた（session_memory）。発言ごとには渡さない
 
     # ---- 読み込み ----
 
@@ -127,6 +128,8 @@ class OwnerBook:
         if snapshot is None or snapshot['blocked']:
             sp.memory_suppressed = True
             return f'[発言者：{k.name}{extra}]', ''
+        if self.memory_fixed:
+            return f'[発言者：{k.name}{extra}]', ''
         # 覚えていることは、ひとり・身近な人のときだけ渡す（presence_*.md）。人前では聞かれたら道具で読む
         if push_notes and not sp.notes_pushed and snapshot['notes']:
             today = datetime.now(JST).strftime('%Y-%m-%d')
@@ -139,6 +142,26 @@ class OwnerBook:
         sp.relation_pushed = True
         memory = sp.notes_context if push_notes else ''
         return f'[発言者：{k.name}{extra}]', memory + sp.relation_context[push_notes]
+
+    async def session_memory(self) -> dict[bool, str]:
+        """会話の始めに一度だけ読む、博士について覚えていることと関係。{ひとり・身近な人か: 文}。
+        固定の指示に置くと、返事のたびに計算し直さずに済む（推論のキャッシュに載る）。会話の途中で書き足したメモは、
+        会話そのものに残っているので、次の会話から入る"""
+        await self.refresh()
+        k = self.known[0] if self.known else None
+        if k is None or self.store is None:
+            return {}
+        snapshot = await self.store.memory_snapshot(OWNER_ID)
+        if snapshot is None or snapshot['blocked']:
+            return {}
+        today = datetime.now(JST).strftime('%Y-%m-%d')
+        notes = (f'[{k.name}さんについて覚えていること（今日は{today}）：'
+                 + '／'.join(t for _, t in snapshot['notes'][-PUSH_NOTES:]) + ']') if snapshot['notes'] else ''
+        private = relationship.context(k.name, snapshot['relationship'], k.last_seen, private=True).strip()
+        out = {True: '\n'.join(x for x in (notes, private) if x),
+               False: relationship.context(k.name, snapshot['relationship'], k.last_seen, private=False).strip()}
+        self.memory_fixed = True
+        return out
 
     def current_person(self) -> Known | None:
         return self.known[0] if self.last is not None and self.known else None

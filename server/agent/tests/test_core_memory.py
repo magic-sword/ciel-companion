@@ -197,3 +197,26 @@ class ExportTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await store.ciel_events(1))[0][0], 11)
             finally:
                 await store.close()
+
+
+class FixedMemoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_session_memory_goes_to_the_fixed_instructions_not_each_turn(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = TextStore(Path(d), owner_name='ハカセ')
+            try:
+                snap = await store.memory_snapshot(OWNER_ID)
+                await store.apply_notes(OWNER_ID, snap, ['紅茶が好き'], {}, [])
+                snap = await store.memory_snapshot(OWNER_ID)
+                await store.apply_relationship(OWNER_ID, snap, Relationship(stage=2, feeling='楽しい'))
+                book = OwnerBook(store)
+                await book.load()
+                memory = await book.session_memory()
+                self.assertIn('紅茶が好き', memory[True])
+                self.assertIn('楽しい', memory[True])
+                self.assertNotIn('紅茶', memory[False])
+                self.assertIn('親しさ', memory[False])
+                tag, per_turn = await book.identify_parts(book.judge(None, 1.0), push_notes=True)
+                self.assertEqual(per_turn, '')
+                self.assertTrue(tag.startswith('[発言者：ハカセ'))
+            finally:
+                await store.close()

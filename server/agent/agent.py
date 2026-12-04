@@ -257,6 +257,9 @@ class Ciel(Agent):
             if game is not None:
                 self.capabilities.bind_external(game.tools, "game")
         self.grown = grown   # 出来事から育った好み（growth.context。会話の始めに DB から読む）
+        # 博士について覚えていることと関係（owner.py の session_memory。会話の始めに一度読み、固定の指示に置く）。
+        # {ひとり・身近な人か: 文}。毎回の返事の後ろに置くと、そのたびに計算し直して返事が遅れた（段3の測定）
+        self.owner_memory: dict[bool, str] = {}
         self._conversation_prefix_prepared = False
         self.game = game     # game_env.GameEnv（会話の始めにつないだゲームの環境。無ければ None）
         # 道具（tools/）は、会話モデルが必要なときに呼ぶ。使い方は config/prompts/ で教える
@@ -582,6 +585,8 @@ class Ciel(Agent):
             parts.append(p.singing_voice_instructions)   # 歌を聴く（singing.py。感想の言い方は聴き終えたときに渡す）
         if SPEAKERS:
             parts.append(self._presence_text(presence))
+            if self.owner_memory.get(presence in ('solo', 'close')):
+                parts.append(self.owner_memory[presence in ('solo', 'close')])
         if self._talk_text(talk):
             parts.append(self._talk_text(talk))
         # 1 つずつ、前の末尾の改行を落として空行 1 つでつなぐ（最後の本文の末尾はそのまま）
@@ -687,6 +692,8 @@ async def entrypoint(ctx: JobContext) -> None:
     if game is not None:
         tools.ENV_FROM_COMMENTS.update(game.from_comments())
     agent = Ciel(growth.context(grown), game=game)
+    if book is not None and hasattr(book, 'session_memory'):
+        agent.owner_memory = await book.session_memory()   # 博士ひとりの帳簿：覚えていることを固定の指示へ（owner.py）
     session.userdata.preamble = agent.preamble
     # シエルを話させる入り口は 1 つ（mouth.py）。返事・話しかけ・議事録・歌・タッチ・声の登録・あいさつが、ここを通る
     voice = session.userdata.mouth = mouth.Mouth(session)

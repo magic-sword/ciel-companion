@@ -8,6 +8,8 @@
 #   CIEL_RECALL_MIND=0 scripts/server/livekit-local.sh measure
 #                                            心の見極めを切って起動する（ありとなしの比較）
 #   CIEL_MIND_IDEAS=0 scripts/server/livekit-local.sh measure   # 話したいことを切る（既定は開発・本番と同じ 3。1 記録だけ・2 次の返事に置く）
+#   CIEL_WORLD_URL=http://127.0.0.1:8776 scripts/server/livekit-local.sh measure
+#                                            ゲーム中の声を世界APIの判断ループへ渡す（8776 はベンチマークの体。world_voice.py）
 #   scripts/server/livekit-local.sh stop     止める（普段の開発・本番には触らない）
 #   scripts/server/livekit-local.sh status   動いているか、アプリに入れるトークンの取得先
 # 置き場所は開発（~/work/ciel-companion-dev/server）。compose.livekit-local.yaml と livekit-local/ をそこへ送る。
@@ -24,7 +26,7 @@ if [ "$ACTION" = start ] || [ "$ACTION" = measure ]; then
 fi
 
 REVISION=${LIVEKIT_LOCAL_REVISION:+$(git -C "$ROOT" rev-parse --verify "$LIVEKIT_LOCAL_REVISION^{commit}")}
-"${SSH[@]}" "ACTION=$ACTION REVISION=$REVISION CIEL_RECALL_MIND=${CIEL_RECALL_MIND:-1} CIEL_RECALL_MIND_SPEAKING=${CIEL_RECALL_MIND_SPEAKING:-1} CIEL_MIND_IDEAS=${CIEL_MIND_IDEAS:-3} bash -s" <<'REMOTE'
+"${SSH[@]}" "ACTION=$ACTION REVISION=$REVISION CIEL_RECALL_MIND=${CIEL_RECALL_MIND:-1} CIEL_RECALL_MIND_SPEAKING=${CIEL_RECALL_MIND_SPEAKING:-1} CIEL_MIND_IDEAS=${CIEL_MIND_IDEAS:-3} CIEL_WORLD_URL=${CIEL_WORLD_URL:-} bash -s" <<'REMOTE'
 set -euo pipefail
 cd ~/work/ciel-companion-dev/server
 PROD=../../ciel-companion/server
