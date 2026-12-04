@@ -174,25 +174,25 @@ def reflection_schema(actions: list[str]) -> dict:
     return {
         'type': 'object',
         'properties': {
-            'knowledge_add': {'type': 'array', 'items': {
+            'knowledge_add': {'type': 'array', 'maxItems': 6, 'items': {
                 'type': 'object',
                 'properties': {'topic': {'type': 'string'}, 'text': {'type': 'string'},
                                'tag': {'type': 'string', 'enum': TAGS}, 'check_id': {'type': 'string'}},
                 'required': ['topic', 'text', 'tag', 'check_id'], 'additionalProperties': False}},
-            'knowledge_change': {'type': 'array', 'items': {
+            'knowledge_change': {'type': 'array', 'maxItems': 6, 'items': {
                 'type': 'object',
                 'properties': {'id': {'type': 'string'}, 'tag': {'type': 'string', 'enum': CHANGE_TAGS},
                                'check_id': {'type': 'string'}},
                 'required': ['id', 'tag', 'check_id'], 'additionalProperties': False}},
-            'places': {'type': 'array', 'items': {
+            'places': {'type': 'array', 'maxItems': 4, 'items': {
                 'type': 'object',
                 'properties': {'name': {'type': 'string'}, 'x': {'type': 'number'}, 'y': {'type': 'number'},
                                'z': {'type': 'number'}, 'note': {'type': 'string'}},
                 'required': ['name', 'x', 'y', 'z', 'note'], 'additionalProperties': False}},
-            'skills': {'type': 'array', 'items': {
+            'skills': {'type': 'array', 'maxItems': 3, 'items': {
                 'type': 'object',
                 'properties': {'name': {'type': 'string'}, 'when': {'type': 'string'},
-                               'steps': {'type': 'array', 'items': {
+                               'steps': {'type': 'array', 'maxItems': MAX_STEPS, 'items': {
                                    'type': 'object',
                                    'properties': {'action': {'type': 'string', 'enum': names},
                                                   'args': {'type': 'array', 'items': ARG}},

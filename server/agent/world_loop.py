@@ -580,7 +580,7 @@ class WorldLoop:
             started = time.monotonic()
             self.trace('model_request', role=ROLE, model=models.model(ROLE), purpose='reflect')
             r = await client.chat.completions.create(**models.options(
-                ROLE, model=models.model(ROLE), messages=messages, max_tokens=1500, temperature=0.2,
+                ROLE, model=models.model(ROLE), messages=messages, max_tokens=3000, temperature=0.2,
                 response_format={'type': 'json_schema', 'json_schema': {
                     'name': 'world_reflection', 'schema': _strict(schema), 'strict': True}}))
             models.record(ROLE, models.model(ROLE), getattr(r, 'usage', None))
@@ -588,8 +588,9 @@ class WorldLoop:
             try:
                 value = json.loads(r.choices[0].message.content or '')
                 jsonschema.validate(value, schema)
-            except (ValueError, jsonschema.ValidationError):
-                self.trace('reflect_unreadable')
+            except (ValueError, jsonschema.ValidationError) as e:
+                self.trace('reflect_unreadable', error=type(e).__name__, finish=r.choices[0].finish_reason,
+                           chars=len(r.choices[0].message.content or ''))
                 value = None
             if value is not None:
                 applied = world_workspace.merge(self.book, value, proven=self.proven,
