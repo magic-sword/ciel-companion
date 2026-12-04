@@ -105,7 +105,10 @@ async def load(world) -> Workbook:
     r = await world.workspace_read(KNOWLEDGE)
     book.versions[KNOWLEDGE] = r.get('version')
     book.items = parse_knowledge(r.get('content') or '')
-    r = await world.workspace_read(PLACES)
+    try:
+        r = await world.workspace_read(PLACES)   # ワールドが分からない世界では読めない（場所は持たない）
+    except RuntimeError:
+        r = {}
     book.versions[PLACES] = r.get('version')
     try:
         places = json.loads(r.get('content') or '{}')

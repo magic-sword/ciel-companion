@@ -18,6 +18,7 @@ import time
 DATA = Path(__file__).parent / 'data'
 LIVE = DATA / 'observations' / 'workspace'
 SNAPSHOTS = DATA / 'workspaces'
+PLAY_STEPS = 12   # decisions in one round of play before it reflects and starts again from the workspace
 
 
 def digest(root: Path) -> str | None:
@@ -131,7 +132,7 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
             outcome = 'time'
             try:
                 async with asyncio.timeout(end - clock()):
-                    outcome = await driver.loop.play()
+                    outcome = await driver.loop.play(max_steps=PLAY_STEPS)
             except TimeoutError:
                 pass
             applied = None
@@ -155,7 +156,7 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
         'decisions_per_hour': round(driver.decisions * 3600 / max(elapsed, 1), 1),
         'reflections': driver.reflections,
         'downgraded_verified': sum((r['reflection'] or {}).get('downgraded', 0) for r in rounds),
-        'memories': len(driver.memories), 'initial': initial, 'final': final,
+        'memories': len(driver.memories), 'initial': initial, 'final': final, 'rounds_detail': rounds,
         'workspace': summary(LIVE)})
     (directory / 'memories.json').write_text(json.dumps(driver.memories, ensure_ascii=False, indent=1), encoding='utf-8')
     return rounds

@@ -522,10 +522,10 @@ class WorldLoop:
                 return
         self.notes.append(f'技「{name}」の手順をすべて終えた。')
 
-    async def run(self):
+    async def run(self, max_steps=None):
         """博士の言葉か出来事が来るたびに決める。end を選んだら、次の言葉まで返る。"""
         self.steps = 0
-        while self.steps < self.max_steps:
+        while self.steps < (max_steps or self.max_steps):
             if not self.inbox and not self.notes and self.running is None and self.last_end is not None:
                 return self.last_end[1]
             seen = await self.world.observe()
@@ -559,12 +559,12 @@ class WorldLoop:
                 return 'stopped'
         return 'step_budget'
 
-    async def play(self):
-        """博士の頼みが無い間、自分で選んだことを一回して end まで進める"""
+    async def play(self, max_steps=12):
+        """博士の頼みが無い間、自分で選んだことを一回して end まで進める（長くても max_steps 回の決定で区切る）"""
         self.last_end = None
         self.notes.append(self.play_note or '博士の頼みは今は無い。好きに遊んでよい。')
         self.trace('play')
-        return await self.run()
+        return await self.run(max_steps)
 
     async def reflect(self):
         """区切りの振り返り。作業場と思い出を書き、会話の履歴を捨てて作業場から始め直す。

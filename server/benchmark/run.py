@@ -386,7 +386,8 @@ async def run(args, *, clock=time.monotonic):
         if args.mode == 'play':
             manifest['workspace'] = {**place_workspace(args.workspace or 'empty', args.workspace_scope), 'learn':True}
             trace = Trace(directory/'trace.jsonl')
-            rows.extend(await run_play(args, tasks[0], world, trace, directory, manifest, clock=clock))
+            # Play rounds go in the manifest; there are no scored trials.
+            await run_play(args, tasks[0], world, trace, directory, manifest, clock=clock)
             manifest['workspace']['saved'] = save_workspace(args.save_workspace)
             manifest['completion'] = 'complete'
             return 0

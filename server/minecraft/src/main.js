@@ -30,7 +30,8 @@ const MC = {
 };
 const OWNER = env.MC_OWNER || null;
 // ワールドの識別（world-id.js）。会話サーバーが、ゲームの場所の記憶をワールドで分ける
-const WORLD = worldId(env.CIEL_BODY_DATA, env.MC_HOST, env.MC_PORT);
+// CIEL_WORLD_ID_DIR: only the world id, without keeping the base (the benchmark body keeps no base between trials)
+const WORLD = worldId(env.CIEL_WORLD_ID_DIR || env.CIEL_BODY_DATA, env.MC_HOST, env.MC_PORT);
 const pointing = new Pointing(env.CIEL_POINTING_FILE, OWNER);
 const BODY_HOST = env.BODY_HOST ?? '127.0.0.1';   // 外から入る口は開かない
 const BODY_PORT = Number(env.BODY_PORT ?? 8768);
