@@ -152,6 +152,20 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 温度0では同じ配置の繰り返しは同じ命令を選ぶため、繰り返し回数ではなく配置seedを増やす。`arm_compare`は課題と配置で試行を対にし、両方で採点できた試行だけを比べる。環境障害と未実施は失敗に数えない。
 
+### 自分から遊んだ作業場の効き目（段4）
+
+[再設計](../../project/system-redesign-ja.md)の段4の採用条件を測る。判断ループ（`loop`）が自分から遊んで書いた[作業場](../world-api-ja.md#作業場振り返り自分から遊ぶ段4)を固定し、遊びで与えていない課題で、空の作業場と比べる。
+
+- **遊ぶ（`play`）。** 遊びの場の課題（`modes: ["play"]`、今は`play_meadow`：森・鉄3・石炭3・金2・羊2、依頼文なし）を1回だけ初期化し、`--play-seconds`の間、ループが自分から遊ぶ。12決定ごと（またはループが`end`したとき）に振り返って作業場へ書き、文脈を捨てて作業場から始め直す。終わったら作業場を`benchmark/data/workspaces/<--save-workspace>`へ保存する（同じ名前は上書きしない）。manifestの`play`に、回数・決定の数・1時間あたりの決定・振り返りごとの書いた数・`verified`から下げた数・最後の持ち物を残す。採点する課題は無い。
+- **比べる（`loop --workspace`）。** 各試行の前に、体の作業場を保存した写し（`empty`なら空）に置き換える。試行の間は読むだけで、振り返らない（試行どうしで学ばない）。`--workspace-scope game`はワールドのフォルダ（場所・ワールドの出来事）を外し、別のワールドへ移ったときを模す。manifestと各試行の`workspace`に名前・範囲・SHA-256を残す。
+- 遊びの場と課題の場は同じワールドの同じアリーナを作り直すので、`world/places.json`の場所は課題の配置では外れていることがある。
+
+```powershell
+.\.venv\Scripts\python.exe scripts/server/benchmark-home.py play --task play_meadow --play-seconds 2400 --run-seconds 3000 --save-workspace play-a
+.\.venv\Scripts\python.exe scripts/server/benchmark-home.py loop --task mc_long_gold_ingot --task mc_long_iron_pickaxe --task mc_long_shield --task long_white_bed --task long_white_bed_one_sheep --task long_wheat_farm --workspace empty --failure-streak 0 --run-seconds 3600
+# 同じ課題を --workspace play-a、--workspace play-a --workspace-scope game で
+```
+
 ### 能力数の増加による選択性能
 
 `conversation --distractors 0..100 --distractor-surface work|catalog|both`で、通常環境へ登録せずにダミー能力を追加できる。既定は0個。`work`は依頼受付に渡すwork能力、`catalog`はゲームサービスをロードした後の直接操作、`both`は両方に同数を追加する。100個・bothなら各面100個であり、合わせて100個ではない。

@@ -12,12 +12,21 @@
 - 決定は`do`を先に書き、`say`が後ろに続く。`do`が書けた時点で体を動かし、話す言葉は書き終えてから渡す（推論の中央値で、`do`まで3.5秒、全体4.1秒）。
 - `stop`と`end`のあとは、博士の次の言葉まで推論しない。止まった知らせ等は、次の決定にまとめて渡す。
 - 声（段3）：会話サーバーに`CIEL_WORLD_URL`（と`CIEL_WORLD_JOIN_KEY`）を設定すると、MCPのゲームの環境を使わず、`world_voice.py`の`WorldVoice`がゲーム中の博士の言葉をこのループへ渡す。最初の決定の`say`をその返事として声にし、操作が終わったあとの`say`は口（`mouth.py`）から決まった文として話す。「止まって」だけの言葉は推論を待たずに`/stop`する。固定の指示は人格・感情の印・好み・遊び方・博士のこと（[中核の記憶](../services/core-memory-ja.md)）・返事の前提。本番・開発は設定しておらず、今のMCPの経路のまま。アプリの作業表示（`goal.state`）はこの経路では出さない。
-- 自分から遊ぶことは段4で足す。
+
+### 作業場・振り返り・自分から遊ぶ（段4）
+
+- **作業場を読む。** ループは会話の始めと振り返りのあとに、作業場（`world_workspace.py`）を読み、説明書のあとに置く（`world_loop.md`の`{workspace}`）。知っていること（`game/KNOWLEDGE.md`、番号`K1`…付き）、技（`game/skills/*.json`）、このワールドの場所（`world/places.json`）。
+- **技を使う。** 作業場に技があれば、決定に`skill`（技の名前の閉じた選択肢）が加わる。ループが手順を順に`/act`へ送り、各段の終わりを待つ。失敗・博士の言葉でそこまでにする。手順の引数`@名前`はこのワールドの場所の座標に置き換え、場所が無ければ進めずに知らせる（技に座標を書かないので、別のワールドへ持ち越せる）。
+- **振り返る。** 区切り（頼みが済んだ・止めた・遊びの一回が終わった）で、同じ文脈に`world_reflect.md`を足して1回推論し、知っていることの追加・直し、場所、技、出来事（`world/EPISODES.jsonl`）、博士と話したくなる思い出を決めさせる。書いたら会話の履歴を捨て、作業場から始め直す。
+  - `verified`は、その区切りで世界の`/check`が`true`と答えた`check_id`があるときだけ書く。無ければ`hypothesis`に下げ、下げた数を記録する。誤りは`refuted`にして残す。
+  - 件数の上限：1回で知っていること6件・場所4件・技3件、作業場全体で知っていること80件・技30件・場所30件。技の操作は`/actions`の名前だけ。
+  - 思い出は、声の経路では中核の記憶の日記（`game_event`）へ書く。
+- **自分から遊ぶ。** `play()`は`world_play.md`を合図に、自分で選んだことを1回（12決定まで）進める。声の経路（`WorldVoice`）は`CIEL_WORLD_PLAY=1`のとき、博士の言葉が`CIEL_PLAY_IDLE_SECONDS`（既定60秒）無い間に遊ぶ。1日（日本時間）の決定は`CIEL_PLAY_DAILY_DECISIONS`まで。0は上限なしで、判断ループのモデルがローカルのときだけ遊ぶ（料金がかからない）。数は会話サーバーの中だけで持ち、再起動で0に戻る。博士の言葉が来たら、振り返りの途中でもやめて博士を先にする（履歴は次の区切りまで残る）。本番・開発は設定しておらず遊ばない。
 
 ## 構成
 
 - 実装は`server/minecraft/src/world/`（`server.js`・`docs.js`・`events.js`・`checks.js`・`workspace.js`）。
-- `WORLD_PORT`を設定したときだけ、`BODY_HOST`（既定`127.0.0.1`）で開く。本番・開発の体は設定しておらず、開かない。ベンチマークの体（`compose.benchmark.yaml`の`body-bench`）は`8776`。
+- `WORLD_PORT`を設定したときだけ、`BODY_HOST`（既定`127.0.0.1`）で開く。本番・開発の体は設定しておらず、開かない。ベンチマークの体（`compose.benchmark.yaml`の`body-bench`）は`8776`。ベンチマークの体は拠点を持ち越さないので、ワールドIDだけを`CIEL_WORLD_ID_DIR`に置く。
 - 体を動かせるのは1つだけ。世界API・MCP・WebSocketの会話の誰かが受け持っていれば、`/join`は`409 busy`。
 - 世界APIが受け持つ間、体のLLM（Mindcraftの会話ループ）は使わない（`runner.direct`）。操作は[体の命令](body-command-lifecycle-ja.md)の1件として走り、所有権・置換・停止確認は今の`BodyCommands`のまま。モードが操作を中断して体のLLMへ問い直す所は、`body_message`の出来事として呼ぶ側へ渡す。
 
@@ -69,6 +78,7 @@ Minecraftでは、固定版Mindcraftの命令をそのまま操作として出�
 
 ## 確認
 
+- 段4：`server/agent/tests/test_world_workspace.py`（`verified`の確かめ、技と場所、振り返りと始め直し、読むだけの作業場、遊びと博士の割り込み）、`test_world_voice.py`（静かな間の遊びと1日の上限）、`server/benchmark/tests/test_play.py`（作業場の写し）。
 - 単体：`server/minecraft/test/world-api.test.js`（受け持ち・認証・操作と出来事・置換と停止・操作の検査・出来事の列・確かめ・作業場）。
 - 判断ループ：`server/agent/tests/test_world_loop.py`（操作の待ち・博士の割り込み・停止後の待ち・先に動く決定・決定の形）、`server/benchmark/tests/test_loop_driver.py`。
 - 専用環境：採点器の`--mode world`（`scripts/server/benchmark-home.py world`）と`--mode loop`（`loop`）。LLMを使わず、課題ごとに決めた操作だけを世界APIへ送り、今の採点器で測る。操作が足りるかを見る試験で、判断の良さは測らない。結果は[Minecraftの実測](../testing/minecraft-results-ja.md#世界apiだけでの実行段1)と[判断ループ](../testing/minecraft-results-ja.md#新しい判断ループ段2)。
