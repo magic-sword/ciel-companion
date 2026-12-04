@@ -69,10 +69,8 @@ def response_format(schema):
     return {'type': 'json_schema', 'json_schema': {'name': 'world_decision', 'schema': _strict(schema), 'strict': True}}
 
 
-def decode(text, schema):
-    value = json.loads(text or '')
-    jsonschema.validate(value, schema)
-    d = value['do']
+def decode_do(d, schema):
+    jsonschema.validate(d, schema['properties']['do'])
     if d['kind'] == 'check':
         args = json.loads(d['args'] or '{}')
         if not isinstance(args, dict):
@@ -80,7 +78,28 @@ def decode(text, schema):
         d['args'] = args
     if d['kind'] == 'wait' and not 1 <= d['seconds'] <= 60:
         raise ValueError('wait seconds out of range')
+    return d
+
+
+def decode(text, schema):
+    value = json.loads(text or '')
+    jsonschema.validate(value, schema)
+    decode_do(value['do'], schema)
     return value
+
+
+def early_do(text, schema):
+    """生成の途中で、`do` が書き終わっていればそれを返す（`say` は後ろに続く）。"""
+    at = text.find('"say"')
+    if at < 0:
+        return None
+    prefix = text[:at].rstrip()
+    if prefix.endswith(','):
+        prefix = prefix[:-1]
+    try:
+        return decode_do(json.loads(prefix + '}')['do'], schema)
+    except (ValueError, KeyError, TypeError, jsonschema.ValidationError):
+        return None
 
 
 def command_text(d):
@@ -231,6 +250,7 @@ class WorldLoop:
         self.heard = asyncio.Event()
         self.last_stop = None     # (時刻, 止まったか)
         self.last_end = None      # (時刻, outcome)
+        self._rest = None         # 前の決定の、話す言葉の生成
         self.steps = 0
 
     async def open(self):
@@ -310,6 +330,9 @@ class WorldLoop:
         return '\n\n'.join(parts)
 
     async def _decide(self, message):
+        """決める。`do` が書けた時点で返し、話す言葉は続きの生成を待つ rest で受け取る。"""
+        if self._rest is not None:
+            await asyncio.gather(self._rest, return_exceptions=True)   # 前の返事を履歴へ入れ終える
         self.history.append({'role': 'user', 'content': message})
         self.history = self.history[-MAX_HISTORY:]
         while self.history and self.history[0]['role'] != 'user':
@@ -318,20 +341,49 @@ class WorldLoop:
         client = self.client or models.client_for(ROLE, models.create_client(ROLE))
         started = time.monotonic()
         self.trace('model_request', role=ROLE, model=models.model(ROLE))
-        response = await client.chat.completions.create(**models.options(
+        stream = await client.chat.completions.create(**models.options(
             ROLE, model=models.model(ROLE), messages=messages, response_format=self.format,
-            max_tokens=400, temperature=0.2))
-        models.record(ROLE, models.model(ROLE), getattr(response, 'usage', None))
-        text = response.choices[0].message.content
-        self.trace('model_response', seconds=round(time.monotonic() - started, 3))
-        try:
-            decision = decode(text, self.schema)
-        except (ValueError, jsonschema.ValidationError):
-            self.history.append({'role': 'assistant', 'content': text or ''})
-            self.notes.append('決定の形が読めなかった。決まった形で一つ書き直す。')
-            return None
-        self.history.append({'role': 'assistant', 'content': text})
-        return decision
+            max_tokens=400, temperature=0.2, stream=True, stream_options={'include_usage': True}))
+        ready = asyncio.get_running_loop().create_future()
+
+        async def consume():
+            text, usage = '', None
+            try:
+                async for chunk in stream:
+                    if getattr(chunk, 'usage', None) is not None:
+                        usage = chunk.usage
+                    if chunk.choices and chunk.choices[0].delta.content:
+                        text += chunk.choices[0].delta.content
+                        if not ready.done() and (d := early_do(text, self.schema)) is not None:
+                            self.trace('model_do', seconds=round(time.monotonic() - started, 3))
+                            ready.set_result(d)
+            finally:
+                await stream.close()
+            models.record(ROLE, models.model(ROLE), usage)
+            self.trace('model_response', seconds=round(time.monotonic() - started, 3))
+            self.history.append({'role': 'assistant', 'content': text})
+            try:
+                decision = decode(text, self.schema)
+            except (ValueError, jsonschema.ValidationError):
+                self.notes.append('決定の形が読めなかった。決まった形で一つ書き直す。')
+                if not ready.done():
+                    ready.set_result(None)
+                return ''
+            if not ready.done():
+                ready.set_result(decision['do'])
+            return decision['say']
+
+        rest = self._rest = asyncio.create_task(consume())
+        await asyncio.wait({ready, rest}, return_when=asyncio.FIRST_COMPLETED)
+        if not ready.done():
+            rest.result()   # the stream failed before `do`: raise it
+        return ready.result(), rest
+
+    async def _speak(self, rest):
+        say = await rest
+        if say and say.strip():
+            self.trace('say', text=say)
+            self.on_say(say)
 
     async def _do(self, d):
         kind = d['kind']
@@ -375,16 +427,14 @@ class WorldLoop:
             if not self.inbox and not self.notes and self.running is None and self.last_end is not None:
                 return self.last_end[1]
             seen = await self.world.observe()
-            decision = await self._decide(self._message(seen))
+            d, rest = await self._decide(self._message(seen))
             self.steps += 1
-            if decision is None:
+            if d is None:
+                await rest
                 continue
-            if decision['say'].strip():
-                self.trace('say', text=decision['say'])
-                self.on_say(decision['say'])
-            d = decision['do']
             self.trace('decision', do=d)
             if d['kind'] == 'end':
+                await self._speak(rest)
                 self.last_end = (time.time(), d['outcome'])
                 if self.running is not None:
                     # 動いている操作（ついて行くなど）は世界の側で続く。次は博士の言葉か、その終わりで起きる
@@ -395,7 +445,12 @@ class WorldLoop:
                     return d['outcome']
                 continue
             self.last_end = None
-            await self._do(d)
+            # 体は、話す言葉を書き終えるのを待たずに動く
+            speaking = asyncio.create_task(self._speak(rest))
+            try:
+                await self._do(d)
+            finally:
+                await speaking
         return 'step_budget'
 
     async def wait_for_owner(self):

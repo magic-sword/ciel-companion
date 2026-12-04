@@ -81,7 +81,26 @@ class FakeModel:
         self.seen.append(kwargs['messages'][-1]['content'])
         value = self.decisions.pop(0)
         text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text))], usage=None)
+        return FakeStream([text[i:i + 7] for i in range(0, len(text), 7)])
+
+
+class FakeStream:
+    """Streamed pieces; `release` holds back everything after the decision's `do`."""
+
+    def __init__(self, pieces):
+        self.pieces = pieces
+        self.closed = False
+
+    def __aiter__(self):
+        return self._gen()
+
+    async def _gen(self):
+        for piece in self.pieces:
+            await asyncio.sleep(0)
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=piece))], usage=None)
+
+    async def close(self):
+        self.closed = True
 
 
 def act(action, *args, say=''):
@@ -174,6 +193,42 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         # The action ended on its own: the loop looks again.
         self.assertEqual(len(model.seen), 2)
         task.cancel()
+
+    async def test_the_body_moves_before_the_words_are_written(self):
+        world, model, loop, said = self.make([])
+        await loop.open()
+        gate = asyncio.Event()
+        text = json.dumps({'do': {'kind': 'stop'}, 'say': 'わかりました、止まります'}, ensure_ascii=False)
+        at = text.index('"say"')
+
+        class Slow(FakeStream):
+            async def _gen(self):
+                yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text[:at + 6]))], usage=None)
+                await gate.wait()
+                yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text[at + 6:]))], usage=None)
+
+        async def create(**kwargs):
+            return Slow([])
+        model.chat.completions.create = create
+        loop.hear('止めて')
+        task = asyncio.create_task(loop.run())
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if world.stops:
+                break
+        self.assertEqual(world.stops, 1)
+        self.assertEqual(said, [])
+        gate.set()
+        await asyncio.sleep(0.05)
+        self.assertEqual(said, ['わかりました、止まります'])
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    def test_early_do_needs_a_whole_valid_do(self):
+        schema = world_loop.make_schema([{'name': 'collectBlocks'}])
+        self.assertIsNone(world_loop.early_do('{"do": {"kind": "stop"}', schema))
+        self.assertEqual(world_loop.early_do('{"do": {"kind": "stop"}, "say": "わか', schema), {'kind': 'stop'})
+        self.assertIsNone(world_loop.early_do('{"do": {"kind": "act", "action": "dig", "args": []}, "say": "', schema))
 
     def test_the_owner_position_is_described(self):
         seen = {'connected': True, 'pos': {'x': 0, 'y': 64, 'z': 0}, 'health': 20, 'food': 20, 'inventory': {},
