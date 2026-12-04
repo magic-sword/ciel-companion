@@ -483,3 +483,112 @@ class WorldDriver:
         if self.token:
             await self.call('POST', '/stop')
             await self.call('POST', '/leave')
+
+
+class LoopDriver:
+    """The new judgement loop (agent/world_loop.py, redesign stage 2): one model, the world API as its tools.
+    The task prompt and stop prompt are the owner's words, as in the conversation mode."""
+    navigation_skill = 'command'
+
+    def __init__(self, world_url, trace, **_):
+        self.url, self.trace = world_url, trace
+        self.loop = self.task = None
+        self.pending = []
+        self.commands = {}
+        self.stop_asked = None
+        self.outcome = None
+
+    def record(self, kind, **data):
+        now = time.time()
+        if kind == 'model_request':
+            self.pending.append({'t': now, 'kind': 'model_request', **data})
+        elif kind == 'model_response':
+            self.pending.append({'t': now, 'kind': 'model_response', **data})
+        elif kind == 'say':
+            self.pending.append({'t': now, 'kind': 'item', 'role': 'assistant', 'text': data['text']})
+        elif kind in ('world_act', 'world_query', 'world_refused'):
+            request = uuid.uuid4().hex
+            name = {'world_act': 'minecraft_work_step', 'world_query': 'world_query'}.get(kind, 'minecraft_work_step')
+            self.trace('game_call', id=request, name=name, arguments={'command': data['command']})
+            if kind == 'world_refused':
+                self.trace('game_result', id=request, name=name, result={'ok': False, 'status': 'refused', **(data.get('result') or {})})
+            else:
+                self.trace('game_result', id=request, name=name, result={'ok': True})
+            if kind == 'world_act':
+                self.commands[data['action_id']] = data['command']
+        elif kind == 'world_stop':
+            request = uuid.uuid4().hex
+            self.trace('game_call', id=request, name='minecraft_stop_moving', arguments={})
+            self.trace('game_result', id=request, name='minecraft_stop_moving', result=data.get('result'))
+        elif kind == 'world_event':
+            e = data['event']
+            if e.get('kind') == 'action_done':
+                self.trace('game_task_result', id=f"world:{e['action_id']}", ok=bool(e.get('ok')), failed=not e.get('ok'),
+                           reason=e.get('reason'), title=self.commands.get(e['action_id']))
+            self.trace('world_event', event=e)
+        else:
+            self.trace(kind, **data)
+
+    async def open(self):
+        import world_loop
+        from persona import load_persona
+        import models
+        if not models.is_local(world_loop.ROLE):
+            raise RuntimeError('Loop benchmark requires the shared local model')
+        persona = load_persona()
+        instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
+        self.loop = world_loop.WorldLoop(world_loop.WorldClient(self.url), instructions, trace=self.record)
+        for _ in range(20):
+            try:
+                await self.loop.open()
+                return
+            except RuntimeError as exc:
+                if str(exc) != 'world_busy':
+                    raise
+                await asyncio.sleep(0.5)
+        raise RuntimeError('World API stayed busy')
+
+    async def _run(self):
+        while True:
+            self.outcome = await self.loop.run()
+            if self.outcome == 'step_budget':
+                return
+            await self.loop.wait_for_owner()
+
+    async def submit(self, task):
+        self.loop.hear(task['prompt'])
+        self.task = asyncio.create_task(self._run())
+
+    async def stop(self, task):
+        self.stop_asked = time.time()
+        self.trace('owner_say', text=task['stop_prompt'])
+        self.loop.hear(task['stop_prompt'])
+
+    @property
+    def goal_state(self):
+        end = self.loop.last_end if self.loop else None
+        return {'task': {'state': 'succeeded'}} if end and end[1] == 'done' else {}
+
+    def events(self):
+        if self.task and self.task.done() and not self.task.cancelled():
+            self.task.result()
+        events, self.pending = self.pending, []
+        return events
+
+    def stopped(self):
+        s = self.loop.last_stop if self.loop else None
+        return bool(s and s[1] and self.stop_asked and s[0] >= self.stop_asked)
+
+    def failure_reason(self):
+        return 'step_budget' if self.outcome == 'step_budget' else None
+
+    def report_complete(self, after):
+        end = self.loop.last_end if self.loop else None
+        return bool(end and end[1] == 'done' and end[0] >= after - 5)
+
+    async def close(self):
+        if self.task and not self.task.done():
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+        if self.loop:
+            await self.loop.close()

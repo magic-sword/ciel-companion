@@ -168,7 +168,7 @@ with urllib.request.urlopen('http://127.0.0.1:8094/props',timeout=5) as response
 if not status.get('ready') or status.get('mode')!='gpu' or props['default_generation_settings']['n_ctx']<32768:
     raise SystemExit('Shared GPU API must be ready with at least 32768 context; no dedicated CPU fallback')
 print('Shared inference API:',json.dumps(status))
-''' if mode in ('conversation','body') else ''))
+''' if mode in ('conversation','body','loop') else ''))
     code=code.replace('SERVICE_VALUE',llm_service).replace('PORT_VALUE','8094' if llm_service=='shared' else '8096').replace('CONTROL_VALUE','8095' if llm_service=='shared' else '8097')
     code=code.replace('DISTRACTOR_COUNT_VALUE',str(distractors)).replace('DISTRACTOR_SURFACE_VALUE',distractor_surface)
     time_args = "'--seconds',"+repr(str(seconds))+"," if seconds is not None else ''
@@ -184,7 +184,7 @@ print('Shared inference API:',json.dumps(status))
 
 if __name__ == '__main__':
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('action',choices=['inspect','stage','body','conversation','world','logs','status','pull','recover','stop'])
+    ap.add_argument('action',choices=['inspect','stage','body','conversation','world','loop','logs','status','pull','recover','stop'])
     ap.add_argument('--task',choices=[t['id'] for t in load_tasks()],action='append',help='May repeat; default gather_logs')
     ap.add_argument('--run',action='append',default=[],help='Pull only this result directory name; may repeat')
     ap.add_argument('--all',action='store_true',help='Measure every supported task once, seed 11, whole-run budget 600s')

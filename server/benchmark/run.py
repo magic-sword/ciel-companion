@@ -15,7 +15,7 @@ import sys
 import time
 import urllib.request
 
-from .drivers import BodyDriver, ConversationDriver, WorldDriver, wait_body_released
+from .drivers import BodyDriver, ConversationDriver, WorldDriver, LoopDriver, wait_body_released
 from .report import metrics, write_reports
 from .world import Rcon, World, achieved, stable
 from .policy import VERSION as POLICY_VERSION, POLICIES, LONG_POLICIES, PROGRESS_RULE, Progress, budget, task_policy
@@ -155,7 +155,7 @@ def stop_ack(driver, events):
     return False
 
 
-MOVING_TOOLS = {'minecraft_collect_blocks','minecraft_goal_step','minecraft_craft_item','minecraft_give_item',
+MOVING_TOOLS = {'minecraft_work_step','minecraft_collect_blocks','minecraft_goal_step','minecraft_craft_item','minecraft_give_item',
                 'minecraft_go_to_place','minecraft_follow_me','minecraft_come_here','minecraft_find_blocks'}
 
 
@@ -303,7 +303,7 @@ async def run(args, *, clock=time.monotonic):
         return 0
     from dotenv import load_dotenv
     load_dotenv(ROOT/'server'/'.env.benchmark')
-    if args.mode in ('body','conversation'):
+    if args.mode in ('body','conversation','loop'):
         load_dotenv(ROOT/'server'/'.env.shared')
         args.model_id = args.model_id or os.environ.get('CIEL_BENCH_MODEL_ID')
         if not args.model_id:
@@ -317,10 +317,13 @@ async def run(args, *, clock=time.monotonic):
         # Long tasks have their own policy; they run only when named.
         tasks = [t for t in tasks if task_policy(t) not in LONG_POLICIES]
     # The world API (no model) runs the body's tasks: it checks that its operations are enough.
+    # The new loop (stage 2) takes both the owner's words and the body's own tasks.
     task_mode = 'body' if args.mode == 'world' else args.mode
-    if args.task and any(task_mode not in task.get('modes',['body','conversation']) for task in tasks):
+    modes = lambda t: t.get('modes',['body','conversation'])
+    fits = lambda t: bool({'body','conversation'} & set(modes(t))) if args.mode == 'loop' else task_mode in modes(t)
+    if args.task and not all(fits(task) for task in tasks):
         raise ValueError('Selected task does not support this mode')
-    tasks = [t for t in tasks if task_mode in t.get('modes',['body','conversation'])]
+    tasks = [t for t in tasks if fits(t)]
     if args.agent != 'ciel-task-bench':
         raise ValueError('Use the dedicated ciel-task-bench agent')
     if args.url != 'http://127.0.0.1:8773/mcp':
@@ -362,7 +365,7 @@ async def run(args, *, clock=time.monotonic):
     rcon = world = None
     safe_release = True
     try:
-        if (args.mode == 'body' or args.backend == 'local') and os.environ.get('CIEL_BENCH_LLM_SERVICE'):
+        if (args.mode in ('body','loop') or args.backend == 'local') and os.environ.get('CIEL_BENCH_LLM_SERVICE'):
             manifest['inference_server'] = await asyncio.to_thread(inference_server_info)
         rcon = Rcon(password)
         world = World(rcon)
@@ -393,7 +396,7 @@ async def run(args, *, clock=time.monotonic):
                             if initial['inventory'] != expected:
                                 raise RuntimeError('Fixture inventory was not reset correctly')
                             trace('fixture', fixture=fixture, initial=initial)
-                            driver_type = {'body':BodyDriver,'world':WorldDriver}.get(args.mode,ConversationDriver)
+                            driver_type = {'body':BodyDriver,'world':WorldDriver,'loop':LoopDriver}.get(args.mode,ConversationDriver)
                             driver = driver_type(url=args.url,agent=args.agent,backend=args.backend,model_id=args.model_id,
                                                  debug_dir=args.debug_dir,trace=trace,world_url=args.world_url)
                             await driver.open()
@@ -471,7 +474,7 @@ async def run(args, *, clock=time.monotonic):
 def parser():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--list',action='store_true')
-    ap.add_argument('--mode',choices=['body','conversation','world'],default='body')
+    ap.add_argument('--mode',choices=['body','conversation','world','loop'],default='body')
     ap.add_argument('--world-url',default='http://127.0.0.1:8776',help='World API of the benchmark body (--mode world)')
     ap.add_argument('--backend',choices=['local','openai'],default='local')
     ap.add_argument('--model-id',help='Exact checkpoint / model label; must match agent CIEL_BENCH_MODEL_ID')

@@ -1,0 +1,186 @@
+import asyncio
+import json
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import world_loop  # noqa: E402
+
+
+class FakeWorld:
+    def __init__(self):
+        self.log = []
+        self.seq = 0
+        self.acts, self.checks, self.stops = [], [], 0
+        self.new = asyncio.Event()
+        self.next_id = 0
+        self.inventory = {}
+
+    def push(self, kind, **data):
+        self.seq += 1
+        self.log.append({'seq': self.seq, 'kind': kind, **data})
+        self.new.set()
+
+    async def join(self):
+        return {'token': 't', 'owner': 'Hakase', 'world': 'w1'}
+
+    async def docs(self):
+        return '# docs'
+
+    async def observe(self):
+        return {'connected': True, 'pos': {'x': 0, 'y': 64, 'z': 0}, 'health': 20, 'food': 20, 'inventory': dict(self.inventory)}
+
+    async def act(self, command):
+        self.acts.append(command)
+        if command.startswith('!inventory'):
+            return 200, {'status': 'done', 'query': True, 'output': 'INVENTORY: none'}
+        self.next_id += 1
+        return 202, {'action_id': self.next_id, 'status': 'running'}
+
+    async def stop(self):
+        self.stops += 1
+        return 200, {'stopped': True, 'blocked': False}
+
+    async def check(self, predicate, args):
+        self.checks.append((predicate, args))
+        have = self.inventory.get(args.get('item'), 0)
+        return 200, {'check_id': 'c1', 'predicate': predicate, 'result': have >= args.get('count', 1), 'observed': {'count': have}}
+
+    async def events(self, after, wait_ms=0):
+        found = [e for e in self.log if e['seq'] > after]
+        if not found and wait_ms:
+            self.new.clear()
+            try:
+                await asyncio.wait_for(self.new.wait(), wait_ms / 1000)
+            except TimeoutError:
+                pass
+            found = [e for e in self.log if e['seq'] > after]
+        return {'events': found, 'next': found[-1]['seq'] if found else after}
+
+    async def leave(self):
+        pass
+
+    async def close(self):
+        pass
+
+
+class FakeModel:
+    """Returns the scripted decisions in order, and records each request's last message."""
+
+    def __init__(self, decisions):
+        self.decisions = list(decisions)
+        self.seen = []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+    async def create(self, **kwargs):
+        self.seen.append(kwargs['messages'][-1]['content'])
+        value = self.decisions.pop(0)
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text))], usage=None)
+
+
+def act(command, say=''):
+    return {'do': {'kind': 'act', 'command': command}, 'say': say}
+
+
+def check(item, count):
+    return {'do': {'kind': 'check', 'predicate': 'inventory_at_least', 'args': json.dumps({'item': item, 'count': count})}, 'say': ''}
+
+
+def end(outcome, say=''):
+    return {'do': {'kind': 'end', 'outcome': outcome}, 'say': say}
+
+
+async def started(loop):
+    await loop.open()
+    return loop
+
+
+class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
+    def make(self, decisions):
+        world, model = FakeWorld(), FakeModel(decisions)
+        said = []
+        loop = world_loop.WorldLoop(world, '指示\n{docs}', client=model, on_say=said.append)
+        return world, model, loop, said
+
+    async def test_a_moving_action_is_waited_on_without_asking_the_model(self):
+        world, model, loop, said = self.make([act('!collectBlocks("oak_log", 8)', '集めるのです'), check('oak_log', 8), end('done', '集めました')])
+        await loop.open()
+        self.assertEqual(loop.system, '指示\n# docs')
+        loop.hear('原木を8個集めて')
+        task = asyncio.create_task(loop.run())
+        await asyncio.sleep(0.05)
+        self.assertEqual(len(model.seen), 1)   # waiting on the action, not asking again
+        world.inventory['oak_log'] = 8
+        world.push('hurt', amount=1, health=19)
+        await asyncio.sleep(0.05)
+        self.assertEqual(len(model.seen), 1)   # an ordinary event does not wake the loop
+        world.push('action_done', action_id=1, ok=True, output='Collected 8 oak_log.')
+        self.assertEqual(await asyncio.wait_for(task, 2), 'done')
+        self.assertEqual(len(model.seen), 3)
+        self.assertIn('博士：原木を8個集めて', model.seen[0])
+        self.assertIn('操作 #1 が終わった。結果：Collected 8 oak_log.', model.seen[1])
+        self.assertIn('ダメージを受けた', model.seen[1])
+        self.assertIn('確かめた（inventory_at_least）：正しい', model.seen[2])
+        self.assertEqual(said, ['集めるのです', '集めました'])
+
+    async def test_the_owner_interrupts_a_running_action(self):
+        world, model, loop, _ = self.make([act('!collectBlocks("oak_log", 64)'), {'do': {'kind': 'stop'}, 'say': '止まります'}, end('waiting_owner')])
+        await loop.open()
+        loop.hear('原木を64個集めて')
+        task = asyncio.create_task(loop.run())
+        await asyncio.sleep(0.05)
+        loop.hear('止めて')
+        self.assertEqual(await asyncio.wait_for(task, 2), 'waiting_owner')
+        self.assertIn('操作 #1 はまだ動いている', model.seen[1])
+        self.assertIn('博士：止めて', model.seen[1])
+        self.assertEqual(world.stops, 1)
+        self.assertTrue(loop.last_stop[1])
+        self.assertIn('体は止まった', model.seen[2])
+
+    async def test_queries_answer_at_once_and_bad_decisions_are_retried(self):
+        world, model, loop, _ = self.make(['not json', act('!inventory'), end('done')])
+        await loop.open()
+        loop.hear('持ち物は？')
+        self.assertEqual(await asyncio.wait_for(loop.run(), 2), 'done')
+        self.assertIn('決定の形が読めなかった', model.seen[1])
+        self.assertIn('INVENTORY: none', model.seen[2])
+
+    async def test_a_refused_action_is_told_back(self):
+        world, model, loop, _ = self.make([act('!newAction("x")'), end('cannot')])
+        world.act = lambda command: asyncio.sleep(0, (400, {'error': 'unknown_action', 'detail': '!newAction'}))
+        await loop.open()
+        loop.hear('何かして')
+        self.assertEqual(await asyncio.wait_for(loop.run(), 2), 'cannot')
+        self.assertIn('受け付けられなかった：unknown_action', model.seen[1])
+
+    async def test_following_continues_after_end_until_the_owner_speaks(self):
+        world, model, loop, _ = self.make([act('!followPlayer("Hakase", 2)'), end('done', 'ついて行きます'),
+                                           {'do': {'kind': 'stop'}, 'say': ''}, end('waiting_owner')])
+        await loop.open()
+        loop.hear('ついてきて')
+        task = asyncio.create_task(loop.run())
+        await asyncio.sleep(0.1)
+        self.assertEqual(len(model.seen), 1)
+        world.push('action_done', action_id=1, ok=False, reason='replaced')
+        await asyncio.sleep(0.1)
+        # The action ended on its own: the loop looks again.
+        self.assertEqual(len(model.seen), 2)
+        task.cancel()
+
+    def test_the_wire_schema_is_strict_and_decoding_validates(self):
+        for option in world_loop.WIRE['properties']['do']['anyOf']:
+            self.assertEqual(set(option['required']), set(option['properties']))
+            self.assertFalse(option['additionalProperties'])
+        with self.assertRaises(Exception):
+            world_loop.decode(json.dumps({'do': {'kind': 'wait', 'seconds': 0}, 'say': ''}))
+        with self.assertRaises(Exception):
+            world_loop.decode(json.dumps({'do': {'kind': 'check', 'predicate': 'inventory_at_least', 'args': '[1]'}, 'say': ''}))
+        d = world_loop.decode(json.dumps(check('oak_log', 3)))
+        self.assertEqual(d['do']['args'], {'item': 'oak_log', 'count': 3})
+
+
+if __name__ == '__main__':
+    unittest.main()
