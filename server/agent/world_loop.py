@@ -306,13 +306,16 @@ class WorldLoop:
             self.heard.clear()
             poll = asyncio.ensure_future(self._drain(int(min(15, left if left is not None else 15) * 1000)))
             woke = asyncio.ensure_future(self.heard.wait())
-            done, _ = await asyncio.wait({poll, woke}, return_when=asyncio.FIRST_COMPLETED)
-            if poll not in done:
-                poll.cancel()
-                await asyncio.gather(poll, return_exceptions=True)
+            try:
+                done, _ = await asyncio.wait({poll, woke}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                # Also when the loop itself is cancelled: leave no request running unread.
                 woke.cancel()
+                if not poll.done():
+                    poll.cancel()
+                    await asyncio.gather(poll, return_exceptions=True)
+            if poll not in done:
                 return 'heard'
-            woke.cancel()
             events = poll.result()
             if until(events) or any(e.get('kind') in WAKE for e in events):
                 return 'event'

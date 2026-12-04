@@ -2,7 +2,16 @@
 
 > 責務：中核がゲームを動かすHTTPの約束（再設計の段1）。窓口・受け持ち・操作・出来事・確かめ・作業場とMinecraftでの実装状況。
 
-この約束は[再設計案](../project/system-redesign-ja.md#世界apiゲームとの約束)の段1で、Minecraftの体に今のMCP（[環境MCP](game-environment-mcp-design-ja.md)）と並べて足した。会話サーバーはまだ使っていない。中核の判断ループからの利用は段2で作る。
+この約束は[再設計案](../project/system-redesign-ja.md#世界apiゲームとの約束)の段1で、Minecraftの体に今のMCP（[環境MCP](game-environment-mcp-design-ja.md)）と並べて足した。段2の判断ループ（`server/agent/world_loop.py`）がこれだけで遊ぶ。今の会話の経路はまだ使っていない。
+
+## 判断ループ（段2）
+
+`world_loop.py`の`WorldLoop`は、1回の推論で「今すること」を一つ（`act`・`check`・`stop`・`wait`・`end`）と、博士へ話す言葉を決める。指示は`config/prompts/world_loop.md`（人格の`character.md`と`reply_frame.md`で挟む）、ゲームの説明書は`/docs`から差し込み、操作名は`/actions`の閉じた選択肢にする。
+
+- 動く操作は世界の側で終わるまで走り、ループは推論せずに出来事を待つ。博士の言葉、操作の終わり、倒れた等で起きる。
+- 決定は`do`を先に書き、`say`が後ろに続く。`do`が書けた時点で体を動かし、話す言葉は書き終えてから渡す（推論の中央値で、`do`まで3.5秒、全体4.1秒）。
+- `stop`と`end`のあとは、博士の次の言葉まで推論しない。止まった知らせ等は、次の決定にまとめて渡す。
+- 声・記憶・自分から遊ぶことは段3・段4で足す。
 
 ## 構成
 
@@ -19,8 +28,9 @@
 |---|---|
 | `GET /health` | 受け持ちの有無、ゲームに入っているか |
 | `GET /docs`（`/api.md`） | ゲームが書く説明書（Markdown）。進め方、操作の一覧と引数、出来事、確かめられる述語、作業場 |
+| `GET /actions` | 操作の一覧のデータ（名前・調べる操作か・引数の名前と型）。呼ぶ側が決定の形を、操作名の閉じた選択肢にするため |
 | `POST /join`・`POST /leave` | 受け持つ・返す。`WORLD_IDLE_MS`（既定120秒）呼ばれなければ返したことにする。返すと体の操作を止め、その場で待つ |
-| `GET /observe` | 今の様子（今の`game://state`と同じ要約、体の命令の状態、ワールドID、博士が指した物、直前の操作の結果、出来事の番号） |
+| `GET /observe` | 今の様子（今の`game://state`と同じ要約、体の命令の状態、ワールドID、博士の居場所`owner_seen`、博士が指した物、直前の操作の結果、出来事の番号）。近くの人の一覧は16ブロックで切るので、博士の居場所は見えていれば距離によらず別に出す |
 | `POST /act` | 操作を1つ。`{"action": "collectBlocks", "args": ["oak_log", 8]}`か`{"command": "!collectBlocks(\"oak_log\", 8)"}`。`wait_ms`（120秒まで）で終わりを待てる |
 | `POST /stop` | 操作を止め、止まったか（`stopped`）と、止まらず塞がったか（`blocked`）を返す |
 | `GET /events?after=&wait_ms=&limit=` | 番号付きの出来事。`after`より後を返し、無ければ`wait_ms`（30秒まで）待つ。古い物は1000件で捨て、捨てた範囲を読もうとしたら`dropped` |
@@ -33,7 +43,7 @@ Minecraftでは、固定版Mindcraftの命令をそのまま操作として出�
 
 - 前の操作の途中で次を送ると、前の操作を`replaced`で止めて置き換える。
 - 引数は数・真偽・二重引用符を含まない文字だけ。名前・引数の数・範囲・ブロックや持ち物の名前は、体へ渡す前にMindcraftの解析で確かめる。
-- 出さない命令：会話の制御（`newAction`・`stop`・`stfu`・`restart`・`clearChat`・`goal`・`endGoal`・`startConversation`・`endConversation`・`help`）と、作業場と重なる場所の記憶（`rememberHere`・`goToRememberedPlace`・`savedPlaces`）、体で止めてある命令（`CIEL_MINDCRAFT_BLOCKED_ACTIONS`と既定の止める命令）。任意コードの`newAction`は動かさない。
+- 出さない命令：会話の制御（`newAction`・`stop`・`stfu`・`restart`・`clearChat`・`goal`・`endGoal`・`startConversation`・`endConversation`・`help`）と、作業場と重なる場所の記憶（`rememberHere`・`goToRememberedPlace`・`savedPlaces`）、`/stop`と重なる終わりのない待機（`stay`。止まった体はその場で待つ）、体で止めてある命令（`CIEL_MINDCRAFT_BLOCKED_ACTIONS`と既定の止める命令）。任意コードの`newAction`は動かさない。
 
 ## 出来事
 
@@ -59,4 +69,5 @@ Minecraftでは、固定版Mindcraftの命令をそのまま操作として出�
 ## 確認
 
 - 単体：`server/minecraft/test/world-api.test.js`（受け持ち・認証・操作と出来事・置換と停止・操作の検査・出来事の列・確かめ・作業場）。
-- 専用環境：採点器の`--mode world`（`scripts/server/benchmark-home.py world`）。LLMを使わず、課題ごとに決めた操作だけを世界APIへ送り、今の採点器で測る。操作が足りるかを見る試験で、判断の良さは測らない。結果は[Minecraftの実測](../testing/minecraft-results-ja.md)。
+- 判断ループ：`server/agent/tests/test_world_loop.py`（操作の待ち・博士の割り込み・停止後の待ち・先に動く決定・決定の形）、`server/benchmark/tests/test_loop_driver.py`。
+- 専用環境：採点器の`--mode world`（`scripts/server/benchmark-home.py world`）と`--mode loop`（`loop`）。LLMを使わず、課題ごとに決めた操作だけを世界APIへ送り、今の採点器で測る。操作が足りるかを見る試験で、判断の良さは測らない。結果は[Minecraftの実測](../testing/minecraft-results-ja.md#世界apiだけでの実行段1)と[判断ループ](../testing/minecraft-results-ja.md#新しい判断ループ段2)。

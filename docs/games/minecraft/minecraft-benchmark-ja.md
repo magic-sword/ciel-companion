@@ -30,6 +30,8 @@ Mindcraft移行後は、評価を3段に分けて原因を切り分ける。段�
 | 2. 会話 | 日本語の文字の依頼 | 意図・権限の判断、Mindcraftへの受け渡し、停止・表示 | [依頼意図の受付](#遊んでいる間の発言の振り分け)、[対象候補の受付](#遊んでいる間の発言の振り分け)、`conversation`の実機課題 |
 | 3. 音声 | 録音した指示 | 聞き取りの誤りが受付をどれだけ変えるか | 計画中・未実装。下記 |
 
+再設計（[世界API](../world-api-ja.md)）用に、2つの入口を足した。`world`はLLMを使わず、課題ごとに決めた操作を世界APIへ送る（操作が足りるかの確認。体の課題だけ）。`loop`は新しい判断ループ（`server/agent/world_loop.py`）に、課題の依頼文と停止の言葉を博士の言葉として渡す（会話と体の両方の課題）。どちらも同じ採点器で測り、`loop`の推論回数は判断ループの推論だけを数える。
+
 CIEL固有の課題（指差し・目線・座標指定、保護物、停止・取消、整地・建築の施工、移動・追従）はMindcraftに対応する評価が無いため、第1段・第2段で従来どおり扱う。Mindcraftを上流の新しい版へ更新したときは、第1段の`mc_*`課題を新旧両版で測り、上流由来の変化として記録する。
 
 第3段は、Minecraft向けの指示（アイテム名・個数・座標の数字・「そこ」などの指示語・言い直し）を録音したコーパスを用意し、[音声評価](../../testing/voice-benchmark-ja.md)の`stt`で文字にした結果を、正解文と並べて第2段の受付評価へ入力する。受付の判断が正解文と聞き取り結果でどう変わるかを比べ、Minecraftは動かさない。音声からゲームまでの通し実行は少数の動作確認に限り、成功率の評価には使わない。指差しと発話の時刻対応もこの段で扱う。コーパス・実行器は未作成。
@@ -182,6 +184,9 @@ runnerのmanifestと会話側ログに個数、公開面、定義版、定義SHA
 # 現行の全課題を配置11・各1回、モードごとに600秒以内で測る
 .\.venv\Scripts\python.exe scripts/server/benchmark-home.py body --all --failure-streak 0
 .\.venv\Scripts\python.exe scripts/server/benchmark-home.py conversation --all --failure-streak 0
+# 世界APIだけ（LLMなし）と、新しい判断ループ
+.\.venv\Scripts\python.exe scripts/server/benchmark-home.py world --all --failure-streak 0
+.\.venv\Scripts\python.exe scripts/server/benchmark-home.py loop --all --failure-streak 0 --run-seconds 1500
 # 状態・結果の取得、終了
 .\.venv\Scripts\python.exe scripts/server/benchmark-home.py status
 .\.venv\Scripts\python.exe scripts/server/benchmark-home.py pull
