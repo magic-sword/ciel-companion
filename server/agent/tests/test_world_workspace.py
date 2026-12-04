@@ -55,11 +55,14 @@ class MergeTests(unittest.TestCase):
 
     def test_skills_use_known_actions_and_places_by_role(self):
         book = ws.Workbook(available=True)
-        r = reflection(skills=[{'name': '拠点へ帰る', 'when': '遠くへ来たとき', 'steps': [{'action': 'goToCoordinates', 'args': ['@拠点', 1]}]},
-                               {'name': '空を飛ぶ', 'when': '', 'steps': [{'action': 'fly', 'args': []}]}],
+        home = [{'action': 'goToCoordinates', 'args': ['@拠点', 1]}, {'action': 'inventory', 'args': []}]
+        r = reflection(skills=[{'name': '拠点へ帰る', 'when': '遠くへ来たとき', 'steps': home},
+                               {'name': '空を飛ぶ', 'when': '', 'steps': [{'action': 'fly', 'args': []}, {'action': 'fly', 'args': []}]},
+                               {'name': '一手', 'when': '', 'steps': home[:1]},
+                               {'name': 'inventory', 'when': '', 'steps': home}],
                        places=[{'name': '拠点', 'x': 10.4, 'y': 64, 'z': -3.6, 'note': '作業台'}])
-        out = ws.merge(book, r, proven=set(), actions={'goToCoordinates'})
-        self.assertEqual((out.skills, out.rejected_skills, out.places), (1, 1, 1))
+        out = ws.merge(book, r, proven=set(), actions={'goToCoordinates', 'inventory'})
+        self.assertEqual((out.skills, out.rejected_skills, out.places), (1, 3, 1))
         self.assertEqual(ws.resolve(book.skills[0].steps[0], book.places), ([10, 64, -4, 1], ''))
         self.assertEqual(ws.resolve(book.skills[0].steps[0], {}), (None, '拠点'))
 
@@ -126,7 +129,8 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('技「拠点へ帰る」の手順をすべて終えた。', model.seen[1])
 
     async def test_a_skill_in_another_world_says_the_place_is_missing(self):
-        skill = {'name': '拠点へ帰る', 'when': '', 'steps': [{'action': 'collectBlocks', 'args': ['@拠点']}]}
+        skill = {'name': '拠点へ帰る', 'when': '', 'steps': [{'action': 'collectBlocks', 'args': ['@拠点']},
+                                                            {'action': 'inventory', 'args': []}]}
         world, model, loop = self.make([{'do': {'kind': 'skill', 'name': '拠点へ帰る'}, 'say': ''}, end('cannot')],
                                        files={'game/skills/s-1.json': json.dumps(skill, ensure_ascii=False)})
         await loop.open()
@@ -134,6 +138,19 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(loop.run(), 5)
         self.assertEqual(world.acts, [])
         self.assertIn('このワールドに無い場所「拠点」', model.seen[1])
+
+    async def test_the_same_skill_three_times_in_a_row_is_not_run(self):
+        skill = {'name': '木を2回', 'when': '', 'steps': [{'action': 'inventory', 'args': []}, {'action': 'inventory', 'args': []}]}
+        pick = {'do': {'kind': 'skill', 'name': '木を2回'}, 'say': ''}
+        world, model, loop = self.make([pick, pick, pick, end('done')],
+                                       files={'game/skills/s-1.json': json.dumps(skill, ensure_ascii=False),
+                                              'game/skills/s-2.json': json.dumps({'name': 'inventory', 'when': '', 'steps': skill['steps']})})
+        await loop.open()
+        self.assertEqual([s.name for s in loop.book.skills], ['木を2回'])   # 操作と同じ名前の技は読まない
+        loop.hear('木を集めて')
+        await asyncio.wait_for(loop.run(), 5)
+        self.assertEqual(len(world.acts), 4)
+        self.assertIn('3回続けて選んだので、今回は実行しなかった', model.seen[3])
 
     async def test_play_starts_with_the_play_note_and_the_owner_comes_first(self):
         world, model, loop = self.make([act('collectBlocks', 'oak_log', 1), end('done'), end('done')])

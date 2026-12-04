@@ -28,6 +28,8 @@ MAX_ITEMS = 80          # 知識の項目の上限。超えたら refuted の古
 MAX_SKILLS = 30
 MAX_PLACES = 30
 MAX_STEPS = 12
+MIN_STEPS = 2          # 1手だけの並びは技にしない（操作をそのまま選べばよい）
+SKILL_REPEAT = 3       # 同じ技をこの回数続けて選んだら、実行せずに知らせる
 ITEM = re.compile(r'^- \[(?P<tag>[a-z]+)(?: (?P<check>[A-Za-z0-9-]+))?\] (?P<text>.+?)(?:（(?P<date>\d{4}-\d{2}-\d{2})）)?$')
 
 
@@ -126,6 +128,12 @@ async def load(world) -> Workbook:
     return book
 
 
+def usable(skill: Skill, actions: set[str]) -> bool:
+    """技として使えるか：2手以上、手順は世界の操作だけ、名前が操作の名前と紛れない"""
+    return (MIN_STEPS <= len(skill.steps) <= MAX_STEPS and skill.name not in actions
+            and all(isinstance(s, dict) and s.get('action') in actions for s in skill.steps))
+
+
 def render(book: Workbook) -> str:
     """固定の指示に置く作業場の中身。番号（K1…）は振り返りで項目を直すときに使う"""
     if not book.available:
@@ -137,7 +145,7 @@ def render(book: Workbook) -> str:
     else:
         parts.append('知っていること：まだ無い。')
     if book.skills:
-        parts.append('技（`skill` で名前を選ぶと、手順を順に実行する）：\n' + '\n'.join(
+        parts.append('技（`skill` で名前を選ぶと、決まった手順を決まった引数のまま順に実行する）：\n' + '\n'.join(
             f'- {s.name}：{s.when}（{" → ".join(step_text(x) for x in s.steps)}）' for s in book.skills))
     if book.places:
         parts.append('このワールドの場所：\n' + '\n'.join(
@@ -264,7 +272,7 @@ def merge(book: Workbook, r: dict, *, proven: set[str], actions: set[str], today
         del book.places[next(iter(book.places))]
     for s in r.get('skills', []):
         name, steps = s.get('name', '').strip(), s.get('steps') or []
-        if not name or not steps or len(steps) > MAX_STEPS or any(x.get('action') not in actions for x in steps):
+        if not name or not usable(Skill(name, '', steps), actions):
             out.rejected_skills += 1
             continue
         old = next((k for k in book.skills if k.name == name), None)

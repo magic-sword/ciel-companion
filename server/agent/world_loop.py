@@ -288,6 +288,7 @@ class WorldLoop:
         self.proven = set()       # この区切りで世界が true と答えた check_id
         self.evidence = []        # この区切りの check_id
         self.since_reflect = 0    # 前の振り返りからの決定の数
+        self.skill_run = (None, 0)   # 続けて選んだ技と回数
 
     async def open(self):
         joined = await self.world.join()
@@ -307,8 +308,11 @@ class WorldLoop:
         except Exception as e:
             self.trace('workspace_unreadable', error=type(e).__name__)
             self.book = world_workspace.Workbook()
+        # 1手だけ・操作と同じ名前の技は使わない（手で書かれた作業場、前の版が書いた作業場も）
+        names = {a['name'] for a in self.actions}
+        self.book.skills = [s for s in self.book.skills if world_workspace.usable(s, names)]
         text = world_workspace.render(self.book)
-        system = self.instructions.replace('{docs}', self.docs)
+        system =self.instructions.replace('{docs}', self.docs)
         self.system = system.replace('{workspace}', text) if '{workspace}' in system else system
         self.schema = make_schema(self.actions, [s.name for s in self.book.skills])
         self.format = response_format(self.schema)
@@ -480,12 +484,23 @@ class WorldLoop:
             await self._wait(lambda events: False, d['seconds'])
         elif kind == 'skill':
             await self._skill(d['name'])
+        if kind != 'skill':
+            self.skill_run = (None, 0)
 
     async def _skill(self, name):
         """作業場の技を、手順の順に実行する。失敗・博士の言葉で、そこまでにして次を決める"""
         skill = next((s for s in self.book.skills if s.name == name), None)
         if skill is None:
             self.notes.append(f'技「{name}」は作業場に無い。')
+            return
+        last, times = self.skill_run
+        times = times + 1 if last == name else 1
+        self.skill_run = (name, times)
+        if times >= world_workspace.SKILL_REPEAT:
+            self.trace('skill_repeated', name=name, times=times)
+            self.notes.append(f'技「{name}」を{times}回続けて選んだので、今回は実行しなかった。この技は毎回同じ手順'
+                              f'（{" → ".join(world_workspace.step_text(x) for x in skill.steps)}）を行う。'
+                              '今の頼みに進むには、操作を一つずつ選ぶ。')
             return
         self.trace('skill', name=name, steps=len(skill.steps))
         for n, step in enumerate(skill.steps, 1):
