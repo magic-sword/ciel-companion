@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
-const KINDS = ['.md', '.jsonl', '.json'];
+const KINDS = ['.md', '.jsonl', '.json', '.js'];   // .js は game/skills の技だけ（server.js が検査する）
 export const MAX_BYTES = 256 * 1024;
 const MAX_DEPTH = 3;
 

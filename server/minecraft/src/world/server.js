@@ -8,6 +8,7 @@ import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/age
 import { EventLog } from './events.js';
 import { check } from './checks.js';
 import { allowedCommands } from './docs.js';
+import { lintSkill, runSkill, SKILL_NAME } from './skills.js';
 
 const MAX_BODY = 400 * 1024;
 const MAX_WAIT_MS = 120_000;
@@ -27,6 +28,10 @@ export class WorldSession {
     this.state = null;
     this.body = null;
     this.seen = Date.now();
+    this.excluded = [];      // この受け持ちで使わない操作（join で決める。例：遊びと比べる課題で obtainItem を外す）
+    this.skill = null;       // 走っている技のスクリプト {id, name, cancel}
+    this.nextSkill = 0;
+    this.skillActs = new Map();   // 技の中で送った操作の action_id → 技の番号
   }
 
   send(raw) {
@@ -42,7 +47,8 @@ export class WorldSession {
         ...(rest.note?.output !== undefined ? { output: rest.note.output } : {}) };
       this.results.set(id, result);
       if (this.results.size > 200) this.results.delete(this.results.keys().next().value);
-      this.events.push('action_done', { action_id: id, ...result });
+      const inSkill = this.skillActs.get(id);
+      this.events.push('action_done', { action_id: id, ...result, ...(inSkill ? { in_skill: inSkill } : {}) });
     } else if (type === 'error') this.events.push('action_error', { ...(id !== undefined ? { action_id: id } : {}), reason: rest.reason });
     else if (type === 'event') {
       const { kind, ...data } = rest;
@@ -92,12 +98,13 @@ export function createWorldApi(deps) {
   const { runner, log = () => {}, idleMs = 120_000, joinKey = null } = deps;
   let session = null;
 
-  const allowed = () => allowedCommands(deps.blocked ?? []);
+  const allowed = (s = null) => allowedCommands([...(deps.blocked ?? []), ...(s?.excluded ?? [])]);
 
   function release(reason) {
     const s = session;
     if (!s) return;
     session = null;
+    stopSkill(s, '受け持ちを終えた');
     s.close();
     deps.release(s);
     log(`世界APIの受け持ちを終えた（${reason}）`);
@@ -108,8 +115,9 @@ export function createWorldApi(deps) {
   }, Math.min(idleMs, 10_000));
   idle.unref?.();
 
-  async function act(s, body) {
-    const cmd = commandText(body, allowed());
+  async function act(s, body, { inSkill = null } = {}) {
+    if (!inSkill) stopSkill(s, '次の操作で止めた');
+    const cmd = commandText(body, allowed(s));
     if (cmd.error) return [400, cmd];
     if (!deps.bot()?.entity || !runner.agent) return [409, { error: 'not_spawned' }];
     if (cmd.query) {
@@ -117,7 +125,13 @@ export function createWorldApi(deps) {
       return [200, { status: 'done', query: true, output: typeof output === 'string' ? output.slice(0, 8000) : output ?? '' }];
     }
     const id = ++s.nextId;
+    if (inSkill) s.skillActs.set(id, inSkill);
     const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, scope: s.bodyScope });
+    if (inSkill) {
+      await done;
+      s.skillActs.delete(id);
+      return [200, s.results.get(id) ?? { ok: false, reason: 'no_result' }];
+    }
     const wait = Math.min(Math.max(Number(body.wait_ms) || 0, 0), MAX_WAIT_MS);
     if (wait > 0) {
       let timer;
@@ -128,7 +142,55 @@ export function createWorldApi(deps) {
     return [202, { action_id: id, status: result ? 'done' : 'running', ...(result ? { result } : {}) }];
   }
 
+  function stopSkill(s, reason) {
+    if (s.skill) { s.skill.cancel(reason); s.skill = null; }
+  }
+
+  // 作業場の技のスクリプトを動かす。受け付けたらすぐ run_id を返し、終わりは出来事 skill_done で知らせる
+  async function run(s, body) {
+    const name = body?.skill;
+    if (typeof name !== 'string' || !SKILL_NAME.test(name)) return [400, { error: 'bad_skill' }];
+    const args = body?.args ?? {};
+    if (!args || typeof args !== 'object' || Array.isArray(args) || JSON.stringify(args).length > 2000) return [400, { error: 'bad_args' }];
+    if (!deps.workspace?.available) return [503, { error: 'workspace_unavailable' }];
+    const file = await deps.workspace.read(`game/skills/${name}.js`);
+    if (file.error || file.content === null) return [404, { error: 'no_skill', detail: name }];
+    const problem = lintSkill(file.content);
+    if (problem) return [400, { error: 'bad_skill_code', detail: problem }];
+    if (!deps.bot()?.entity || !runner.agent) return [409, { error: 'not_spawned' }];
+    stopSkill(s, '次の技で止めた');
+    const id = ++s.nextSkill;
+    const host = {
+      act: async (action, args) => {
+        if (s.skill?.id !== id) return { ok: false, error: 'stopped' };
+        const [status, r] = await act(s, { action, args }, { inSkill: id });
+        if (status === 200 && r.query) return { ok: true, output: r.output };
+        if (status === 200) return { ok: Boolean(r.ok), output: r.output ?? '', ...(r.reason ? { reason: r.reason } : {}) };
+        return { ok: false, error: r.error, ...(r.detail ? { detail: r.detail } : {}) };
+      },
+      observe: () => deps.observe(),
+      check: (predicate, a) => check(deps.bot(), { predicate, args: a }, { owner: deps.owner }),
+      place: async (p) => {
+        const f = await deps.workspace.read('world/places.json');
+        let places = {};
+        try { places = JSON.parse(f.content ?? '{}') ?? {}; } catch { places = {}; }
+        const q = places[p];
+        return q && Number.isFinite(q.x) ? { x: q.x, y: q.y, z: q.z } : null;
+      },
+    };
+    const handle = runSkill(file.content, args, host);
+    s.skill = { id, name, cancel: handle.cancel };
+    s.events.push('skill_started', { run_id: id, skill: name });
+    void handle.done.then(r => {
+      if (s.skill?.id === id) s.skill = null;
+      const { done: _, ...out } = r;
+      s.events.push('skill_done', { run_id: id, skill: name, ...out });
+    });
+    return [202, { run_id: id, status: 'running' }];
+  }
+
   async function stop(s) {
+    stopSkill(s, '止めた');
     let timer;
     await Promise.race([runner.stop('stopped', undefined, s.bodyScope), new Promise(r => { timer = setTimeout(r, STOP_WAIT_MS); })]);
     clearTimeout(timer);
@@ -148,7 +210,7 @@ export function createWorldApi(deps) {
   function observe(s) {
     const st = deps.observe();
     return [200, { world: deps.world, owner: deps.owner, ...st, owner_seen: ownerSeen(), references: deps.references?.() ?? null,
-      last_result: runner.last ?? null, events_next: s.events.seq }];
+      last_result: runner.last ?? null, events_next: s.events.seq, ...(s.skill ? { skill_running: s.skill.name } : {}) }];
   }
 
   async function workspace(method, rel, body) {
@@ -157,7 +219,13 @@ export function createWorldApi(deps) {
     if (!rel) return method === 'GET' ? [200, await ws.list()] : [405, { error: 'method' }];
     let r;
     if (method === 'GET') r = await ws.read(rel);
-    else if (method === 'PUT') r = await ws.write(rel, body?.content, body?.base_version ?? null);
+    else if (method === 'PUT') {
+      const skill = rel.match(/^game\/skills\/([^/]+)\.js$/);
+      if (rel.endsWith('.js') && (!skill || !SKILL_NAME.test(skill[1]))) return [400, { error: 'bad_path', detail: 'skills are game/skills/<name>.js' }];
+      const problem = skill ? lintSkill(body?.content) : null;
+      if (problem) return [400, { error: 'bad_skill_code', detail: problem }];
+      r = await ws.write(rel, body?.content, body?.base_version ?? null);
+    }
     else if (method === 'POST') r = await ws.append(rel, body?.records);
     else return [405, { error: 'method' }];
     return [r.error === 'conflict' ? 409 : r.error ? 400 : 200, r];
@@ -167,15 +235,22 @@ export function createWorldApi(deps) {
     const p = url.pathname;
     const m = req.method;
     if (m === 'GET' && p === '/health') return [200, { ok: true, joined: Boolean(session), spawned: Boolean(deps.bot()?.entity) }];
-    if (m === 'GET' && (p === '/docs' || p === '/api.md')) return [200, deps.docs(), 'text/markdown; charset=utf-8'];
-    // 操作の一覧をデータで（呼ぶ側が決定の形を閉じた選択肢にできるように）。説明は /docs
-    if (m === 'GET' && p === '/actions') return [200, { actions: allowed().map(c => ({ name: c.name.slice(1), query: c.query,
-      params: Object.entries(c.params ?? {}).map(([name, q]) => ({ name, type: q.type })) })) }];
     const bearer = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    // 受け持っている呼び手には、その受け持ちで使える操作だけを見せる
+    const mine = session && sameToken(bearer, session.token) ? session : null;
+    if (m === 'GET' && (p === '/docs' || p === '/api.md')) return [200, deps.docs(mine?.excluded ?? []), 'text/markdown; charset=utf-8'];
+    // 操作の一覧をデータで（呼ぶ側が決定の形を閉じた選択肢にできるように）。説明は /docs
+    if (m === 'GET' && p === '/actions') return [200, { actions: allowed(mine).map(c => ({ name: c.name.slice(1), query: c.query,
+      params: Object.entries(c.params ?? {}).map(([name, q]) => ({ name, type: q.type })) })) }];
     if (m === 'POST' && p === '/join') {
       if (joinKey && !sameToken(bearer, joinKey)) return [401, { error: 'unauthorized' }];
+      const exclude = body?.exclude ?? [];
+      if (!Array.isArray(exclude) || exclude.length > 40 || !exclude.every(x => typeof x === 'string' && /^[A-Za-z]{1,40}$/.test(x))) {
+        return [400, { error: 'bad_exclude' }];
+      }
       if (session) return [409, { error: 'busy' }];
       const s = new WorldSession();
+      s.excluded = exclude.map(x => `!${x}`);
       if (!deps.claim(s)) return [409, { error: 'busy' }];
       session = s;
       log('世界APIが体を受け持った');
@@ -188,6 +263,7 @@ export function createWorldApi(deps) {
     if (m === 'GET' && p === '/observe') return observe(s);
     if (m === 'POST' && p === '/act') return act(s, body);
     if (m === 'POST' && p === '/stop') return stop(s);
+    if (m === 'POST' && p === '/run') return run(s, body);
     if (m === 'GET' && p === '/events') {
       const after = Math.max(Number(url.searchParams.get('after')) || 0, 0);
       const wait = Math.min(Math.max(Number(url.searchParams.get('wait_ms')) || 0, 0), MAX_EVENTS_WAIT_MS);

@@ -88,7 +88,7 @@ class WorldVoiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_busy_world_leaves_the_game_out(self):
         world = FakeWorld()
 
-        async def busy():
+        async def busy(exclude=()):
             return None
         world.join = busy
         voice = world_voice.WorldVoice('http://x', 'system {docs}', FakeMouth(), world=world, client=FakeModel([]))

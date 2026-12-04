@@ -23,7 +23,8 @@ class FakeWorld:
         self.log.append({'seq': self.seq, 'kind': kind, **data})
         self.new.set()
 
-    async def join(self):
+    async def join(self, exclude=()):
+        self.excluded = list(exclude)
         return {'token': 't', 'owner': 'Hakase', 'world': 'w1'}
 
     async def docs(self):

@@ -19,7 +19,7 @@ class WorkspaceCopies(unittest.TestCase):
         (game / 'skills').mkdir(parents=True)
         (game / 'worlds' / 'w1').mkdir(parents=True)
         (game / 'KNOWLEDGE.md').write_text('## 木\n- [verified c1] 原木は森に\n- [hypothesis] 鉄は洞窟に\n', encoding='utf-8')
-        (game / 'skills' / 's-1.json').write_text(json.dumps({'name': 'a', 'when': '', 'steps': []}), encoding='utf-8')
+        (game / 'skills' / 'get_logs.js').write_text('// when: x\n// args: \nasync function main() {}\n', encoding='utf-8')
         (game / 'worlds' / 'w1' / 'places.json').write_text(json.dumps({'拠点': {'x': 1, 'y': 2, 'z': 3}}), encoding='utf-8')
 
     def test_each_trial_starts_from_the_same_copy(self):
@@ -32,7 +32,7 @@ class WorkspaceCopies(unittest.TestCase):
     def test_game_scope_leaves_the_world_behind_and_empty_is_empty(self):
         play.place_workspace('played', 'game', live=self.live, snapshots=self.snaps)
         self.assertFalse((self.live / 'minecraft' / 'worlds').exists())
-        self.assertTrue((self.live / 'minecraft' / 'skills' / 's-1.json').exists())
+        self.assertTrue((self.live / 'minecraft' / 'skills' / 'get_logs.js').exists())
         play.place_workspace('empty', live=self.live, snapshots=self.snaps)
         self.assertEqual(list(self.live.iterdir()), [])
         with self.assertRaises(ValueError):
@@ -43,6 +43,21 @@ class WorkspaceCopies(unittest.TestCase):
         play.save_workspace('again', live=self.live, snapshots=self.snaps)
         with self.assertRaises(ValueError):
             play.save_workspace('again', live=self.live, snapshots=self.snaps)
+
+
+class SkillStats(unittest.TestCase):
+    def test_a_failed_skill_rewritten_and_run_ok_counts_as_fixed(self):
+        from benchmark.skill_stats import trace_stats
+        done = lambda ok, **kw: {'kind': 'world_event', 'event': {'kind': 'skill_done', 'skill': 'get_logs', 'ok': ok, **kw}}
+        s = trace_stats([{'kind': 'skill_written', 'name': 'get_logs', 'ok': True, 'rewrite': False},
+                         done(False), {'kind': 'skill_read', 'name': 'get_logs'},
+                         {'kind': 'skill_written', 'name': 'bad', 'ok': False},
+                         {'kind': 'skill_written', 'name': 'get_logs', 'ok': True, 'rewrite': True},
+                         done(True), done(False, cancelled=True)])
+        self.assertEqual({k: s[k] for k in ('written', 'rewritten', 'refused', 'read', 'runs', 'ok', 'failed', 'cancelled',
+                                            'fix_attempts', 'fixed')},
+                         {'written': 1, 'rewritten': 1, 'refused': 1, 'read': 1, 'runs': 3, 'ok': 1, 'failed': 1,
+                          'cancelled': 1, 'fix_attempts': 1, 'fixed': 1})
 
 
 if __name__ == '__main__':

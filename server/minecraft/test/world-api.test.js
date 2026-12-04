@@ -182,3 +182,81 @@ test('workspace: game and world scopes, versions, appends and path limits', asyn
     assert.deepEqual(list.json.files.map(f => f.path).sort(), ['game/KNOWLEDGE.md', 'world/EPISODES.jsonl']);
   } finally { w.close(); }
 });
+
+const SKILL = `// when: 原木を集めて数を確かめる
+// args: count
+async function main(args) {
+  const r = await act('collectBlocks', 'oak_log', args.count);
+  log('集めた', r.output);
+  const home = await place('拠点');
+  return { ok: r.ok, home, enough: (await check('inventory_at_least', { item: 'oak_log', count: 8 })).result };
+}
+`;
+
+async function events(w, kind) {
+  for (let i = 0; i < 50; i++) {
+    const found = (await w.call('GET', '/events?after=0')).json.events.filter(e => e.kind === kind);
+    if (found.length) return found;
+    await new Promise(r => setTimeout(r, 50));
+  }
+  return [];
+}
+
+test('a skill script is checked when written and runs actions through the same checks', async () => {
+  const w = await setup();
+  try {
+    await w.join();
+    const bad = await w.call('PUT', '/workspace/game/skills/get_logs.js', { content: 'async function main( {', base_version: null });
+    assert.equal(bad.status, 400);
+    assert.equal(bad.json.error, 'bad_skill_code');
+    assert.equal((await w.call('PUT', '/workspace/game/other.js', { content: SKILL, base_version: null })).status, 400);
+    assert.equal((await w.call('PUT', '/workspace/game/skills/get_logs.js', { content: SKILL, base_version: null })).status, 200);
+    await w.call('PUT', '/workspace/world/places.json', { content: JSON.stringify({ 拠点: { x: 1, y: 64, z: 2 } }), base_version: null });
+    const r = await w.call('POST', '/run', { skill: 'get_logs', args: { count: 4 } });
+    assert.equal(r.status, 202);
+    const [done] = await events(w, 'skill_done');
+    assert.equal(done.ok, true);
+    assert.deepEqual(done.result, { ok: true, home: { x: 1, y: 64, z: 2 }, enough: true });
+    assert.deepEqual(done.logs, ['集めた ran !collectBlocks("oak_log", 4)']);
+    assert.equal(done.acts, 1);
+    const acted = (await w.call('GET', '/events?after=0')).json.events.find(e => e.kind === 'action_done');
+    assert.equal(acted.in_skill, r.json.run_id);
+    assert.equal((await w.call('POST', '/run', { skill: 'no_such_skill' })).status, 404);
+  } finally { w.close(); }
+});
+
+test('a failing skill reports its line, and stop ends a running skill', async () => {
+  const w = await setup();
+  try {
+    await w.join();
+    await w.call('PUT', '/workspace/game/skills/broken.js', { content: 'async function main() {\n  const x = 1;\n  missing();\n}', base_version: null });
+    await w.call('POST', '/run', { skill: 'broken' });
+    const [failed] = await events(w, 'skill_done');
+    assert.equal(failed.ok, false);
+    assert.equal(failed.line, 3);
+    await w.call('PUT', '/workspace/game/skills/forever.js', { content: 'async function main() {\n  while (true) await sleep(100);\n}', base_version: null });
+    await w.call('POST', '/run', { skill: 'forever' });
+    assert.equal((await w.call('GET', '/observe')).json.skill_running, 'forever');
+    await w.call('POST', '/stop');
+    const done = await events(w, 'skill_done');
+    assert.equal(done.at(-1).skill, 'forever');
+    assert.equal(done.at(-1).cancelled, true);
+  } finally { w.close(); }
+});
+
+test('a caller can leave actions out for its session, and skills cannot use them either', async () => {
+  const w = await setup();
+  try {
+    const j = await w.call('POST', '/join', { exclude: ['obtainItem', 'chooseOption'] });
+    w.setToken(j.json.token);
+    const names = (await w.call('GET', '/actions')).json.actions.map(a => a.name);
+    assert.ok(!names.includes('obtainItem') && names.includes('collectBlocks'));
+    assert.ok(!(await w.call('GET', '/docs')).text.includes('`obtainItem` は'));
+    assert.equal((await w.call('POST', '/act', { action: 'obtainItem', args: ['stick', 1] })).json.error, 'unknown_action');
+    await w.call('PUT', '/workspace/game/skills/cheat.js', { content: "async function main() {\n  return await act('obtainItem', 'stick', 1);\n}", base_version: null });
+    await w.call('POST', '/run', { skill: 'cheat' });
+    const [done] = await events(w, 'skill_done');
+    assert.equal(done.result.error, 'unknown_action');
+    assert.equal((await w.call('POST', '/join', { exclude: ['bad name'] })).status, 400);
+  } finally { w.close(); }
+});

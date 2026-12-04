@@ -24,7 +24,7 @@ from .distractors import configuration as distractor_configuration
 from .mindcraft_tasks import expand as expand_mindcraft, progress as inventory_progress
 from .farm import validate as validate_farm
 from .house import validate as validate_house
-from .play import place_workspace, run_play, save_workspace
+from .play import ACTION_SETS, place_workspace, run_play, save_workspace
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = Path(__file__).with_name('tasks.json')
@@ -367,6 +367,7 @@ async def run(args, *, clock=time.monotonic):
                 'progress_rule':PROGRESS_RULE,
                 'task_ids':[t['id'] for t in tasks], 'note':'Seeds select arena layouts; no cross-trial learning.',
                 'workspace':{'name':args.workspace,'scope':args.workspace_scope,'learn':args.mode == 'play'} if args.workspace else None,
+                'actions':{'set':args.actions,'excluded':ACTION_SETS[args.actions]},
                 **provenance()}
     rows = []
     def skip_remaining(reason, completion):
@@ -421,7 +422,8 @@ async def run(args, *, clock=time.monotonic):
                             trace('fixture', fixture=fixture, initial=initial)
                             driver_type = {'body':BodyDriver,'world':WorldDriver,'loop':LoopDriver}.get(args.mode,ConversationDriver)
                             driver = driver_type(url=args.url,agent=args.agent,backend=args.backend,model_id=args.model_id,
-                                                 debug_dir=args.debug_dir,trace=trace,world_url=args.world_url)
+                                                 debug_dir=args.debug_dir,trace=trace,world_url=args.world_url,
+                                                 exclude=ACTION_SETS[args.actions])
                             await driver.open()
                             # Startup preparation happens while binding, before the task clock starts.
                             bound = [e for e in trace.events if e['kind']=='game_result' and e.get('name')=='minecraft_bind_core']
@@ -502,6 +504,8 @@ def parser():
     ap.add_argument('--workspace-scope',choices=['all','game'],default='all',help='game: leave out the world folders, as in another world')
     ap.add_argument('--play-seconds',type=float,default=1800,help='Play mode: how long to play')
     ap.add_argument('--save-workspace',help='Play mode: save the written workspace under this name')
+    ap.add_argument('--actions',choices=sorted(ACTION_SETS),default='all',
+                    help='loop/play: basic leaves out the body planners (obtainItem, building), so skills have room to matter')
     ap.add_argument('--world-url',default='http://127.0.0.1:8776',help='World API of the benchmark body (--mode world)')
     ap.add_argument('--backend',choices=['local','openai'],default='local')
     ap.add_argument('--model-id',help='Exact checkpoint / model label; must match agent CIEL_BENCH_MODEL_ID')

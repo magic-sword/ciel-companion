@@ -189,6 +189,7 @@ if __name__ == '__main__':
     ap.add_argument('--workspace',help='loop/play: saved workspace name under benchmark/data/workspaces, or empty')
     ap.add_argument('--workspace-scope',choices=['all','game'],default='all')
     ap.add_argument('--play-seconds',type=int,default=1800)
+    ap.add_argument('--actions',choices=['all','basic'],default='all',help='loop/play: basic leaves out the body planners')
     ap.add_argument('--save-workspace',help='play: name to save the written workspace as')
     ap.add_argument('--task',choices=[t['id'] for t in load_tasks()],action='append',help='May repeat; default gather_logs')
     ap.add_argument('--run',action='append',default=[],help='Pull only this result directory name; may repeat')
@@ -297,6 +298,10 @@ subprocess.run(['docker','compose','--env-file','.env.benchmark','-f','compose.b
             if args.action not in ('loop','play') or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',args.workspace):
                 ap.error('--workspace is a saved workspace name, for loop or play')
             extra += ['--workspace',args.workspace,'--workspace-scope',args.workspace_scope]
+        if args.actions != 'all':
+            if args.action not in ('loop','play'):
+                ap.error('--actions is for loop or play')
+            extra += ['--actions',args.actions]
         if args.action == 'play':
             if not args.save_workspace or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',args.save_workspace) or not args.task:
                 ap.error('play needs --task (the arena) and --save-workspace')

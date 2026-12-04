@@ -4,13 +4,13 @@
 
 - game/KNOWLEDGE.md：どのワールドでも使う技・事実・信念。話題ごとの見出しの下に `- [タグ] 文（日付）`。
   タグは verified（世界の /check で確かめた。check_id を添える）・fact・mistake・hypothesis・refuted（誤りと分かった。消さずに残す）。
-- game/skills/*.json：操作の並びの技。名前・使う場面・手順。手順の引数の `@名前` は、ワールドの場所で解決する（座標を技に書かない）。
+- game/skills/<名前>.js：技のスクリプト（世界の説明書の「技のスクリプト」）。判断ループが遊び・作業の途中で書き、直す。
+  頭の `// when:`・`// args:` を読んで、名前・使う場面・引数を固定の指示に載せる。場所は座標でなく place(名前) で受け取る。
 - world/places.json：このワールドの場所（名前→座標）。別のワールドへは持ち越さない。
 - world/EPISODES.jsonl：振り返りごとの出来事（追記だけ）。
 
 `verified` は、その区切りで世界が true と答えた check_id があるときだけ書く。無ければ hypothesis に下げる。
 """
-import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -27,9 +27,8 @@ CHANGE_TAGS = TAGS + ['refuted']
 MAX_ITEMS = 80          # 知識の項目の上限。超えたら refuted の古い物から外す
 MAX_SKILLS = 30
 MAX_PLACES = 30
-MAX_STEPS = 12
-MIN_STEPS = 2          # 1手だけの並びは技にしない（操作をそのまま選べばよい）
-SKILL_REPEAT = 3       # 同じ技をこの回数続けて選んだら、実行せずに知らせる
+SKILL_NAME = re.compile(r'^[a-z][a-z0-9_]{2,39}$')   # 世界の側（src/world/skills.js）と同じ
+SKILL_REPEAT = 3       # 同じ技を同じ引数でこの回数続けて選んだら、実行せずに知らせる
 ITEM = re.compile(r'^- \[(?P<tag>[a-z]+)(?: (?P<check>[A-Za-z0-9-]+))?\] (?P<text>.+?)(?:（(?P<date>\d{4}-\d{2}-\d{2})）)?$')
 
 
@@ -46,11 +45,8 @@ class Item:
 class Skill:
     name: str
     when: str
-    steps: list
+    args: list
     path: str = ''
-
-    def places(self) -> set[str]:
-        return {a[1:] for s in self.steps for a in s.get('args', []) if isinstance(a, str) and a.startswith('@')}
 
 
 @dataclass
@@ -93,7 +89,26 @@ def render_knowledge(items: list[Item]) -> str:
 
 
 def skill_path(name: str) -> str:
-    return f'{SKILLS}/s-{hashlib.sha1(name.encode("utf-8")).hexdigest()[:10]}.json'
+    return f'{SKILLS}/{name}.js'
+
+
+def skill_info(code: str) -> tuple[str, list[str]]:
+    """技のスクリプトの頭の行から、使う場面と引数の名前"""
+    when = re.search(r'^//[ \t]*when:[ \t]*(.+)$', code or '', re.M)
+    args = re.search(r'^//[ \t]*args:[ \t]*(.*)$', code or '', re.M)
+    return (when[1].strip() if when else ''), ([a.strip() for a in args[1].split(',') if a.strip()] if args else [])
+
+
+def skill_code(when: str, args: list[str], code: str) -> str:
+    """頭の `// when:`・`// args:` を、決めた内容に置き換えて付ける"""
+    body = re.sub(r'^//[ \t]*(when|args):.*\n?', '', code or '', flags=re.M).lstrip('\n')
+    when = ' '.join((when or '').split())
+    return f'// when: {when}\n// args: {", ".join(args)}\n{body.rstrip()}\n'
+
+
+def skill_name_ok(name: str, actions: set[str]) -> bool:
+    """技の名前：英小文字・数字・_、操作の名前と紛れない"""
+    return bool(SKILL_NAME.match(name or '')) and name not in actions and name not in {a.lower() for a in actions}
 
 
 async def load(world) -> Workbook:
@@ -117,21 +132,15 @@ async def load(world) -> Workbook:
         book.places = places if isinstance(places, dict) else {}
     except ValueError:
         book.places = {}
-    for path in sorted(p for p in files if p.startswith(SKILLS + '/') and p.endswith('.json'))[:MAX_SKILLS]:
-        r = await world.workspace_read(path)
-        try:
-            s = json.loads(r.get('content') or '')
-            book.skills.append(Skill(str(s['name']), str(s.get('when', '')), list(s['steps']), path))
-            book.versions[path] = r.get('version')
-        except (ValueError, KeyError, TypeError):
+    for path in sorted(p for p in files if p.startswith(SKILLS + '/') and p.endswith('.js'))[:MAX_SKILLS]:
+        name = path[len(SKILLS) + 1:-3]
+        if not SKILL_NAME.match(name):
             continue
+        r = await world.workspace_read(path)
+        when, args = skill_info(r.get('content') or '')
+        book.skills.append(Skill(name, when, args, path))
+        book.versions[path] = r.get('version')
     return book
-
-
-def usable(skill: Skill, actions: set[str]) -> bool:
-    """技として使えるか：2手以上、手順は世界の操作だけ、名前が操作の名前と紛れない"""
-    return (MIN_STEPS <= len(skill.steps) <= MAX_STEPS and skill.name not in actions
-            and all(isinstance(s, dict) and s.get('action') in actions for s in skill.steps))
 
 
 def render(book: Workbook) -> str:
@@ -145,8 +154,10 @@ def render(book: Workbook) -> str:
     else:
         parts.append('知っていること：まだ無い。')
     if book.skills:
-        parts.append('技（`skill` で名前を選ぶと、決まった手順を決まった引数のまま順に実行する）：\n' + '\n'.join(
-            f'- {s.name}：{s.when}（{" → ".join(step_text(x) for x in s.steps)}）' for s in book.skills))
+        parts.append('技（自分で書いたスクリプト。`skill` で名前と引数を渡すと動く。中身は `read_skill` で読める）：\n' + '\n'.join(
+            f'- {s.name}({", ".join(s.args)})：{s.when}' for s in book.skills))
+    else:
+        parts.append('技：まだ無い。')
     if book.places:
         parts.append('このワールドの場所：\n' + '\n'.join(
             f'- {k}：x={v.get("x")} y={v.get("y")} z={v.get("z")}' + (f'（{v["note"]}）' if v.get('note') else '')
@@ -154,31 +165,9 @@ def render(book: Workbook) -> str:
     return '\n\n'.join(parts)
 
 
-def step_text(step) -> str:
-    return f"{step['action']}({', '.join(json.dumps(a, ensure_ascii=False) for a in step.get('args', []))})"
-
-
-def resolve(step, places) -> tuple[list | None, str]:
-    """手順の引数の `@名前` を場所の座標で解決する。場所が無ければ (None, 名前)"""
-    args = []
-    for a in step.get('args', []):
-        if isinstance(a, str) and a.startswith('@'):
-            p = places.get(a[1:])
-            if not isinstance(p, dict):
-                return None, a[1:]
-            args.extend([p.get('x'), p.get('y'), p.get('z')])
-        else:
-            args.append(a)
-    return args, ''
-
-
 # ---- 振り返り ----
 
-ARG = {'anyOf': [{'type': 'string'}, {'type': 'number'}, {'type': 'boolean'}]}
-
-
-def reflection_schema(actions: list[str]) -> dict:
-    names = sorted(set(actions)) or ['none']
+def reflection_schema() -> dict:
     return {
         'type': 'object',
         'properties': {
@@ -197,19 +186,10 @@ def reflection_schema(actions: list[str]) -> dict:
                 'properties': {'name': {'type': 'string'}, 'x': {'type': 'number'}, 'y': {'type': 'number'},
                                'z': {'type': 'number'}, 'note': {'type': 'string'}},
                 'required': ['name', 'x', 'y', 'z', 'note'], 'additionalProperties': False}},
-            'skills': {'type': 'array', 'maxItems': 3, 'items': {
-                'type': 'object',
-                'properties': {'name': {'type': 'string'}, 'when': {'type': 'string'},
-                               'steps': {'type': 'array', 'maxItems': MAX_STEPS, 'items': {
-                                   'type': 'object',
-                                   'properties': {'action': {'type': 'string', 'enum': names},
-                                                  'args': {'type': 'array', 'items': ARG}},
-                                   'required': ['action', 'args'], 'additionalProperties': False}}},
-                'required': ['name', 'when', 'steps'], 'additionalProperties': False}},
             'episode': {'type': 'string'},
             'memory': {'type': 'string'},
         },
-        'required': ['knowledge_add', 'knowledge_change', 'places', 'skills', 'episode', 'memory'],
+        'required': ['knowledge_add', 'knowledge_change', 'places', 'episode', 'memory'],
         'additionalProperties': False,
     }
 
@@ -220,15 +200,12 @@ class Applied:
     changed: int = 0
     downgraded: int = 0      # verified と書いたが、確かめた証拠が無く hypothesis に下げた数
     places: int = 0
-    skills: int = 0
-    rejected_skills: int = 0
-    skill_paths: list = field(default_factory=list)
     episode: str = ''
     memory: str = ''
     conflicts: list = field(default_factory=list)
 
 
-def merge(book: Workbook, r: dict, *, proven: set[str], actions: set[str], today: str | None = None) -> Applied:
+def merge(book: Workbook, r: dict, *, proven: set[str], today: str | None = None) -> Applied:
     """振り返りの結果を作業場へ混ぜる（book を書き換える）。proven：この区切りで世界が true と答えた check_id"""
     today = today or datetime.now(JST).strftime('%Y-%m-%d')
     out = Applied()
@@ -270,23 +247,6 @@ def merge(book: Workbook, r: dict, *, proven: set[str], actions: set[str], today
         out.places += 1
     while len(book.places) > MAX_PLACES:
         del book.places[next(iter(book.places))]
-    for s in r.get('skills', []):
-        name, steps = s.get('name', '').strip(), s.get('steps') or []
-        if not name or not usable(Skill(name, '', steps), actions):
-            out.rejected_skills += 1
-            continue
-        old = next((k for k in book.skills if k.name == name), None)
-        if old is not None:
-            old.when, old.steps = s.get('when', '').strip(), steps
-        elif len(book.skills) < MAX_SKILLS:
-            old = Skill(name, s.get('when', '').strip(), steps, skill_path(name))
-            book.skills.append(old)
-        else:
-            out.rejected_skills += 1
-            continue
-        out.skills += 1
-        if old.path not in out.skill_paths:
-            out.skill_paths.append(old.path)
     out.episode = r.get('episode', '').strip()
     out.memory = r.get('memory', '').strip()
     return out
@@ -305,9 +265,6 @@ async def save(world, book: Workbook, applied: Applied, *, evidence: list[str]) 
         await put(KNOWLEDGE, render_knowledge(book.items))
     if applied.places:
         await put(PLACES, json.dumps(book.places, ensure_ascii=False, indent=1))
-    for s in book.skills:
-        if s.path in applied.skill_paths:
-            await put(s.path, json.dumps({'name': s.name, 'when': s.when, 'steps': s.steps}, ensure_ascii=False, indent=1))
     if applied.episode:
         await world.workspace_append(EPISODES, [{'at': datetime.now(JST).isoformat(timespec='seconds'),
                                                  'summary': applied.episode, 'evidence': evidence}])

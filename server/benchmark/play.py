@@ -20,6 +20,11 @@ DATA = Path(__file__).parent / 'data'
 LIVE = DATA / 'observations' / 'workspace'
 SNAPSHOTS = DATA / 'workspaces'
 PLAY_STEPS = 12   # decisions in one round of play before it reflects and starts again from the workspace
+# Action sets the loop may use (--actions). basic leaves out the body's planners and builders, which already solve
+# most tasks on their own; without them, written skills have room to matter.
+ACTION_SETS = {'all': [], 'basic': ['obtainItem', 'chooseOption', 'getCraftingPlan', 'buildFarm', 'sowFarmland',
+                                    'buildHouse', 'buildStructure', 'checkBlueprintLevel', 'checkBlueprint',
+                                    'getBlueprint', 'getBlueprintLevel']}
 
 
 def digest(root: Path) -> str | None:
@@ -70,15 +75,16 @@ def summary(root: Path) -> dict:
     places = 0
     for f in (game / 'worlds').glob('*/places.json') if (game / 'worlds').exists() else []:
         places += len(json.loads(f.read_text(encoding='utf-8')))
-    return {'knowledge': len(items), 'tags': tags, 'skills': len(list((game / 'skills').glob('*.json'))) if (game / 'skills').exists() else 0,
+    return {'knowledge': len(items), 'tags': tags, 'skills': len(list((game / 'skills').glob('*.js'))) if (game / 'skills').exists() else 0,
             'places': places}
 
 
 class PlayDriver:
     """The loop with learning on, playing by itself. Counts decisions and reflections."""
 
-    def __init__(self, world_url, trace):
+    def __init__(self, world_url, trace, exclude=()):
         self.url, self.trace = world_url, trace
+        self.exclude = list(exclude)
         self.loop = None
         self.decisions = self.reflections = 0
         self.memories = []
@@ -100,7 +106,7 @@ class PlayDriver:
         instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
         self.loop = world_loop.WorldLoop(world_loop.WorldClient(self.url), instructions, trace=self.record, learn=True,
                                          reflect_note=persona.world_reflect_note, play_note=persona.world_play_note,
-                                         on_memory=self.memories.append)
+                                         on_memory=self.memories.append, exclude=self.exclude)
         for _ in range(20):
             try:
                 await self.loop.open()
@@ -123,7 +129,7 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     fixture = await asyncio.to_thread(world.reset, task, args.seed[0])
     initial = await asyncio.to_thread(world.snapshot, items)
     trace('fixture', fixture=fixture, initial=initial)
-    driver = PlayDriver(args.world_url, trace)
+    driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')])
     finals = []
     rounds = []
     try:
@@ -154,8 +160,7 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
             rounds.append({'round': len(rounds) + 1, 'outcome': outcome, 'decisions': driver.decisions - before,
                            'seconds': round(clock() - started, 1),
                            'reflection': None if applied is None else {
-                               k: getattr(applied, k) for k in ('added', 'changed', 'downgraded', 'places', 'skills',
-                                                                'rejected_skills', 'conflicts')}})
+                               k: getattr(applied, k) for k in ('added', 'changed', 'downgraded', 'places', 'conflicts')}})
             print('play round', len(rounds), outcome, rounds[-1]['decisions'], flush=True)
         elapsed = clock() - started
     finally:
