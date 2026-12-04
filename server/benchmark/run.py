@@ -24,6 +24,7 @@ from .distractors import configuration as distractor_configuration
 from .mindcraft_tasks import expand as expand_mindcraft, progress as inventory_progress
 from .farm import validate as validate_farm
 from .house import validate as validate_house
+from .play import place_workspace, run_play, save_workspace
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = Path(__file__).with_name('tasks.json')
@@ -303,7 +304,7 @@ async def run(args, *, clock=time.monotonic):
         return 0
     from dotenv import load_dotenv
     load_dotenv(ROOT/'server'/'.env.benchmark')
-    if args.mode in ('body','conversation','loop'):
+    if args.mode in ('body','conversation','loop','play'):
         load_dotenv(ROOT/'server'/'.env.shared')
         args.model_id = args.model_id or os.environ.get('CIEL_BENCH_MODEL_ID')
         if not args.model_id:
@@ -313,6 +314,8 @@ async def run(args, *, clock=time.monotonic):
         if selected - {t['id'] for t in tasks}:
             raise ValueError('Unknown task id')
         tasks = [t for t in tasks if t['id'] in selected]
+    elif args.mode == 'play':
+        raise ValueError('Name the play arena with --task')
     else:
         # Long tasks have their own policy; they run only when named.
         tasks = [t for t in tasks if task_policy(t) not in LONG_POLICIES]
@@ -321,6 +324,11 @@ async def run(args, *, clock=time.monotonic):
     task_mode = 'body' if args.mode == 'world' else args.mode
     modes = lambda t: t.get('modes',['body','conversation'])
     fits = lambda t: bool({'body','conversation'} & set(modes(t))) if args.mode == 'loop' else task_mode in modes(t)
+    if args.mode == 'play' and (len(tasks) != 1 or len(args.seed) != 1 or args.repeats != 1 or not args.save_workspace
+                                or not 60 <= args.play_seconds <= args.run_seconds - 300):
+        raise ValueError('Play takes one arena task, one seed, --save-workspace, and play time within the run less 300 seconds')
+    if args.workspace and args.mode not in ('loop','play'):
+        raise ValueError('Workspaces belong to the loop and play modes')
     if args.task and not all(fits(task) for task in tasks):
         raise ValueError('Selected task does not support this mode')
     tasks = [t for t in tasks if fits(t)]
@@ -334,11 +342,14 @@ async def run(args, *, clock=time.monotonic):
     if not password:
         raise ValueError('Set CIEL_BENCH_RCON_PASSWORD in the environment')
     long_tasks = {task_policy(t) for t in tasks if task_policy(t) in LONG_POLICIES}
+    if args.mode == 'play':
+        long_tasks = set()
     if long_tasks and (len(long_tasks) > 1 or any(task_policy(t) not in LONG_POLICIES for t in tasks)):
         raise ValueError('Run each long policy separately from other tasks')
-    policy = next(iter(long_tasks)) if long_tasks else POLICY_VERSION
-    args.max_llm = POLICIES[policy]['llm_calls'] if args.max_llm is None else args.max_llm
-    args.max_calls = POLICIES[policy]['game_calls'] if args.max_calls is None else args.max_calls
+    policy = next(iter(long_tasks)) if long_tasks else 'play-v1' if args.mode == 'play' else POLICY_VERSION
+    limits = POLICIES.get(policy, POLICIES[POLICY_VERSION])
+    args.max_llm = limits['llm_calls'] if args.max_llm is None else args.max_llm
+    args.max_calls = limits['game_calls'] if args.max_calls is None else args.max_calls
     # The body variant under test, e.g. '!obtainItem' blocked to measure Mindcraft without the plan executor.
     blocked = [a for a in os.environ.get('CIEL_BENCH_BLOCKED_ACTIONS', '').split(',') if a]
     directory = Path(args.output)
@@ -355,6 +366,7 @@ async def run(args, *, clock=time.monotonic):
                           'tasks':{t['id']:budget(t,args.seconds) for t in tasks}},
                 'progress_rule':PROGRESS_RULE,
                 'task_ids':[t['id'] for t in tasks], 'note':'Seeds select arena layouts; no cross-trial learning.',
+                'workspace':{'name':args.workspace,'scope':args.workspace_scope,'learn':args.mode == 'play'} if args.workspace else None,
                 **provenance()}
     rows = []
     def skip_remaining(reason, completion):
@@ -371,6 +383,13 @@ async def run(args, *, clock=time.monotonic):
         world = World(rcon)
         world.acquire()
         await wait_body_released(args.url,timeout=10)
+        if args.mode == 'play':
+            manifest['workspace'] = {**place_workspace(args.workspace or 'empty', args.workspace_scope), 'learn':True}
+            trace = Trace(directory/'trace.jsonl')
+            rows.extend(await run_play(args, tasks[0], world, trace, directory, manifest, clock=clock))
+            manifest['workspace']['saved'] = save_workspace(args.save_workspace)
+            manifest['completion'] = 'complete'
+            return 0
         for task in tasks:
             for seed in args.seed:
                 for repeat in range(args.repeats):
@@ -388,6 +407,9 @@ async def run(args, *, clock=time.monotonic):
                               **({'upstream':task['upstream']} if task.get('upstream') else {})}
                     try:
                         safe_release = False
+                        if args.workspace:
+                            # Every trial starts from the same copy: trials do not learn from each other.
+                            result['workspace'] = place_workspace(args.workspace, args.workspace_scope)
                         async with asyncio.timeout(min(args.setup_seconds,available)):
                             fixture = await asyncio.to_thread(world.reset, task, seed)
                             items = task_items(task)
@@ -474,7 +496,11 @@ async def run(args, *, clock=time.monotonic):
 def parser():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--list',action='store_true')
-    ap.add_argument('--mode',choices=['body','conversation','world','loop'],default='body')
+    ap.add_argument('--mode',choices=['body','conversation','world','loop','play'],default='body')
+    ap.add_argument('--workspace',help='Saved workspace (data/workspaces/<name>) or "empty", copied fresh before each trial')
+    ap.add_argument('--workspace-scope',choices=['all','game'],default='all',help='game: leave out the world folders, as in another world')
+    ap.add_argument('--play-seconds',type=float,default=1800,help='Play mode: how long to play')
+    ap.add_argument('--save-workspace',help='Play mode: save the written workspace under this name')
     ap.add_argument('--world-url',default='http://127.0.0.1:8776',help='World API of the benchmark body (--mode world)')
     ap.add_argument('--backend',choices=['local','openai'],default='local')
     ap.add_argument('--model-id',help='Exact checkpoint / model label; must match agent CIEL_BENCH_MODEL_ID')

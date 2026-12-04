@@ -537,7 +537,8 @@ class LoopDriver:
             raise RuntimeError('Loop benchmark requires the shared local model')
         persona = load_persona()
         instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
-        self.loop = world_loop.WorldLoop(world_loop.WorldClient(self.url), instructions, trace=self.record)
+        # The workspace placed for the trial (--workspace) is only read: stage 4 compares fixed copies.
+        self.loop = world_loop.WorldLoop(world_loop.WorldClient(self.url), instructions, trace=self.record, learn=False)
         for _ in range(20):
             try:
                 await self.loop.open()

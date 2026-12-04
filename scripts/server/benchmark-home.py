@@ -114,7 +114,7 @@ def stage():
 
 
 def smoke(mode, task_id='gather_logs', seconds=None, llm_service='shared', all_tasks=False, failure_streak=3,
-          distractors=0, distractor_surface='both', run_seconds=600, seeds=(11,), blocked=()):
+          distractors=0, distractor_surface='both', run_seconds=600, seeds=(11,), blocked=(), extra=()):
     # Use a new result directory, and only the dedicated compose project/services.
     code = '''
 from pathlib import Path
@@ -146,7 +146,7 @@ for attempt in range(90):
 else:
     raise SystemExit('Benchmark bot did not join')
 run('run','--rm','--no-deps','-T','benchmark-runner','--mode','MODE_VALUE',TASK_ARGS'--failure-streak','FAILURE_STREAK','--run-seconds','RUN_SECONDS',
-    SEED_ARGS'--repeats','1',TIME_ARGS'--output','/workspace/server/benchmark/data/results/smoke-MODE_VALUE-'+str(time.time_ns()))
+    SEED_ARGS'--repeats','1',TIME_ARGS EXTRA_ARGS'--output','/workspace/server/benchmark/data/results/smoke-MODE_VALUE-'+str(time.time_ns()))
 '''
     code=code.replace('MODE_BUILD',(", 'agent-bench'" if mode=='conversation' else '')
         + (", 'llm-bench'" if llm_service=='dedicated' else ''))
@@ -168,12 +168,13 @@ with urllib.request.urlopen('http://127.0.0.1:8094/props',timeout=5) as response
 if not status.get('ready') or status.get('mode')!='gpu' or props['default_generation_settings']['n_ctx']<32768:
     raise SystemExit('Shared GPU API must be ready with at least 32768 context; no dedicated CPU fallback')
 print('Shared inference API:',json.dumps(status))
-''' if mode in ('conversation','body','loop') else ''))
+''' if mode in ('conversation','body','loop','play') else ''))
     code=code.replace('SERVICE_VALUE',llm_service).replace('PORT_VALUE','8094' if llm_service=='shared' else '8096').replace('CONTROL_VALUE','8095' if llm_service=='shared' else '8097')
     code=code.replace('DISTRACTOR_COUNT_VALUE',str(distractors)).replace('DISTRACTOR_SURFACE_VALUE',distractor_surface)
     time_args = "'--seconds',"+repr(str(seconds))+"," if seconds is not None else ''
     selected_tasks = [task_id] if isinstance(task_id, str) else task_id
     task_args = '' if all_tasks else ''.join("'--task',"+repr(name)+',' for name in selected_tasks)
+    code=code.replace('EXTRA_ARGS',''.join(repr(str(a))+',' for a in extra))
     code=code.replace('SEED_ARGS',''.join(f"'--seed','{int(seed)}'," for seed in seeds))
     code=code.replace('BLOCKED_VALUE',','.join(blocked))
     if blocked: code=code.replace('/smoke-MODE_VALUE-', '/smoke-MODE_VALUE-blocked-')
@@ -184,7 +185,11 @@ print('Shared inference API:',json.dumps(status))
 
 if __name__ == '__main__':
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('action',choices=['inspect','stage','body','conversation','world','loop','logs','status','pull','recover','stop'])
+    ap.add_argument('action',choices=['inspect','stage','body','conversation','world','loop','play','logs','status','pull','recover','stop'])
+    ap.add_argument('--workspace',help='loop/play: saved workspace name under benchmark/data/workspaces, or empty')
+    ap.add_argument('--workspace-scope',choices=['all','game'],default='all')
+    ap.add_argument('--play-seconds',type=int,default=1800)
+    ap.add_argument('--save-workspace',help='play: name to save the written workspace as')
     ap.add_argument('--task',choices=[t['id'] for t in load_tasks()],action='append',help='May repeat; default gather_logs')
     ap.add_argument('--run',action='append',default=[],help='Pull only this result directory name; may repeat')
     ap.add_argument('--all',action='store_true',help='Measure every supported task once, seed 11, whole-run budget 600s')
@@ -287,5 +292,14 @@ subprocess.run(['docker','compose','--env-file','.env.benchmark','-f','compose.b
     '--profile','runner','--profile','conversation','--profile','local','down'],cwd=root,check=True)
 ''')
     else:
+        extra = []
+        if args.workspace:
+            if args.action not in ('loop','play') or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',args.workspace):
+                ap.error('--workspace is a saved workspace name, for loop or play')
+            extra += ['--workspace',args.workspace,'--workspace-scope',args.workspace_scope]
+        if args.action == 'play':
+            if not args.save_workspace or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',args.save_workspace) or not args.task:
+                ap.error('play needs --task (the arena) and --save-workspace')
+            extra += ['--play-seconds',args.play_seconds,'--save-workspace',args.save_workspace]
         smoke(args.action,args.task or ['gather_logs'],args.seconds,args.llm_service,args.all,args.failure_streak,
-              args.distractors,args.distractor_surface,args.run_seconds,args.seed or [11],args.blocked_action)
+              args.distractors,args.distractor_surface,args.run_seconds,args.seed or [11],args.blocked_action,extra)
