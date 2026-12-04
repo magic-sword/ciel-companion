@@ -15,17 +15,21 @@
 
 ### 作業場・振り返り・自分から遊ぶ（段4）
 
-- **作業場を読む。** ループは会話の始めと振り返りのあとに、作業場（`world_workspace.py`）を読み、説明書のあとに置く（`world_loop.md`の`{workspace}`）。知っていること（`game/KNOWLEDGE.md`、番号`K1`…付き）、技（`game/skills/*.json`）、このワールドの場所（`world/places.json`）。
-- **技を使う。** 作業場に技があれば、決定に`skill`（技の名前の閉じた選択肢）が加わる。ループが手順を順に`/act`へ送り、各段の終わりを待つ。失敗・博士の言葉でそこまでにする。手順の引数`@名前`はこのワールドの場所の座標に置き換え、場所が無ければ進めずに知らせる（技に座標を書かないので、別のワールドへ持ち越せる）。
-- **振り返る。** 区切り（頼みが済んだ・止めた・遊びの一回が終わった）で、同じ文脈に`world_reflect.md`を足して1回推論し、知っていることの追加・直し、場所、技、出来事（`world/EPISODES.jsonl`）、博士と話したくなる思い出を決めさせる。書いたら会話の履歴を捨て、作業場から始め直す。
+- **作業場を読む。** ループは会話の始めと振り返りのあとに、作業場（`world_workspace.py`）を読み、説明書のあとに置く（`world_loop.md`の`{workspace}`）。知っていること（`game/KNOWLEDGE.md`、番号`K1`…付き）、技の名前・使う場面・引数（`game/skills/*.js`の頭の行）、このワールドの場所（`world/places.json`）。
+- **技を書いて使う。** 技はシエルが自分で書くJavaScriptのスクリプト（下の[技のスクリプト](#技のスクリプト)）。決定に`write_skill`（名前・使う場面・引数の名前・コード）が常にあり、作業場に技があれば`skill`（名前の閉じた選択肢と、引数のJSON）と`read_skill`（行番号つきで中身を読む）が加わる。
+  - `write_skill`は頭の`// when:`・`// args:`をループが付け直して`PUT`する。名前は英小文字・数字・`_`の3〜40文字で、操作の名前と違うもの。文法の誤りは世界が断り、その理由を次の決定に渡す。書いた技はすぐ`skill`の選択肢に加わる。
+  - `skill`は`/run`へ送り、`skill_done`まで推論せずに待つ。技の中の操作の終わりは次の決定に渡さず、`skill_done`の結果（戻り値・誤りの行・ログ・操作の数）をまとめて渡す。同じ技を同じ引数で3回続けて選んだら動かさずに知らせる。
+  - 失敗したら`read_skill`で読み、同じ名前の`write_skill`で直す（`world_loop.md`）。何を書き・直し・直ったかは、ベンチマークの`benchmark/skill_stats.py`が記録から数える。
+  - 技は場所を`place(名前)`で受け取り、座標を書かない。別のワールドでは`null`になる。
+- **振り返る。** 区切り（頼みが済んだ・止めた・遊びの一回が終わった）で、同じ文脈に`world_reflect.md`を足して1回推論し、知っていることの追加・直し、場所、出来事（`world/EPISODES.jsonl`）、博士と話したくなる思い出を決めさせる。技は途中で書くので、振り返りでは書かない。書いたら会話の履歴を捨て、作業場から始め直す。
   - `verified`は、その区切りで世界の`/check`が`true`と答えた`check_id`があるときだけ書く。無ければ`hypothesis`に下げ、下げた数を記録する。誤りは`refuted`にして残す。
-  - 件数の上限：1回で知っていること6件・場所4件・技3件、作業場全体で知っていること80件・技30件・場所30件。技の操作は`/actions`の名前だけ。
+  - 件数の上限：1回で知っていること6件・場所4件、作業場全体で知っていること80件・場所30件、技は読むのを30件まで。
   - 思い出は、声の経路では中核の記憶の日記（`game_event`）へ書く。
 - **自分から遊ぶ。** `play()`は`world_play.md`を合図に、自分で選んだことを1回（12決定まで）進める。声の経路（`WorldVoice`）は`CIEL_WORLD_PLAY=1`のとき、博士の言葉が`CIEL_PLAY_IDLE_SECONDS`（既定60秒）無い間に遊ぶ。1日（日本時間）の決定は`CIEL_PLAY_DAILY_DECISIONS`まで。0は上限なしで、判断ループのモデルがローカルのときだけ遊ぶ（料金がかからない）。数は会話サーバーの中だけで持ち、再起動で0に戻る。博士の言葉が来たら、振り返りの途中でもやめて博士を先にする（履歴は次の区切りまで残る）。本番・開発は設定しておらず遊ばない。
 
 ## 構成
 
-- 実装は`server/minecraft/src/world/`（`server.js`・`docs.js`・`events.js`・`checks.js`・`workspace.js`）。
+- 実装は`server/minecraft/src/world/`（`server.js`・`docs.js`・`events.js`・`checks.js`・`workspace.js`・`skills.js`・`skill-worker.js`）。
 - `WORLD_PORT`を設定したときだけ、`BODY_HOST`（既定`127.0.0.1`）で開く。本番・開発の体は設定しておらず、開かない。ベンチマークの体（`compose.benchmark.yaml`の`body-bench`）は`8776`。ベンチマークの体は拠点を持ち越さないので、ワールドIDだけを`CIEL_WORLD_ID_DIR`に置く。
 - 体を動かせるのは1つだけ。世界API・MCP・WebSocketの会話の誰かが受け持っていれば、`/join`は`409 busy`。
 - 世界APIが受け持つ間、体のLLM（Mindcraftの会話ループ）は使わない（`runner.direct`）。操作は[体の命令](body-command-lifecycle-ja.md)の1件として走り、所有権・置換・停止確認は今の`BodyCommands`のまま。モードが操作を中断して体のLLMへ問い直す所は、`body_message`の出来事として呼ぶ側へ渡す。
@@ -39,10 +43,11 @@
 | `GET /health` | 受け持ちの有無、ゲームに入っているか |
 | `GET /docs`（`/api.md`） | ゲームが書く説明書（Markdown）。進め方、操作の一覧と引数、出来事、確かめられる述語、作業場 |
 | `GET /actions` | 操作の一覧のデータ（名前・調べる操作か・引数の名前と型）。呼ぶ側が決定の形を、操作名の閉じた選択肢にするため |
-| `POST /join`・`POST /leave` | 受け持つ・返す。`WORLD_IDLE_MS`（既定120秒）呼ばれなければ返したことにする。返すと体の操作を止め、その場で待つ |
+| `POST /join`・`POST /leave` | 受け持つ・返す。`/join`の本文`{"exclude": ["obtainItem"]}`で、その受け持ちで使わない操作を外せる（`/actions`・`/docs`・技の中の操作も外れる）。`WORLD_IDLE_MS`（既定120秒）呼ばれなければ返したことにする。返すと体の操作を止め、その場で待つ |
 | `GET /observe` | 今の様子（今の`game://state`と同じ要約、体の命令の状態、ワールドID、博士の居場所`owner_seen`、博士が指した物、直前の操作の結果、出来事の番号）。近くの人の一覧は16ブロックで切るので、博士の居場所は見えていれば距離によらず別に出す |
 | `POST /act` | 操作を1つ。`{"action": "collectBlocks", "args": ["oak_log", 8]}`か`{"command": "!collectBlocks(\"oak_log\", 8)"}`。`wait_ms`（120秒まで）で終わりを待てる |
-| `POST /stop` | 操作を止め、止まったか（`stopped`）と、止まらず塞がったか（`blocked`）を返す |
+| `POST /run` | 作業場の技を動かす。`{"skill": "get_logs", "args": {...}}`。すぐ`run_id`を返し、終わりは`skill_done` |
+| `POST /stop` | 動いている技と操作を止め、止まったか（`stopped`）と、止まらず塞がったか（`blocked`）を返す |
 | `GET /events?after=&wait_ms=&limit=` | 番号付きの出来事。`after`より後を返し、無ければ`wait_ms`（30秒まで）待つ。古い物は1000件で捨て、捨てた範囲を読もうとしたら`dropped` |
 | `POST /check` | 述語を世界の観測だけで判定する。`check_id`・`result`（`true`・`false`・`unknown`）・`observed` |
 | `GET /workspace`・`GET/PUT/POST /workspace/<path>` | 作業場の一覧・読む・版付きで書く・`.jsonl`へ追記する |
@@ -53,15 +58,25 @@ Minecraftでは、固定版Mindcraftの命令をそのまま操作として出�
 
 - 前の操作の途中で次を送ると、前の操作を`replaced`で止めて置き換える。
 - 引数は数・真偽・二重引用符を含まない文字だけ。名前・引数の数・範囲・ブロックや持ち物の名前は、体へ渡す前にMindcraftの解析で確かめる。
-- 出さない命令：会話の制御（`newAction`・`stop`・`stfu`・`restart`・`clearChat`・`goal`・`endGoal`・`startConversation`・`endConversation`・`help`）と、作業場と重なる場所の記憶（`rememberHere`・`goToRememberedPlace`・`savedPlaces`）、`/stop`と重なる終わりのない待機（`stay`。止まった体はその場で待つ）、体で止めてある命令（`CIEL_MINDCRAFT_BLOCKED_ACTIONS`と既定の止める命令）。任意コードの`newAction`は動かさない。
+- 出さない命令：会話の制御（`newAction`・`stop`・`stfu`・`restart`・`clearChat`・`goal`・`endGoal`・`startConversation`・`endConversation`・`help`）と、作業場と重なる場所の記憶（`rememberHere`・`goToRememberedPlace`・`savedPlaces`）、`/stop`と重なる終わりのない待機（`stay`。止まった体はその場で待つ）、体で止めてある命令（`CIEL_MINDCRAFT_BLOCKED_ACTIONS`と既定の止める命令）。体のLLMにコードを書かせる`newAction`は動かさない（コードは下の技のスクリプトとしてだけ動く）。
 
 ## 出来事
 
-`action_accepted`・`action_started`・`action_done`（`ok`・`reason`・`output`）・`action_error`と、今の体の出来事（`hurt`・`died`・`owner_died`・`chat`・`night`・`day`・`weather`・`player_joined`・`player_left`・`base_set`・`built`・`spawned`・`disconnected`）、`body_message`。
+`action_accepted`・`action_started`・`action_done`（`ok`・`reason`・`output`。技の中の操作は`in_skill`付き）・`action_error`、`skill_started`・`skill_done`（`ok`・`result`・`error`・`line`・`logs`・`acts`・`seconds`・止めたときは`cancelled`）と、今の体の出来事（`hurt`・`died`・`owner_died`・`chat`・`night`・`day`・`weather`・`player_joined`・`player_left`・`base_set`・`built`・`spawned`・`disconnected`）、`body_message`。
 
 ## 確かめ
 
 `inventory_at_least`・`near_position`・`near_player`（省くと持ち主）・`block_at`・`height_at_least`・`health_at_least`。見えない・読み込まれていない物は`unknown`で、成功にも失敗にも読み替えない。作業場に`verified`と書くときは`check_id`を添える（書き手の決まり。作業場は中身を検査しない）。
+
+## 技のスクリプト
+
+技は作業場の`game/skills/<名前>.js`。1行目`// when: 使う場面`、2行目`// args: 引数の名前, …`、本体に`async function main(args)`を持ち、戻り値が結果になる。書き方の説明は`/docs`の「技のスクリプト」にあり、シエルはそれを読んで書く。
+
+- **動かす所。** 体のプロセスの中の使い捨てのワーカースレッドで、SESの`Compartment`の中で動かす。使えるのは`act(名前, ...引数)`・`observe()`・`check(述語, 引数)`・`place(名前)`・`sleep(ミリ秒)`・`log(...)`だけで、ファイル・ネットワーク・プロセス・`import`は無い。ワーカーは環境変数を受け取らず、メモリーは64MBまで。
+- **操作は同じ検査を通る。** `act`は親のスレッドへの頼みになり、`/act`と同じ解析・外した操作の確かめを通って体の命令1件として走り、終わるまで待つ。
+- **上限。** 1回180秒・操作200回・ログ40行。超えたら、または`/stop`・次の操作・次の技・受け持ちの終わりで、ワーカーごと捨てる（止まらない繰り返しも止まる）。
+- **書くときの検査。** `PUT`で`.js`は`game/skills/`の下だけ。動かさずに文法を確かめ（`node:vm`の解析だけ）、`main`が無い・`import`/`require`がある・16KBを超えると`400 bad_skill_code`。
+- 単体：`server/minecraft/test/world-api.test.js`（書くときの検査、場所・確かめ・ログ、誤りの行、止める、外した操作は技からも使えない）。
 
 ## 作業場
 
@@ -73,12 +88,12 @@ Minecraftでは、固定版Mindcraftの命令をそのまま操作として出�
 ```
 
 - ワールドIDは今の体の`world-id.js`の値。
-- 拡張子は`.md`・`.jsonl`・`.json`、深さ3段まで、1ファイル256KBまで。`.json`は読める形でなければ断る。
+- 拡張子は`.md`・`.jsonl`・`.json`と技の`.js`、深さ3段まで、1ファイル256KBまで。`.json`は読める形でなければ断る。
 - 版は中身のSHA-256。`PUT`は読んだ版を`base_version`に添え（新しく作るときは`null`）、違えば`409 conflict`。追記（`POST`、100件まで）は版を見ない。
 
 ## 確認
 
-- 段4：`server/agent/tests/test_world_workspace.py`（`verified`の確かめ、技と場所、振り返りと始め直し、読むだけの作業場、遊びと博士の割り込み）、`test_world_voice.py`（静かな間の遊びと1日の上限）、`server/benchmark/tests/test_play.py`（作業場の写し）。
+- 段4：`server/agent/tests/test_world_workspace.py`（`verified`の確かめ、技を書く・動かす・読んで直す・同じ技の繰り返し、振り返りと始め直し、読むだけの作業場、遊びと博士の割り込み）、`test_world_voice.py`（静かな間の遊びと1日の上限）、`server/benchmark/tests/test_play.py`（作業場の写し、技の数え方）。
 - 単体：`server/minecraft/test/world-api.test.js`（受け持ち・認証・操作と出来事・置換と停止・操作の検査・出来事の列・確かめ・作業場）。
 - 判断ループ：`server/agent/tests/test_world_loop.py`（操作の待ち・博士の割り込み・停止後の待ち・先に動く決定・決定の形）、`server/benchmark/tests/test_loop_driver.py`。
 - 専用環境：採点器の`--mode world`（`scripts/server/benchmark-home.py world`）と`--mode loop`（`loop`）。LLMを使わず、課題ごとに決めた操作だけを世界APIへ送り、今の採点器で測る。操作が足りるかを見る試験で、判断の良さは測らない。結果は[Minecraftの実測](../testing/minecraft-results-ja.md#世界apiだけでの実行段1)と[判断ループ](../testing/minecraft-results-ja.md#新しい判断ループ段2)。
