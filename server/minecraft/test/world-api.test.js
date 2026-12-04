@@ -62,6 +62,10 @@ test('docs and health need no token; everything else does', async () => {
   try {
     assert.equal((await w.call('GET', '/docs')).text, '# docs');
     assert.equal((await w.call('GET', '/health')).json.joined, false);
+    const actions = (await w.call('GET', '/actions')).json.actions;
+    assert.deepEqual(actions.find(a => a.name === 'collectBlocks'), { name: 'collectBlocks', query: false, params: [{ name: 'type', type: 'BlockName' }, { name: 'num', type: 'int' }] });
+    assert.equal(actions.find(a => a.name === 'inventory').query, true);
+    assert.equal(actions.some(a => a.name === 'newAction'), false);
     assert.equal((await w.call('GET', '/observe')).status, 401);
     const j = await w.join();
     assert.equal(j.status, 200);

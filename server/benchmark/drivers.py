@@ -541,6 +541,8 @@ class LoopDriver:
         for _ in range(20):
             try:
                 await self.loop.open()
+                # Before the task clock, like the conversation mode's binding preparation.
+                await self.loop.prepare()
                 return
             except RuntimeError as exc:
                 if str(exc) != 'world_busy':

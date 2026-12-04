@@ -32,9 +32,12 @@ class FakeWorld:
     async def observe(self):
         return {'connected': True, 'pos': {'x': 0, 'y': 64, 'z': 0}, 'health': 20, 'food': 20, 'inventory': dict(self.inventory)}
 
-    async def act(self, command):
-        self.acts.append(command)
-        if command.startswith('!inventory'):
+    async def actions(self):
+        return [{'name': n, 'query': n == 'inventory', 'params': []} for n in ('collectBlocks', 'followPlayer', 'inventory')]
+
+    async def act(self, action, args):
+        self.acts.append((action, args))
+        if action == 'inventory':
             return 200, {'status': 'done', 'query': True, 'output': 'INVENTORY: none'}
         self.next_id += 1
         return 202, {'action_id': self.next_id, 'status': 'running'}
@@ -81,8 +84,8 @@ class FakeModel:
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text))], usage=None)
 
 
-def act(command, say=''):
-    return {'do': {'kind': 'act', 'command': command}, 'say': say}
+def act(action, *args, say=''):
+    return {'do': {'kind': 'act', 'action': action, 'args': list(args)}, 'say': say}
 
 
 def check(item, count):
@@ -106,7 +109,7 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         return world, model, loop, said
 
     async def test_a_moving_action_is_waited_on_without_asking_the_model(self):
-        world, model, loop, said = self.make([act('!collectBlocks("oak_log", 8)', '集めるのです'), check('oak_log', 8), end('done', '集めました')])
+        world, model, loop, said = self.make([act('collectBlocks', 'oak_log', 8, say='集めるのです'), check('oak_log', 8), end('done', '集めました')])
         await loop.open()
         self.assertEqual(loop.system, '指示\n# docs')
         loop.hear('原木を8個集めて')
@@ -127,7 +130,7 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(said, ['集めるのです', '集めました'])
 
     async def test_the_owner_interrupts_a_running_action(self):
-        world, model, loop, _ = self.make([act('!collectBlocks("oak_log", 64)'), {'do': {'kind': 'stop'}, 'say': '止まります'}, end('waiting_owner')])
+        world, model, loop, _ = self.make([act('collectBlocks', 'oak_log', 64), {'do': {'kind': 'stop'}, 'say': '止まります'}, end('waiting_owner')])
         await loop.open()
         loop.hear('原木を64個集めて')
         task = asyncio.create_task(loop.run())
@@ -141,7 +144,7 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('体は止まった', model.seen[2])
 
     async def test_queries_answer_at_once_and_bad_decisions_are_retried(self):
-        world, model, loop, _ = self.make(['not json', act('!inventory'), end('done')])
+        world, model, loop, _ = self.make(['not json', act('inventory'), end('done')])
         await loop.open()
         loop.hear('持ち物は？')
         self.assertEqual(await asyncio.wait_for(loop.run(), 2), 'done')
@@ -149,15 +152,17 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('INVENTORY: none', model.seen[2])
 
     async def test_a_refused_action_is_told_back(self):
-        world, model, loop, _ = self.make([act('!newAction("x")'), end('cannot')])
-        world.act = lambda command: asyncio.sleep(0, (400, {'error': 'unknown_action', 'detail': '!newAction'}))
+        world, model, loop, _ = self.make(['{"do": {"kind": "act", "action": "newAction", "args": []}, "say": ""}',
+                                           act('collectBlocks', 'oak_log', 1), end('cannot')])
+        world.act = lambda action, args: asyncio.sleep(0, (400, {'error': 'bad_args', 'detail': 'Invalid block type'}))
         await loop.open()
         loop.hear('何かして')
         self.assertEqual(await asyncio.wait_for(loop.run(), 2), 'cannot')
-        self.assertIn('受け付けられなかった：unknown_action', model.seen[1])
+        self.assertIn('決定の形が読めなかった', model.seen[1])   # not in the world's list of actions
+        self.assertIn('操作 collectBlocks("oak_log", 1) は受け付けられなかった：bad_args Invalid block type', model.seen[2])
 
     async def test_following_continues_after_end_until_the_owner_speaks(self):
-        world, model, loop, _ = self.make([act('!followPlayer("Hakase", 2)'), end('done', 'ついて行きます'),
+        world, model, loop, _ = self.make([act('followPlayer', 'Hakase', 2), end('done', 'ついて行きます'),
                                            {'do': {'kind': 'stop'}, 'say': ''}, end('waiting_owner')])
         await loop.open()
         loop.hear('ついてきて')
@@ -171,14 +176,18 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         task.cancel()
 
     def test_the_wire_schema_is_strict_and_decoding_validates(self):
-        for option in world_loop.WIRE['properties']['do']['anyOf']:
+        schema = world_loop.make_schema([{'name': 'collectBlocks'}])
+        wire = world_loop.response_format(schema)['json_schema']['schema']
+        self.assertEqual(wire['properties']['do']['anyOf'][0]['properties']['action']['enum'], ['collectBlocks'])
+        for option in wire['properties']['do']['anyOf']:
             self.assertEqual(set(option['required']), set(option['properties']))
             self.assertFalse(option['additionalProperties'])
         with self.assertRaises(Exception):
-            world_loop.decode(json.dumps({'do': {'kind': 'wait', 'seconds': 0}, 'say': ''}))
+            world_loop.decode(json.dumps({'do': {'kind': 'wait', 'seconds': 0}, 'say': ''}), schema)
         with self.assertRaises(Exception):
-            world_loop.decode(json.dumps({'do': {'kind': 'check', 'predicate': 'inventory_at_least', 'args': '[1]'}, 'say': ''}))
-        d = world_loop.decode(json.dumps(check('oak_log', 3)))
+            world_loop.decode(json.dumps({'do': {'kind': 'check', 'predicate': 'inventory_at_least', 'args': '[1]'}, 'say': ''}), schema)
+        d = world_loop.decode(json.dumps(check('oak_log', 3)), schema)
+        self.assertEqual(world_loop.command_text({'action': 'collectBlocks', 'args': ['oak_log', 3]}), 'collectBlocks("oak_log", 3)')
         self.assertEqual(d['do']['args'], {'item': 'oak_log', 'count': 3})
 
 

@@ -158,6 +158,9 @@ export function createWorldApi(deps) {
     const m = req.method;
     if (m === 'GET' && p === '/health') return [200, { ok: true, joined: Boolean(session), spawned: Boolean(deps.bot()?.entity) }];
     if (m === 'GET' && (p === '/docs' || p === '/api.md')) return [200, deps.docs(), 'text/markdown; charset=utf-8'];
+    // 操作の一覧をデータで（呼ぶ側が決定の形を閉じた選択肢にできるように）。説明は /docs
+    if (m === 'GET' && p === '/actions') return [200, { actions: allowed().map(c => ({ name: c.name.slice(1), query: c.query,
+      params: Object.entries(c.params ?? {}).map(([name, q]) => ({ name, type: q.type })) })) }];
     const bearer = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
     if (m === 'POST' && p === '/join') {
       if (joinKey && !sameToken(bearer, joinKey)) return [401, { error: 'unauthorized' }];

@@ -21,27 +21,34 @@ OUTCOMES = ['done', 'cannot', 'waiting_owner']
 WAKE = {'died', 'owner_died', 'disconnected'}
 MAX_HISTORY = 40
 
-SCHEMA = {
-    'type': 'object',
-    'properties': {
-        'do': {'anyOf': [
-            {'type': 'object', 'properties': {'kind': {'const': 'act'}, 'command': {'type': 'string'}},
-             'required': ['kind', 'command'], 'additionalProperties': False},
-            {'type': 'object', 'properties': {'kind': {'const': 'check'}, 'predicate': {'enum': PREDICATES},
-                                              'args': {'type': 'string'}},
-             'required': ['kind', 'predicate', 'args'], 'additionalProperties': False},
-            {'type': 'object', 'properties': {'kind': {'const': 'stop'}},
-             'required': ['kind'], 'additionalProperties': False},
-            {'type': 'object', 'properties': {'kind': {'const': 'wait'}, 'seconds': {'type': 'integer'}},
-             'required': ['kind', 'seconds'], 'additionalProperties': False},
-            {'type': 'object', 'properties': {'kind': {'const': 'end'}, 'outcome': {'enum': OUTCOMES}},
-             'required': ['kind', 'outcome'], 'additionalProperties': False},
-        ]},
-        'say': {'type': 'string'},
-    },
-    'required': ['do', 'say'],
-    'additionalProperties': False,
-}
+ARG = {'anyOf': [{'type': 'string'}, {'type': 'number'}, {'type': 'boolean'}]}
+
+
+def make_schema(actions):
+    """決定の形。動く・調べる操作の名前は、世界が出す一覧（/actions）から閉じた選択肢にする。"""
+    names = sorted({a['name'] for a in actions}) or ['none']
+    return {
+        'type': 'object',
+        'properties': {
+            'do': {'anyOf': [
+                {'type': 'object', 'properties': {'kind': {'const': 'act'}, 'action': {'enum': names},
+                                                  'args': {'type': 'array', 'items': ARG}},
+                 'required': ['kind', 'action', 'args'], 'additionalProperties': False},
+                {'type': 'object', 'properties': {'kind': {'const': 'check'}, 'predicate': {'enum': PREDICATES},
+                                                  'args': {'type': 'string'}},
+                 'required': ['kind', 'predicate', 'args'], 'additionalProperties': False},
+                {'type': 'object', 'properties': {'kind': {'const': 'stop'}},
+                 'required': ['kind'], 'additionalProperties': False},
+                {'type': 'object', 'properties': {'kind': {'const': 'wait'}, 'seconds': {'type': 'integer'}},
+                 'required': ['kind', 'seconds'], 'additionalProperties': False},
+                {'type': 'object', 'properties': {'kind': {'const': 'end'}, 'outcome': {'enum': OUTCOMES}},
+                 'required': ['kind', 'outcome'], 'additionalProperties': False},
+            ]},
+            'say': {'type': 'string'},
+        },
+        'required': ['do', 'say'],
+        'additionalProperties': False,
+    }
 
 
 def _strict(schema):
@@ -58,13 +65,13 @@ def _strict(schema):
     return schema
 
 
-WIRE = _strict(SCHEMA)
-RESPONSE_FORMAT = {'type': 'json_schema', 'json_schema': {'name': 'world_decision', 'schema': WIRE, 'strict': True}}
+def response_format(schema):
+    return {'type': 'json_schema', 'json_schema': {'name': 'world_decision', 'schema': _strict(schema), 'strict': True}}
 
 
-def decode(text):
+def decode(text, schema):
     value = json.loads(text or '')
-    jsonschema.validate(value, SCHEMA)
+    jsonschema.validate(value, schema)
     d = value['do']
     if d['kind'] == 'check':
         args = json.loads(d['args'] or '{}')
@@ -74,6 +81,10 @@ def decode(text):
     if d['kind'] == 'wait' and not 1 <= d['seconds'] <= 60:
         raise ValueError('wait seconds out of range')
     return value
+
+
+def command_text(d):
+    return f"{d['action']}({', '.join(json.dumps(a, ensure_ascii=False) for a in d['args'])})"
 
 
 class WorldClient:
@@ -116,8 +127,14 @@ class WorldClient:
     async def observe(self):
         return (await self._call('GET', '/observe'))[1]
 
-    async def act(self, command):
-        return await self._call('POST', '/act', {'command': command})
+    async def actions(self):
+        status, r = await self._call('GET', '/actions')
+        if status != 200:
+            raise RuntimeError('world actions unavailable')
+        return r['actions']
+
+    async def act(self, action, args):
+        return await self._call('POST', '/act', {'action': action, 'args': args})
 
     async def stop(self):
         return await self._call('POST', '/stop')
@@ -217,7 +234,18 @@ class WorldLoop:
         self.owner = joined.get('owner')
         docs = await self.world.docs()
         self.system = self.instructions.replace('{docs}', docs)
+        self.schema = make_schema(await self.world.actions())
+        self.format = response_format(self.schema)
         self.trace('world_joined', world=joined.get('world'))
+
+    async def prepare(self):
+        """固定の指示（人格と説明書）を推論サーバーに先に読ませる。依頼の時計が動く前に1回だけ。"""
+        client = self.client or models.client_for(ROLE, models.create_client(ROLE))
+        started = time.monotonic()
+        await client.chat.completions.create(**models.options(
+            ROLE, model=models.model(ROLE), max_tokens=1,
+            messages=[{'role': 'system', 'content': self.system}, {'role': 'user', 'content': 'SYSTEM: 準備'}]))
+        self.trace('model_prepare', seconds=round(time.monotonic() - started, 3))
 
     def hear(self, text):
         """博士の言葉。待っている操作より先に扱う。"""
@@ -285,13 +313,13 @@ class WorldLoop:
         started = time.monotonic()
         self.trace('model_request', role=ROLE, model=models.model(ROLE))
         response = await client.chat.completions.create(**models.options(
-            ROLE, model=models.model(ROLE), messages=messages, response_format=RESPONSE_FORMAT,
+            ROLE, model=models.model(ROLE), messages=messages, response_format=self.format,
             max_tokens=400, temperature=0.2))
         models.record(ROLE, models.model(ROLE), getattr(response, 'usage', None))
         text = response.choices[0].message.content
         self.trace('model_response', seconds=round(time.monotonic() - started, 3))
         try:
-            decision = decode(text)
+            decision = decode(text, self.schema)
         except (ValueError, jsonschema.ValidationError):
             self.history.append({'role': 'assistant', 'content': text or ''})
             self.notes.append('決定の形が読めなかった。決まった形で一つ書き直す。')
@@ -302,16 +330,17 @@ class WorldLoop:
     async def _do(self, d):
         kind = d['kind']
         if kind == 'act':
-            status, r = await self.world.act(d['command'])
+            command = command_text(d)
+            status, r = await self.world.act(d['action'], d['args'])
             if status not in (200, 202):
-                self.trace('world_refused', command=d['command'], result=r)
-                self.notes.append(f"操作「{d['command']}」は受け付けられなかった：{r.get('error') if isinstance(r, dict) else r} {r.get('detail', '') if isinstance(r, dict) else ''}".strip())
+                self.trace('world_refused', command=command, result=r)
+                self.notes.append(f"操作 {command} は受け付けられなかった：{r.get('error') if isinstance(r, dict) else r} {r.get('detail', '') if isinstance(r, dict) else ''}".strip())
                 return
             if r.get('query'):
-                self.trace('world_query', command=d['command'])
-                self.notes.append(f"「{d['command']}」の答え：{r.get('output')}")
+                self.trace('world_query', command=command)
+                self.notes.append(f"{command} の答え：{r.get('output')}")
                 return
-            self.trace('world_act', command=d['command'], action_id=r['action_id'])
+            self.trace('world_act', command=command, action_id=r['action_id'])
             self.running = r['action_id']
             action = r['action_id']
             await self._wait(lambda events: any(e.get('kind') == 'action_done' and e.get('action_id') == action for e in events))
