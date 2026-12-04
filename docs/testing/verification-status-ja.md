@@ -2,6 +2,8 @@
 
 2026-12-04、[再設計](../project/system-redesign-ja.md)の段3として、[中核の記憶](../services/core-memory-ja.md)をテキストへ移し（PostgreSQLの代わり。博士が2026-12-04にPostgreSQLをやめると決めた）、声で人を見分けずに博士ひとりとして扱う帳簿（`owner.py`）と、ゲーム中の博士の声を段2の判断ループへ渡す`world_voice.py`を足した（作業ブランチ`redesign/world-api`、`20c0a37`まで、mainへは未統合）。開発用の会話サーバーへ配布し、共有のPostgreSQLから博士の記憶を開発用の置き場所へ書き出した（メモ50件・関係・好み・思い出91件。PostgreSQLと一致）。本番の記憶は移しておらず、本番は今の人の記録のまま。通常回帰unit 876件・`check-capability-runtime.py`・`check-reaction-runtime.py`が成功。返事の速さは、覚えていることを会話の始めに固定の指示へ置いた`20c0a37`で中央値8.45秒（段0は8.66秒）。詳細は[音声の実測](voice-results-ja.md#中核の記憶と博士ひとりの帳簿段3)。ゲーム中の声を判断ループへ渡す経路（`CIEL_WORLD_URL`）は単体試験だけで、声で遊ぶ実機の確認はまだ。アプリの作業表示はこの経路では出さない。
 
+段4として、世界APIの作業場（知っていること・技・場所・出来事）、区切りごとの振り返り、手が空いたときの遊び（`world_voice.py`、ローカルのモデルのときだけ）と、会話の終わりにメモ・関係・好みを1回で書く`core_reflect.py`を足した（同じブランチ、`d233cfc`まで）。通常回帰unit 889件が成功。専用ワールドで遊んだ作業場は、長い6課題で空の作業場を上回らなかった（空4/6、遊んだ作業場3/6、技を外すと4/6。[Minecraftの実測](minecraft-results-ja.md#自分から遊んだ作業場段4)）。`core_reflect.py`は単体試験だけで、開発用の実際の会話ではまだ確かめていない。開発・本番へは配布していない。
+
 2026-12-04、[再設計](../project/system-redesign-ja.md)の段2として、世界APIだけで遊ぶ文字の判断ループ（`server/agent/world_loop.py`）を足した（作業ブランチ`redesign/world-api`、`4586b2c`、mainへは未統合・未配布。今の会話の経路は使っていない）。専用環境で[会話の課題9/11・体の課題14/15](minecraft-results-ja.md#新しい判断ループ段2)（段0は会話4/11・体11/15）。測定中に、拠点に道具の置き場があると体の状態送信で`blockAt`へ`Vec3`でない座標を渡して体が落ちる不具合を見つけ、同じブランチで直した。今の本番・開発の体にもある不具合で、未配布。体のNode 145件・通常回帰unit 857件・ベンチマークunit（既存の`test_intent_routing`の1件の失敗を除く）が成功。
 
 2026-12-04、[再設計](../project/system-redesign-ja.md)の段1として、Minecraftの体に[世界API](../games/world-api-ja.md)を足した（作業ブランチ`redesign/world-api`、`8268d72`、mainへは未統合）。`WORLD_PORT`を設定したときだけ開き、本番・開発の体は設定していないので動作は変わらない（未配布）。体のNode 146件（既存1件skip）・通常回帰unit 848件が成功。専用環境で、LLMを使わず世界APIだけで今の15課題を[15件とも達成](minecraft-results-ja.md#世界apiだけでの実行段1)した。

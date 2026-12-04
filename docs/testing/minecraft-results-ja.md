@@ -85,6 +85,26 @@
 - **数え方の限り。** 段0の会話の推論回数は会話側だけで、体のLLMの推論を含まない。2重ループとの比べは、段0の体の回数（体のLLMだけ）より少ないことで見た。
 - 結果は`server/benchmark/data/home-import-1796348178678953200/`（`suite-loop-1796347606214126075`）。途中の実行は同じ場所の`home-import-17963436…`〜`17963472…`。Git対象外。測定後に専用サービスを停止した。
 
+### 自分から遊んだ作業場（段4）
+
+段4の採用条件「遊んだ作業場を持つシエルが、遊びで与えていない課題で空の作業場を上回る」を[作業場の効き目](../games/minecraft/minecraft-benchmark-ja.md#自分から遊んだ作業場の効き目段4)の方法で確かめた。2026-12-04、コミット`d233cfc`（作業ブランチ`redesign/world-api`）、practical-v1・seed11・各1回・`loop`・共有Qwen3.5-35B-A3B（GPU、context32768/parallel2、本番・開発は稼働したまま）。**採用条件はまだ満たさない。**
+
+- **遊び（play-b、40分）。** `play_meadow`を1回ごとに配置seed+回で作り直し、14回・推論144回（1時間あたり213回）、検証の無い`verified`を14件`hypothesis`へ下げた。作業場は知っていること46件（verified5・fact20・hypothesis14・refuted6・mistake1）、技10、場所5。似た項目の重複が残り、一つの確かめの番号を4件の主張に使った（番号が主張と合っているかは見ていない）。最初の遊び（play-a、作り直し無し）は11回で木が尽き、座標入りの重複ばかりになったため、作り直しと「知っていることに座標を書かない」を足した。
+- **比較（長い6課題、技の修正後）。**
+
+| 課題 | 空 | play-b（全部） | play-b（技を外す） |
+|---|---|---|---|
+| `mc_long_gold_ingot` | 成功 51.2秒 | 成功 250.0秒 | 成功 50.9秒 |
+| `mc_long_iron_pickaxe` | 成功 127.7秒 | 失敗 no_progress | 成功 127.1秒 |
+| `mc_long_shield` | 成功 87.3秒 | 成功 141.0秒 | 成功 92.6秒 |
+| `long_wheat_farm` | 成功 411.1秒 | 成功 422.3秒 | 失敗 time_budget |
+| `long_white_bed` | 失敗 time_budget | 失敗 no_progress | 失敗 time_budget |
+| `long_white_bed_one_sheep` | 失敗 time_budget | 失敗 no_progress | 成功 141.3秒 |
+
+**空4/6、全部3/6、技を外すと4/6。** 知っていることと場所だけなら、時間も空とほぼ同じで、良くも悪くもならない。技があると、課題に合わない「木→石のつるはし」の決まった手順を先に走らせ、`obtainItem`で目的の物を直接取るより遅く、止まる。技の修正前は全部1/6（1手だけの技「obtainItem」を15回続けて選んだ）で、2手以上・操作名と違う名前・同じ技の3回連続を止めるよう直した。
+- **数え方の限り。** 各1回で、`long_wheat_farm`と`long_white_bed_one_sheep`の入れ替わりは揺れの範囲と見ている。長い課題の多くは`obtainItem`がそのまま解くため、知っていることが効く余地が小さい。技を一つ外したときに対応する課題だけが落ちるか、`/check`で誤った`verified`が減るか、別のワールドへ移ったとき（`--workspace-scope game`）は、まだ測っていない。
+- 結果は`server/benchmark/data/home-import-17963…`（遊び`play-*`、比較`smoke-loop-*`、技を外した回は`home-import-1796368406343113200`の`smoke-loop-1796367011761006097`）。Git対象外。
+
 ## 現在の判断
 
 上流Agent版へ切り替えた。標準Agent.handleMessage、Prompterの上流プロンプトと例、Historyの結果再入力・要約、SelfPrompter・NPC・ActionManagerを使い、モデルとしてCIEL中核APIを注入する。standaloneのMindServer・公開ゲームチャット受付・独立TTSは起動しない。独自brain・目標JSON・帰還ループ・旧施工への代替は撤去した。失敗時は標準動作の制約として報告し、利用者が使用感を確かめてから拡張する。
