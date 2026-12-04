@@ -162,6 +162,12 @@ def describe(seen):
     lines.append('持ち物：' + ('、'.join(f'{k} {v}' for k, v in inv.items()) if inv else 'なし') + '。')
     if seen.get('held'):
         lines.append(f"手に {seen['held']} を持っている。")
+    owner = seen.get('owner_seen') or {}
+    if owner.get('visible'):
+        q = owner['pos']
+        lines.append(f"博士（{owner['name']}）は x={q['x']} y={q['y']} z={q['z']}、ここから {owner['distance']} ブロック。")
+    elif owner.get('name'):
+        lines.append(f"博士（{owner['name']}）は見える所にいない。")
     players = seen.get('players') or []
     if players:
         lines.append('近くのプレイヤー：' + '、'.join(f"{x['name']}（{x['distance']}ブロック）" for x in players) + '。')

@@ -70,7 +70,8 @@ test('docs and health need no token; everything else does', async () => {
     const j = await w.join();
     assert.equal(j.status, 200);
     assert.equal(j.json.world, 'w1');
-    assert.equal((await w.call('GET', '/observe')).status, 200);
+    const seen = (await w.call('GET', '/observe')).json;
+    assert.deepEqual(seen.owner_seen, { name: 'Hakase', visible: true, pos: { x: 12, y: 64, z: -5 }, distance: 2 });
     w.setToken('wrong');
     assert.equal((await w.call('GET', '/observe')).status, 401);
   } finally { w.close(); }
@@ -123,6 +124,7 @@ test('actions are checked before they reach the body', () => {
   const allowed = allowedCommands([]);
   assert.equal(commandText({ action: 'newAction', args: ['x'] }, allowed).error, 'unknown_action');
   assert.equal(commandText({ action: 'stop' }, allowed).error, 'unknown_action');
+  assert.equal(commandText({ action: 'stay', args: [-1] }, allowed).error, 'unknown_action');
   assert.equal(commandText({ action: 'collectBlocks', args: ['oak_log'] }, allowed).error, 'bad_args');
   assert.equal(commandText({ action: 'collectBlocks', args: ['oak"log', 1] }, allowed).error, 'bad_args');
   assert.equal(commandText({ action: 'collectBlocks', args: ['not_a_block', 1] }, allowed).error, 'bad_args');

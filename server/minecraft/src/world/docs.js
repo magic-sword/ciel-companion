@@ -5,9 +5,9 @@ import { actionsList } from '../vendor/mindcraft/src/agent/commands/actions.js';
 import { queryList } from '../vendor/mindcraft/src/agent/commands/queries.js';
 import { PREDICATES } from './checks.js';
 
-// 世界APIでは使わない命令。体のLLMとの会話の制御・任意コード・作業場と重なる記憶・止める操作（/stop を使う）
+// 世界APIでは使わない命令。体のLLMとの会話の制御・任意コード・作業場と重なる記憶・止める・その場で待つ操作（/stop を使う。止まった体はその場で待つ）
 export const EXCLUDED = new Set(['!newAction', '!stop', '!stfu', '!restart', '!clearChat', '!goal', '!endGoal',
-  '!startConversation', '!endConversation', '!rememberHere', '!goToRememberedPlace', '!savedPlaces', '!help']);
+  '!startConversation', '!endConversation', '!rememberHere', '!goToRememberedPlace', '!savedPlaces', '!help', '!stay']);
 
 export function allowedCommands(blocked = []) {
   const off = new Set([...EXCLUDED, ...blocked]);
@@ -40,10 +40,10 @@ export function worldDocs({ blocked = [], owner = null, world = null, version = 
 ## 進め方
 
 1. \`POST /join\` で体を受け持つ。返ったトークンを \`Authorization: Bearer <token>\` で送る。
-2. \`GET /observe\` で今の様子を見る。座標・持ち物・近くの物・博士が指した場所・直前の操作の結果が入る。
+2. \`GET /observe\` で今の様子を見る。座標・持ち物・近くの物・博士の居場所（owner_seen）・博士が指した場所・直前の操作の結果が入る。
 3. \`POST /act\` で操作を1つ送る。長い操作は受け付けたらすぐ \`action_id\` を返す。\`wait_ms\` を付けると、その間だけ終わりを待つ。
 4. \`GET /events?after=<番号>&wait_ms=<ミリ秒>\` で、操作の終わり・被ダメージ・死亡・チャットなどを順に読む。
-5. 止めたいときは \`POST /stop\`。止まったと確かめてから返る。
+5. 止めたいときは \`POST /stop\`。止まったと確かめてから返る。止まった体はその場で待つ。
 6. 確かめたいことは \`POST /check\` で世界に判定させる。作業場に「確かめた」と書くときは、その \`check_id\` を添える。
 7. 終わったら \`POST /leave\`。体はその場で待つ。
 

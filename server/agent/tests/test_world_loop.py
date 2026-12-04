@@ -175,6 +175,13 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(model.seen), 2)
         task.cancel()
 
+    def test_the_owner_position_is_described(self):
+        seen = {'connected': True, 'pos': {'x': 0, 'y': 64, 'z': 0}, 'health': 20, 'food': 20, 'inventory': {},
+                'owner_seen': {'name': 'Hakase', 'visible': True, 'pos': {'x': 20, 'y': 64, 'z': 0}, 'distance': 20}}
+        self.assertIn('博士（Hakase）は x=20 y=64 z=0、ここから 20 ブロック。', world_loop.describe(seen))
+        seen['owner_seen'] = {'name': 'Hakase', 'visible': False}
+        self.assertIn('博士（Hakase）は見える所にいない。', world_loop.describe(seen))
+
     def test_the_wire_schema_is_strict_and_decoding_validates(self):
         schema = world_loop.make_schema([{'name': 'collectBlocks'}])
         wire = world_loop.response_format(schema)['json_schema']['schema']

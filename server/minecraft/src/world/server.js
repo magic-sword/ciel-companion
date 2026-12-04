@@ -135,9 +135,19 @@ export function createWorldApi(deps) {
     return [200, { stopped: !runner.current && !runner.pending, blocked: runner.blocked }];
   }
 
+  // 博士の居場所（見える所にいれば）。近くの人の一覧は近さで切るので、別に出す
+  function ownerSeen() {
+    const b = deps.bot();
+    const e = deps.owner && b?.players?.[deps.owner]?.entity;
+    if (!e || !b?.entity) return { name: deps.owner, visible: false };
+    const r = v => Math.round(v * 10) / 10;
+    return { name: deps.owner, visible: true, pos: { x: r(e.position.x), y: r(e.position.y), z: r(e.position.z) },
+      distance: r(e.position.distanceTo(b.entity.position)) };
+  }
+
   function observe(s) {
     const st = deps.observe();
-    return [200, { world: deps.world, owner: deps.owner, ...st, references: deps.references?.() ?? null,
+    return [200, { world: deps.world, owner: deps.owner, ...st, owner_seen: ownerSeen(), references: deps.references?.() ?? null,
       last_result: runner.last ?? null, events_next: s.events.seq }];
   }
 
