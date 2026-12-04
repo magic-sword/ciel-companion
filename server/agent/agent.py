@@ -56,6 +56,7 @@ import app_env
 import game_env
 import goals
 import game_decision
+import world_voice
 from tool_decision import ConversationDecision, ToolDecision, continuation_enabled, decision_rules
 from capabilities import CapabilityCatalog
 from session_mcp import SessionMCP
@@ -134,6 +135,13 @@ SPEAKERS = VOICE == 'irodori' and (REALTIME or PIPELINE)
 # 記憶の置き場所：text（中核の記憶のテキスト。core_memory.py。話す声はいつも博士、owner.py）か、
 # postgres（以前の人の記録。声で人を見分ける、speakers.py）。再設計の段3で text を既定にした
 MEMORY_BACKEND = os.environ.get('CIEL_MEMORY_BACKEND', 'text')
+
+
+def world_instructions(persona, grown: str, memory: str) -> str:
+    """段2の判断ループが声で遊ぶときの固定の指示：人格・感情の印・好み、遊び方（{docs} にゲームの説明書）、博士のこと、返事の前提"""
+    parts = [persona.instructions + (persona.emotion_instructions if VOICE == 'irodori' else ''), persona.self_instructions,
+             grown, persona.world_loop_instructions, memory, persona.reply_frame]
+    return '\n\n'.join(p.strip('\n') for p in parts if p and p.strip())
 
 
 def speaker_text(persona) -> str:
@@ -671,7 +679,8 @@ async def entrypoint(ctx: JobContext) -> None:
                            userdata=tools.State(book=book))   # 道具（tools/）から使う会話の状態
     # ゲームの環境（game_env.py。MCP）。会話の始めにつなぎ、道具と遊び方の指示を読む（指示は会話の中で変えない）。
     # 体を受け持つのは、アプリの設定でオンにしてから。つなげなければ、ゲームの道具は無しで続ける
-    game = game_env.from_env() if PIPELINE else None
+    # 世界API（CIEL_WORLD_URL）があるときは、MCP のゲームの環境を使わず、段2の判断ループで遊ぶ（world_voice.py）
+    game = game_env.from_env() if PIPELINE and not world_voice.world_url() else None
     if game is not None and not await game.prepare():
         await game.close()
         game = None
@@ -846,6 +855,15 @@ async def entrypoint(ctx: JobContext) -> None:
             session.on('user_input_transcribed', lambda ev: agent.game_decision.on_transcribed(ev, agent.mind.is_owner()))
             session.on('user_state_changed', agent.game_decision.on_user_state)
             ctx.add_shutdown_callback(agent.game_decision.close)
+        if world_voice.world_url():
+            # ゲーム中の博士の言葉は、段2の判断ループが話すことと世界ですることを一度に決める（world_voice.py）
+            memory = await book.greeting_context(True) if book is not None else ''
+            world = world_voice.WorldVoice(world_voice.world_url(), world_instructions(agent.persona, agent.grown, memory),
+                                           voice, join_key=os.environ.get('CIEL_WORLD_JOIN_KEY') or None)
+            if await world.start():
+                agent.game_decision = world
+                session.on('user_input_transcribed', lambda ev: world.on_transcribed(ev, agent.mind.is_owner()))
+                ctx.add_shutdown_callback(world.close)
         voice.before_say = agent.mind.on_say   # 議事録・歌の知らせ・声の登録の一言は心が作る
         agent.mind.waiting = voice.waiting     # 切れ目を待っている知らせは、相手への返事の中で伝える
 
