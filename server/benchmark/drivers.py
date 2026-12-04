@@ -517,6 +517,12 @@ class LoopDriver:
                 self.trace('game_result', id=request, name=name, result={'ok': True})
             if kind == 'world_act':
                 self.commands[data['action_id']] = data['command']
+        elif kind == 'skill':
+            # Running a written skill is acting in the world (its own actions are not traced one by one).
+            request = uuid.uuid4().hex
+            self.trace('game_call', id=request, name='minecraft_work_step', arguments={'skill': data['name'], 'args': data.get('args')})
+            self.trace('game_result', id=request, name='minecraft_work_step', result={'ok': True})
+            self.trace(kind, **data)
         elif kind == 'world_stop':
             request = uuid.uuid4().hex
             self.trace('game_call', id=request, name='minecraft_stop_moving', arguments={})

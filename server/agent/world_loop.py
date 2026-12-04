@@ -570,8 +570,9 @@ class WorldLoop:
 
     async def _write_skill(self, d):
         """技を書く・直す。世界の側が文法を確かめ、誤りなら断る"""
-        name = (d.get('name') or '').strip()
+        name = (d.get('name') or '').strip().removesuffix('.js')
         if not world_workspace.skill_name_ok(name, {a['name'] for a in self.actions}):
+            self.trace('skill_written', name=name, rewrite=False, ok=False, lines=0, error='bad_name')
             self.notes.append(f'技の名前「{name}」は使えない。英小文字・数字・_ の3〜40文字で、操作の名前と違う名前にする。')
             return
         path = world_workspace.skill_path(name)
