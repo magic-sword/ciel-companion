@@ -33,6 +33,8 @@ presence_solo_instructions_file = "prompts/presence_solo.md"
 presence_close_instructions_file = "prompts/presence_close.md"
 presence_public_instructions_file = "prompts/presence_public.md"
 speaker_instructions_file = "prompts/speakers.md"
+# 博士ひとりの記憶（CIEL_MEMORY_BACKEND=text。owner.py）で、speakers.md の代わりに使う
+owner_instructions_file = "prompts/owner.md"
 notes_instructions_file = "prompts/notes.md"
 # 関連性で思い出す（recall.py）：補足の見出しと、記憶に思い出すきっかけの言葉を付ける係への指示
 recall_note_file = "prompts/recall_note.md"

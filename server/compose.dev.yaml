@@ -38,6 +38,9 @@ services:
       - CIEL_INFERENCE_TRACE=1
       - CIEL_TRACE_RUNTIME_MANIFEST=${CIEL_TRACE_RUNTIME_MANIFEST:-unavailable}
       # 本番に入れる前の設定を試すときは、ここに環境変数を足す（例：CIEL_TURN_CONTEXT・CIEL_SETTLE_SECONDS。turns.py）
+      # 中核の記憶は本番の写しで動かし、本番へ書き戻さない（開発用の置き場所 agent/data/memory。scripts/server/core-memory.sh dev-copy）
+      - CIEL_MEMORY_BACKEND=${CIEL_MEMORY_BACKEND:-text}
+      - CIEL_MEMORY_DIR=/app/data/memory
       - CIEL_DB_URL=postgresql://ciel:${CIEL_DB_PASSWORD:?本番の server/.env.shared に CIEL_DB_PASSWORD がない}@127.0.0.1:5433/ciel
       - CIEL_MEMORY_SCOPE=dev
       # 話し出す動機（docs/conversation/speaking-motivation-ja.md）。3：心の高い考えを、返事のあとに自分から話す。0 で切る
@@ -60,6 +63,7 @@ services:
       - ${CIEL_WHISPER_MODELS_DIR:-${HOME}/models/faster-whisper}:/models-whisper:ro
       - ./agent/data/minutes:/app/data/minutes
       - ./agent/data/debug:/app/data/debug
+      - ./agent/data/memory:/app/data/memory
     restart: unless-stopped
   minecraft-body-dev:
     profiles: [minecraft]

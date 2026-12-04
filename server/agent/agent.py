@@ -131,6 +131,14 @@ ENDPOINT_MAX = float(os.environ.get('CIEL_ENDPOINT_MAX', '1.5'))
 MINUTES_SETTLE = 1.2
 # 話者の識別（speakers.py）は、文字から声を作る方式と Realtime API・pipeline のときだけ
 SPEAKERS = VOICE == 'irodori' and (REALTIME or PIPELINE)
+# 記憶の置き場所：text（中核の記憶のテキスト。core_memory.py。話す声はいつも博士、owner.py）か、
+# postgres（以前の人の記録。声で人を見分ける、speakers.py）。再設計の段3で text を既定にした
+MEMORY_BACKEND = os.environ.get('CIEL_MEMORY_BACKEND', 'text')
+
+
+def speaker_text(persona) -> str:
+    """人と記憶の指示：博士ひとり（owner.md）か、声で人を見分ける（speakers.md）"""
+    return persona.owner_instructions if MEMORY_BACKEND == 'text' else persona.speaker_instructions
 # Realtime API の雑音除去（make_model）
 NOISE_REDUCTION = os.environ.get('CIEL_NOISE_REDUCTION', 'far_field')
 # 話し終わりの判定の早さ（semantic_vad の eagerness：low・medium・high・auto）
@@ -218,6 +226,9 @@ class Ciel(Agent):
         persona = load_persona()
         self.persona = persona
         self.capabilities = CapabilityCatalog(tools.MODULES) if PIPELINE else None
+        if self.capabilities is not None and MEMORY_BACKEND == 'text':
+            # 博士ひとり：名前の登録・人違い・同意の道具は出さない（owner.py）
+            self.capabilities.hidden = {t.id for t in tools.people.TOOLS} | {tools.memory.agree_to_notes.id}
         self.service_tools = list(tools.TOOLS)
         if self.capabilities is not None:
             bridge = self.service_bridge = SessionMCP(self.capabilities)
@@ -227,7 +238,7 @@ class Ciel(Agent):
             tools.ENV_FROM_COMMENTS[self.capabilities.loader.id] = True
             tools.ENV_FROM_COMMENTS[self.capabilities.executor.id] = True
             self.capabilities.instructions = {
-                'memory': persona.speaker_instructions,
+                'memory': speaker_text(persona),
                 'minutes': persona.minutes_voice_instructions,
                 'conversation': persona.conversation_instructions,
                 'research': persona.research_voice_instructions,
@@ -544,7 +555,7 @@ class Ciel(Agent):
             if models.LOCAL_TEST and os.environ.get('CIEL_VOICE_FAST', '1') == '1':
                 parts.append(p.voice_first_sentence)
         if SPEAKERS and (loaded is None or 'memory' in loaded):
-            parts.append(p.speaker_instructions)
+            parts.append(speaker_text(p))
         for service, prompt in [('minutes', p.minutes_voice_instructions),
                                 ('conversation', p.conversation_instructions),
                                 ('research', p.research_voice_instructions)]:
@@ -620,8 +631,14 @@ async def entrypoint(ctx: JobContext) -> None:
                     **({'mind_model': models.model('mind'), 'stt_model': models.model('stt')} if PIPELINE else {}))
     # 返事は turns.py が作らせるので、LiveKit の側でも自動で返事をしない（manual）
     # 話者の識別（speakers.py）。覚えている人は DB から読む（つなげなければ、この会話の間だけ覚える）
-    store = await speaker_store.Store.open() if SPEAKERS else None
-    book = speakers.SpeakerBook(store) if SPEAKERS else None
+    if MEMORY_BACKEND == 'postgres':
+        store = await speaker_store.Store.open() if SPEAKERS else None
+        book = speakers.SpeakerBook(store) if SPEAKERS else None
+    else:
+        import core_memory
+        import owner
+        store = await core_memory.TextStore.open() if SPEAKERS else None
+        book = owner.OwnerBook(store) if SPEAKERS else None
     if book is not None:
         await book.load()
     # シエル自身に本当にあった出来事（diary.py）。好みが育つ材料にする（growth.py）
