@@ -7,14 +7,19 @@ game_decision.GameDecision と同じ受け口（supported・handle・consider・
 - その言葉への最初の決定の `say` を、この返事として声にする（handle が返す）。
 - 操作が終わったあとの決定など、博士の言葉に結び付かない `say` は、決まった文として口（mouth.py）から話す。
 - 「止まって」だけの言葉は、推論を待たずに体を止める（game_decision.STOP と同じ言葉）。
+- 頼みが済んだら振り返って作業場を書き直す（段4）。博士の言葉が来たら振り返りをやめて、博士を先にする。
+- CIEL_WORLD_PLAY=1 なら、博士の言葉が CIEL_PLAY_IDLE_SECONDS 無い間、自分から遊ぶ。1日（日本時間）の決定の数は
+  CIEL_PLAY_DAILY_DECISIONS まで。0 は上限なしで、判断ループがローカルのモデルのときだけ使える（料金がかからない）。
 """
 import asyncio
 import logging
 import os
+from datetime import datetime
 
 import debug_log
 import models
 from game_decision import STOP
+from jst import JST
 from world_loop import WorldClient, WorldLoop
 
 log = logging.getLogger('ciel-agent.world_voice')
@@ -26,12 +31,24 @@ def world_url() -> str:
     return os.environ.get('CIEL_WORLD_URL', '').strip()
 
 
+def play_settings() -> tuple[bool, float, int]:
+    """（自分から遊ぶか、遊び出すまでの静かな秒数、1日の決定の上限）"""
+    on = os.environ.get('CIEL_WORLD_PLAY', '0').strip() == '1'
+    idle = float(os.environ.get('CIEL_PLAY_IDLE_SECONDS', '60') or 60)
+    limit = int(os.environ.get('CIEL_PLAY_DAILY_DECISIONS', '0') or 0)
+    return on, idle, limit
+
+
 class WorldVoice:
     def __init__(self, url: str, instructions: str, mouth, *, join_key: str | None = None,
-                 world=None, client=None) -> None:
+                 world=None, client=None, reflect_note: str = '', play_note: str = '', on_memory=None,
+                 play: tuple[bool, float, int] | None = None, learn: bool = True) -> None:
         self.world = world or WorldClient(url, join_key=join_key)
         self.mouth = mouth
-        self.loop = WorldLoop(self.world, instructions, client=client, on_say=self._said, trace=self._trace)
+        self.loop = WorldLoop(self.world, instructions, client=client, on_say=self._said, trace=self._trace,
+                              learn=learn, reflect_note=reflect_note, play_note=play_note, on_memory=on_memory)
+        self.play_on, self.play_idle, self.play_limit = play if play is not None else play_settings()
+        self.played: dict[str, int] = {}   # 日付 → 遊びの決定の数
         self.ready = False
         self._runner: asyncio.Task | None = None
         self._reply: asyncio.Future | None = None
@@ -49,6 +66,8 @@ class WorldVoice:
         self.ready = True
         if models.is_local('mind'):
             self._spawn(self._prepare())
+        if self._may_play():
+            self._runner = self._spawn(self._run())
         return True
 
     async def _prepare(self):
@@ -106,18 +125,69 @@ class WorldVoice:
         return say
 
     async def _run(self):
-        """博士の言葉と、走っている操作の出来事が尽きるまで決め続ける。止まったら、次の言葉まで休む"""
+        """博士の言葉と、走っている操作の出来事が尽きるまで決め続ける。区切りで振り返り、
+        遊んでよければ、静かな間は自分から遊ぶ。遊べなければ次の言葉まで休む"""
         try:
+            outcome = None
             while True:
-                outcome = await self.loop.run()
-                debug_log.record('world_loop', step='idle', outcome=outcome)
                 if not self.loop.inbox:
-                    return outcome
+                    outcome = await self._play_or_rest()
+                    if outcome is None:
+                        return 'idle'
+                else:
+                    outcome = await self.loop.run()
+                debug_log.record('world_loop', step='idle', outcome=outcome)
+                if self.loop.inbox:
+                    continue
+                await self._reflect()
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception('判断ループが止まった')
             return 'error'
+
+    async def _reflect(self):
+        """振り返る。途中で博士の言葉が来たら、振り返りをやめて博士を先にする（履歴は次の区切りまで残る）"""
+        if self.loop.inbox:
+            return
+        self.loop.heard.clear()
+        task = asyncio.ensure_future(self.loop.reflect())
+        heard = asyncio.ensure_future(self.loop.heard.wait())
+        try:
+            done, _ = await asyncio.wait({task, heard}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            heard.cancel()
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                debug_log.record('world_loop', step='reflect_deferred')
+        if task in done and task.exception() is not None:
+            log.warning('振り返りに失敗：%s', type(task.exception()).__name__)
+
+    def _may_play(self) -> bool:
+        if not self.play_on:
+            return False
+        if self.play_limit <= 0:
+            return models.is_local('mind')
+        return self.played.get(datetime.now(JST).strftime('%Y-%m-%d'), 0) < self.play_limit
+
+    async def _play_or_rest(self):
+        """博士の言葉を静かな間だけ待ち、来なければ一回遊ぶ。遊べないなら None（次の言葉まで休む）"""
+        if not self._may_play():
+            return None
+        self.loop.heard.clear()
+        if not self.loop.inbox:
+            try:
+                await asyncio.wait_for(self.loop.heard.wait(), self.play_idle)
+            except TimeoutError:
+                pass
+        if self.loop.inbox:
+            return await self.loop.run()
+        outcome = await self.loop.play()
+        day = datetime.now(JST).strftime('%Y-%m-%d')
+        self.played = {day: self.played.get(day, 0) + self.loop.steps}
+        debug_log.record('world_loop', step='played', outcome=outcome, decisions=self.loop.steps)
+        return outcome
 
     async def consider(self, messages, tools, instructions, game=None) -> dict:
         """体の作業の終わり（game_env の作業）は、世界APIでは起きない。操作の終わりは判断ループが自分で受け取る"""

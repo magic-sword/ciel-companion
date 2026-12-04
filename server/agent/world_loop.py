@@ -3,7 +3,8 @@
 - 1回の推論で「今すること」を一つと、博士へ話す言葉を決める。ゲームの種類で分岐しない。ゲームの知識は世界の説明書（/docs）から読む。
 - 動く操作は世界の側で終わるまで走り、ループは推論せずに出来事を待つ（体の中でLLMがもう一度考える2重のループをやめる）。
 - 待っている間に博士の言葉が来たら、待ちを切ってすぐ次を決める。操作は世界の側で走り続け、止めるかどうかもシエルが決める。
-- 声・記憶・自分から遊ぶことは段3・段4で足す。ここは博士の頼みを受けて世界で動くところまで。
+- 区切り（頼みが済んだ・止めた・遊びの一回が終わった）で振り返り、作業場（world_workspace.py）を書き直して、
+  会話の履歴を捨てて作業場から始め直す（段4）。博士の頼みが無い間は、自分から遊ぶ（play）。
 """
 import asyncio
 import json
@@ -13,6 +14,7 @@ import httpx
 import jsonschema
 
 import models
+import world_workspace
 
 ROLE = 'mind'
 PREDICATES = ['inventory_at_least', 'near_position', 'near_player', 'block_at', 'height_at_least', 'health_at_least']
@@ -24,9 +26,12 @@ MAX_HISTORY = 40
 ARG = {'anyOf': [{'type': 'string'}, {'type': 'number'}, {'type': 'boolean'}]}
 
 
-def make_schema(actions):
-    """決定の形。動く・調べる操作の名前は、世界が出す一覧（/actions）から閉じた選択肢にする。"""
+def make_schema(actions, skills=()):
+    """決定の形。動く・調べる操作の名前は、世界が出す一覧（/actions）から閉じた選択肢にする。
+    作業場に技があれば、技の名前を選ぶ `skill` も足す。"""
     names = sorted({a['name'] for a in actions}) or ['none']
+    skill = ([{'type': 'object', 'properties': {'kind': {'const': 'skill'}, 'name': {'enum': sorted(set(skills))}},
+               'required': ['kind', 'name'], 'additionalProperties': False}] if skills else [])
     return {
         'type': 'object',
         'properties': {
@@ -43,6 +48,7 @@ def make_schema(actions):
                  'required': ['kind', 'seconds'], 'additionalProperties': False},
                 {'type': 'object', 'properties': {'kind': {'const': 'end'}, 'outcome': {'enum': OUTCOMES}},
                  'required': ['kind', 'outcome'], 'additionalProperties': False},
+                *skill,
             ]},
             'say': {'type': 'string'},
         },
@@ -167,6 +173,21 @@ class WorldClient:
             raise RuntimeError('world events unavailable')
         return r
 
+    async def workspace_list(self):
+        return await self._call('GET', '/workspace')
+
+    async def workspace_read(self, path):
+        status, r = await self._call('GET', '/workspace/' + path)
+        if status != 200 or not isinstance(r, dict):
+            raise RuntimeError(f'workspace read failed: {status}')
+        return r
+
+    async def workspace_write(self, path, content, base_version):
+        return await self._call('PUT', '/workspace/' + path, {'content': content, 'base_version': base_version})
+
+    async def workspace_append(self, path, records):
+        return await self._call('POST', '/workspace/' + path, {'records': records})
+
     async def close(self):
         await self.http.aclose()
 
@@ -229,10 +250,14 @@ def event_fact(e, owner):
 class WorldLoop:
     """博士の言葉と世界の出来事を受けて、世界で動き、話す。
 
-    on_say(text)：話す言葉（声へは段3でつなぐ）。trace(kind, **data)：記録（ベンチマーク用）。
+    on_say(text)：話す言葉。trace(kind, **data)：記録（ベンチマーク用）。
+    learn：区切りで振り返って作業場を書く（False なら読むだけ。作業場を固定して比べるとき）。
+    reflect_note・play_note：振り返り・自分から遊ぶときに渡す文（persona の world_reflect・world_play）。
+    on_memory(text)：振り返りで書いた、博士と話したくなる出来事（中核の思い出へ）。
     """
 
-    def __init__(self, world, instructions, *, client=None, on_say=None, trace=None, max_steps=30, clock=time.monotonic):
+    def __init__(self, world, instructions, *, client=None, on_say=None, trace=None, max_steps=30, clock=time.monotonic,
+                 learn=True, reflect_note='', play_note='', on_memory=None):
         self.world = world
         self.instructions = instructions
         self.client = client
@@ -253,17 +278,40 @@ class WorldLoop:
         self.last_end = None      # (時刻, outcome)
         self._rest = None         # 前の決定の、話す言葉の生成
         self.steps = 0
+        self.learn = learn
+        self.reflect_note = reflect_note
+        self.play_note = play_note
+        self.on_memory = on_memory or (lambda text: None)
+        self.book = world_workspace.Workbook()
+        self.actions = []
+        self.docs = ''
+        self.proven = set()       # この区切りで世界が true と答えた check_id
+        self.evidence = []        # この区切りの check_id
+        self.since_reflect = 0    # 前の振り返りからの決定の数
 
     async def open(self):
         joined = await self.world.join()
         if not joined:
             raise RuntimeError('world_busy')
         self.owner = joined.get('owner')
-        docs = await self.world.docs()
-        self.system = self.instructions.replace('{docs}', docs)
-        self.schema = make_schema(await self.world.actions())
+        self.docs = await self.world.docs()
+        self.actions = await self.world.actions()
+        await self._load_workspace()
+        self.trace('world_joined', world=joined.get('world'), knowledge=len(self.book.items),
+                   skills=len(self.book.skills), places=len(self.book.places))
+
+    async def _load_workspace(self):
+        """作業場を読み、固定の指示と決定の形を組み直す（会話の始めと、振り返りのあと）"""
+        try:
+            self.book = await world_workspace.load(self.world)
+        except Exception as e:
+            self.trace('workspace_unreadable', error=type(e).__name__)
+            self.book = world_workspace.Workbook()
+        text = world_workspace.render(self.book)
+        system = self.instructions.replace('{docs}', self.docs)
+        self.system = system.replace('{workspace}', text) if '{workspace}' in system else system
+        self.schema = make_schema(self.actions, [s.name for s in self.book.skills])
         self.format = response_format(self.schema)
-        self.trace('world_joined', world=joined.get('world'))
 
     async def prepare(self):
         """固定の指示（人格と説明書）を推論サーバーに先に読ませる。依頼の時計が動く前に1回だけ。"""
@@ -414,7 +462,12 @@ class WorldLoop:
                 self.notes.append(f"確かめられなかった：{r.get('error') if isinstance(r, dict) else r}")
             else:
                 result = {True: '正しい', False: '違う', 'unknown': '分からない'}.get(r['result'], r['result'])
-                self.notes.append(f"確かめた（{r['predicate']}）：{result}。見えたこと：{json.dumps(r.get('observed'), ensure_ascii=False)}")
+                if r.get('check_id'):
+                    self.evidence.append(r['check_id'])
+                    if r['result'] is True:
+                        self.proven.add(r['check_id'])
+                self.notes.append(f"確かめた（{r['predicate']}、確かめの番号 {r.get('check_id', '')}）：{result}。"
+                                  f"見えたこと：{json.dumps(r.get('observed'), ensure_ascii=False)}")
         elif kind == 'stop':
             status, r = await self.world.stop()
             stopped = status == 200 and r.get('stopped')
@@ -425,15 +478,60 @@ class WorldLoop:
             self.notes.append('体は止まった。' if stopped else '体を止められなかった。')
         elif kind == 'wait':
             await self._wait(lambda events: False, d['seconds'])
+        elif kind == 'skill':
+            await self._skill(d['name'])
+
+    async def _skill(self, name):
+        """作業場の技を、手順の順に実行する。失敗・博士の言葉で、そこまでにして次を決める"""
+        skill = next((s for s in self.book.skills if s.name == name), None)
+        if skill is None:
+            self.notes.append(f'技「{name}」は作業場に無い。')
+            return
+        self.trace('skill', name=name, steps=len(skill.steps))
+        for n, step in enumerate(skill.steps, 1):
+            args, missing = world_workspace.resolve(step, self.book.places)
+            if args is None:
+                self.notes.append(f'技「{name}」の手順{n}は、このワールドに無い場所「{missing}」を使うので進めなかった。')
+                return
+            command = command_text({'action': step['action'], 'args': args})
+            status, r = await self.world.act(step['action'], args)
+            if status not in (200, 202):
+                self.trace('world_refused', command=command, result=r)
+                self.notes.append(f"技「{name}」の手順{n} {command} は受け付けられなかった："
+                                  f"{r.get('error') if isinstance(r, dict) else r}")
+                return
+            if r.get('query'):
+                self.trace('world_query', command=command)
+                self.notes.append(f'{command} の答え：{r.get("output")}')
+                continue
+            self.trace('world_act', command=command, action_id=r['action_id'])
+            self.commands[r['action_id']] = command
+            self.running = action = r['action_id']
+            failed = []
+
+            def finished(events):
+                for e in events:
+                    if e.get('kind') == 'action_done' and e.get('action_id') == action:
+                        if not e.get('ok'):
+                            failed.append(e)
+                        return True
+                return False
+            why = await self._wait(finished)
+            if why == 'heard' or failed or self.running is not None:
+                self.notes.append(f'技「{name}」は手順{n}/{len(skill.steps)}までにした。')
+                return
+        self.notes.append(f'技「{name}」の手順をすべて終えた。')
 
     async def run(self):
         """博士の言葉か出来事が来るたびに決める。end を選んだら、次の言葉まで返る。"""
+        self.steps = 0
         while self.steps < self.max_steps:
             if not self.inbox and not self.notes and self.running is None and self.last_end is not None:
                 return self.last_end[1]
             seen = await self.world.observe()
             d, rest = await self._decide(self._message(seen))
             self.steps += 1
+            self.since_reflect += 1
             if d is None:
                 await rest
                 continue
@@ -460,6 +558,54 @@ class WorldLoop:
                 # 止まったら、博士の次の言葉まで待つ（止まった知らせは、そのとき一緒に渡す）
                 return 'stopped'
         return 'step_budget'
+
+    async def play(self):
+        """博士の頼みが無い間、自分で選んだことを一回して end まで進める"""
+        self.last_end = None
+        self.notes.append(self.play_note or '博士の頼みは今は無い。好きに遊んでよい。')
+        self.trace('play')
+        return await self.run()
+
+    async def reflect(self):
+        """区切りの振り返り。作業場と思い出を書き、会話の履歴を捨てて作業場から始め直す。
+        書くことが無い・learn が偽なら、履歴を捨てるだけ。戻り値は world_workspace.Applied か None"""
+        if self._rest is not None:
+            await asyncio.gather(self._rest, return_exceptions=True)
+        applied = None
+        if self.learn and self.book.available and self.since_reflect and self.history:
+            schema = world_workspace.reflection_schema([a['name'] for a in self.actions])
+            message = 'SYSTEM: ' + (self.notes and '\n'.join(self.notes) + '\n\n' or '') + (self.reflect_note or '振り返る。')
+            messages = [{'role': 'system', 'content': self.system}, *self.history, {'role': 'user', 'content': message}]
+            client = self.client or models.client_for(ROLE, models.create_client(ROLE))
+            started = time.monotonic()
+            self.trace('model_request', role=ROLE, model=models.model(ROLE), purpose='reflect')
+            r = await client.chat.completions.create(**models.options(
+                ROLE, model=models.model(ROLE), messages=messages, max_tokens=1500, temperature=0.2,
+                response_format={'type': 'json_schema', 'json_schema': {
+                    'name': 'world_reflection', 'schema': _strict(schema), 'strict': True}}))
+            models.record(ROLE, models.model(ROLE), getattr(r, 'usage', None))
+            self.trace('model_response', seconds=round(time.monotonic() - started, 3), purpose='reflect')
+            try:
+                value = json.loads(r.choices[0].message.content or '')
+                jsonschema.validate(value, schema)
+            except (ValueError, jsonschema.ValidationError):
+                self.trace('reflect_unreadable')
+                value = None
+            if value is not None:
+                applied = world_workspace.merge(self.book, value, proven=self.proven,
+                                                actions={a['name'] for a in self.actions})
+                await world_workspace.save(self.world, self.book, applied, evidence=list(self.evidence))
+                self.trace('reflect', added=applied.added, changed=applied.changed, downgraded=applied.downgraded,
+                           places=applied.places, skills=applied.skills, rejected_skills=applied.rejected_skills,
+                           conflicts=applied.conflicts, memory=bool(applied.memory))
+                if applied.memory:
+                    self.on_memory(applied.memory)
+        self.history, self.notes = [], []
+        self.proven, self.evidence = set(), []
+        self.since_reflect = 0
+        self.commands = {k: v for k, v in self.commands.items() if k == self.running}
+        await self._load_workspace()
+        return applied
 
     async def wait_for_owner(self):
         """end のあと、博士の次の言葉か世界の出来事まで推論せずに待つ。"""

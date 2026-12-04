@@ -865,8 +865,12 @@ async def entrypoint(ctx: JobContext) -> None:
         if world_voice.world_url():
             # ゲーム中の博士の言葉は、段2の判断ループが話すことと世界ですることを一度に決める（world_voice.py）
             memory = await book.greeting_context(True) if book is not None else ''
-            world = world_voice.WorldVoice(world_voice.world_url(), world_instructions(agent.persona, agent.grown, memory),
-                                           voice, join_key=os.environ.get('CIEL_WORLD_JOIN_KEY') or None)
+            world = world_voice.WorldVoice(
+                world_voice.world_url(), world_instructions(agent.persona, agent.grown, memory), voice,
+                join_key=os.environ.get('CIEL_WORLD_JOIN_KEY') or None,
+                reflect_note=agent.persona.world_reflect_note, play_note=agent.persona.world_play_note,
+                # 振り返りで書いた、博士と話したくなる出来事は、中核の思い出へ
+                on_memory=lambda text: ciel_diary.add('ゲームで遊んだ', text, memory_kind='game_event', importance=4))
             if await world.start():
                 agent.game_decision = world
                 session.on('user_input_transcribed', lambda ev: world.on_transcribed(ev, agent.mind.is_owner()))

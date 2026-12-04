@@ -81,6 +81,8 @@ class FakeModel:
         self.seen.append(kwargs['messages'][-1]['content'])
         value = self.decisions.pop(0)
         text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        if not kwargs.get('stream'):
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text))], usage=None)
         return FakeStream([text[i:i + 7] for i in range(0, len(text), 7)])
 
 
@@ -145,7 +147,7 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('博士：原木を8個集めて', model.seen[0])
         self.assertIn('操作 #1 が終わった。結果：Collected 8 oak_log.', model.seen[1])
         self.assertIn('ダメージを受けた', model.seen[1])
-        self.assertIn('確かめた（inventory_at_least）：正しい', model.seen[2])
+        self.assertIn('確かめた（inventory_at_least、確かめの番号 c1）：正しい', model.seen[2])
         self.assertEqual(said, ['集めるのです', '集めました'])
 
     async def test_the_owner_interrupts_a_running_action(self):

@@ -62,6 +62,29 @@ class WorldVoiceTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.05)
         self.assertEqual(self.world.stops, 1)
 
+    async def test_quiet_time_starts_play_up_to_the_daily_limit(self):
+        self.world, self.model, self.mouth = FakeWorld(), FakeModel([end('done', say='花を見つけた'), end('done')]), FakeMouth()
+        with patch.object(world_voice.models, 'is_local', return_value=False):
+            voice = world_voice.WorldVoice('http://x', 'system {docs}', self.mouth, world=self.world, client=self.model,
+                                           play_note='好きに遊ぶ。', play=(True, 0.01, 1))
+            self.assertTrue(await voice.start())
+        self.addAsyncCleanup(voice.close)
+        await asyncio.sleep(0.2)
+        self.assertEqual(len(self.model.seen), 1)          # 1日の上限1回で止まる
+        self.assertIn('好きに遊ぶ。', self.model.seen[0])
+        self.assertEqual(self.mouth.said, [('game', '花を見つけた')])
+        self.assertEqual(await voice.handle(item('来て')), '')
+        self.assertIn('博士：来て', self.model.seen[1])
+
+    async def test_play_needs_a_limit_unless_the_model_is_local(self):
+        with patch.object(world_voice.models, 'is_local', return_value=False):
+            voice = world_voice.WorldVoice('http://x', 's {docs}', FakeMouth(), world=FakeWorld(), client=FakeModel([]),
+                                           play=(True, 0.01, 0))
+            self.assertFalse(voice._may_play())
+        with patch.object(world_voice.models, 'is_local', return_value=True):
+            self.assertTrue(voice._may_play())
+        await voice.world.close()
+
     async def test_busy_world_leaves_the_game_out(self):
         world = FakeWorld()
 
