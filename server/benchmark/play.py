@@ -3,8 +3,9 @@
 - `place_workspace`: before a trial, the body's workspace (data/observations/workspace) becomes a copy of a saved
   snapshot (data/workspaces/<name>), or empty. With scope 'game' the world folders are left out, as if the body
   had moved to another world. Every trial starts from the same copy, so trials do not learn from each other.
-- `run_play`: the arena of a play task (modes ["play"]) is set up once, and the loop plays by itself until the play
-  time is over, reflecting after each round. The workspace it wrote is saved as a new snapshot.
+- `run_play`: the loop plays by itself until the play time is over. Each round starts on a freshly built arena of the
+  play task (modes ["play"]), layout seed + round, like a new day; the arena is small and its trees run out within a
+  round. After each round it reflects. The workspace it wrote is saved as a new snapshot.
 """
 import asyncio
 from datetime import datetime, timezone
@@ -118,11 +119,12 @@ class PlayDriver:
 
 async def run_play(args, task, world, trace, directory, manifest, *, clock=time.monotonic):
     """One play session. Returns the report rows (one per round)."""
-    fixture = await asyncio.to_thread(world.reset, task, args.seed[0])
     items = task.get('milestones', [])
+    fixture = await asyncio.to_thread(world.reset, task, args.seed[0])
     initial = await asyncio.to_thread(world.snapshot, items)
     trace('fixture', fixture=fixture, initial=initial)
     driver = PlayDriver(args.world_url, trace)
+    finals = []
     rounds = []
     try:
         await driver.open()
@@ -131,6 +133,12 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
         started = clock()
         end = started + args.play_seconds
         while clock() < end - 5:
+            if rounds:
+                # A new day: the arena is built again, with the next layout.
+                finals.append(await asyncio.to_thread(world.snapshot, items))
+                await driver.loop.world.stop()
+                fixture = await asyncio.to_thread(world.reset, task, args.seed[0] + len(rounds))
+                trace('fixture', fixture=fixture, round=len(rounds) + 1)
             before = driver.decisions
             outcome = 'time'
             try:
@@ -154,12 +162,14 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
         trace.phase = 'cleanup'
         await asyncio.wait_for(driver.close(), 10)
     final = await asyncio.to_thread(world.snapshot, items)
+    finals.append(final)
     manifest.update(play={
         'seconds': round(elapsed, 1), 'rounds': len(rounds), 'decisions': driver.decisions,
         'decisions_per_hour': round(driver.decisions * 3600 / max(elapsed, 1), 1),
         'reflections': driver.reflections,
         'downgraded_verified': sum((r['reflection'] or {}).get('downgraded', 0) for r in rounds),
         'memories': len(driver.memories), 'initial': initial, 'final': final, 'rounds_detail': rounds,
+        'round_inventories': [f['inventory'] for f in finals],
         'workspace': summary(LIVE)})
     (directory / 'memories.json').write_text(json.dumps(driver.memories, ensure_ascii=False, indent=1), encoding='utf-8')
     return rounds
