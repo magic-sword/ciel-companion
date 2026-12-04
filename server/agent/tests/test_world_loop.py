@@ -149,18 +149,22 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(said, ['集めるのです', '集めました'])
 
     async def test_the_owner_interrupts_a_running_action(self):
-        world, model, loop, _ = self.make([act('collectBlocks', 'oak_log', 64), {'do': {'kind': 'stop'}, 'say': '止まります'}, end('waiting_owner')])
+        world, model, loop, _ = self.make([act('collectBlocks', 'oak_log', 64), {'do': {'kind': 'stop'}, 'say': '止まります'}, end('done')])
         await loop.open()
         loop.hear('原木を64個集めて')
         task = asyncio.create_task(loop.run())
         await asyncio.sleep(0.05)
         loop.hear('止めて')
-        self.assertEqual(await asyncio.wait_for(task, 2), 'waiting_owner')
+        self.assertEqual(await asyncio.wait_for(task, 2), 'stopped')
         self.assertIn('操作 #1 はまだ動いている', model.seen[1])
         self.assertIn('博士：止めて', model.seen[1])
         self.assertEqual(world.stops, 1)
         self.assertTrue(loop.last_stop[1])
+        self.assertEqual(len(model.seen), 2)   # stopped: waits for the owner, does not decide again
+        loop.hear('ありがとう')
+        self.assertEqual(await asyncio.wait_for(loop.run(), 2), 'done')
         self.assertIn('体は止まった', model.seen[2])
+        self.assertIn('博士：ありがとう', model.seen[2])
 
     async def test_queries_answer_at_once_and_bad_decisions_are_retried(self):
         world, model, loop, _ = self.make(['not json', act('inventory'), end('done')])

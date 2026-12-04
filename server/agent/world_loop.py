@@ -451,6 +451,9 @@ class WorldLoop:
                 await self._do(d)
             finally:
                 await speaking
+            if d['kind'] == 'stop':
+                # 止まったら、博士の次の言葉まで待つ（止まった知らせは、そのとき一緒に渡す）
+                return 'stopped'
         return 'step_budget'
 
     async def wait_for_owner(self):
