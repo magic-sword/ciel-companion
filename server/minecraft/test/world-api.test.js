@@ -21,7 +21,7 @@ function fakeBot() {
     health: 18,
     players: { Hakase: { entity: { position: new Vec3(12, 64, -5) } } },
     inventory: { items: () => [{ name: 'oak_log', count: 5 }, { name: 'oak_log', count: 3 }] },
-    blockAt: (p) => (p.x === 10 && p.y === 63 && p.z === -5 ? { name: 'grass_block' } : null),
+    blockAt: (p) => (p.floored(), p.x === 10 && p.y === 63 && p.z === -5 ? { name: 'grass_block' } : null),
   };
 }
 

@@ -156,7 +156,7 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.05)
         loop.hear('止めて')
         self.assertEqual(await asyncio.wait_for(task, 2), 'stopped')
-        self.assertIn('操作 #1 はまだ動いている', model.seen[1])
+        self.assertIn('操作 #1（collectBlocks("oak_log", 64)）はまだ動いている。止めるときは stop。', model.seen[1])
         self.assertIn('博士：止めて', model.seen[1])
         self.assertEqual(world.stops, 1)
         self.assertTrue(loop.last_stop[1])

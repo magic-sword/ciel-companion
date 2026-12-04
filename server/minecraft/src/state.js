@@ -1,5 +1,6 @@
 // 体の様子を、会話サーバーへ送る形にまとめる（2 秒ごと、と頼まれたとき）。docs/games/minecraft/minecraft-design-ja.md の 4.2。
 // ブロックと敵は、シエルの目から見えるものだけを入れる（sight.js。地中の鉱石を話して不自然だった。2026-11-06）
+import { Vec3 } from 'vec3';
 import { FLOWER_NAMES } from './names.js';
 import { canSee, notices, remember } from './sight.js';
 import { base as readBase } from './vendor/mindcraft/src/agent/library/base.js';
@@ -56,7 +57,7 @@ export function baseSummary(bot) {
   const [x, y, z] = b.home;
   const kept = [], gone = [];
   for (const [name, at] of Object.entries(b.stations ?? {})) {
-    const block = bot.blockAt?.({ x: at[0], y: at[1], z: at[2] });
+    const block = bot.blockAt?.(new Vec3(at[0], at[1], at[2]));   // mineflayer は Vec3 だけを受け取る
     (block && block.name !== name ? gone : kept).push(name);
   }
   const distance = me ? round(Math.hypot(me.x - x, me.y - y, me.z - z)) : null;

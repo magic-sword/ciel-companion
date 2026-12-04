@@ -1,6 +1,7 @@
 // 世界の観測だけで事実を確かめる（docs/games/world-api-ja.md の check）。モデルの言葉は材料にしない。
 // 確かめられないときは unknown。unknown を成功にも失敗にも読み替えない。
 import { randomUUID } from 'node:crypto';
+import { Vec3 } from 'vec3';
 
 const ITEM = /^[a-z0-9_]{1,64}$/;
 const NAME = /^[A-Za-z0-9_]{1,16}$/;
@@ -46,7 +47,7 @@ export const PREDICATES = {
     args: '{x: 10, y: 64, z: -5, name: "crafting_table"}',
     run(bot, a) {
       if (![a.x, a.y, a.z].every(v => Number.isInteger(v) && num(v)) || !ITEM.test(a.name ?? '')) return { error: 'bad_args' };
-      const b = bot.blockAt?.({ x: a.x, y: a.y, z: a.z });
+      const b = bot.blockAt?.(new Vec3(a.x, a.y, a.z));   // mineflayer は Vec3 だけを受け取る
       if (!b) return { result: 'unknown', observed: { loaded: false } };
       return { result: b.name === a.name, observed: { name: b.name } };
     },

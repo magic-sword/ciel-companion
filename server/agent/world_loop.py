@@ -247,6 +247,7 @@ class WorldLoop:
         self.notes = []           # 次の決定へ渡す事実
         self.cursor = 0
         self.running = None       # 走っている動く操作の action_id
+        self.commands = {}        # action_id → 操作の文
         self.heard = asyncio.Event()
         self.last_stop = None     # (時刻, 止まったか)
         self.last_end = None      # (時刻, outcome)
@@ -323,7 +324,7 @@ class WorldLoop:
             self.notes = []
         parts.append('SYSTEM: ' + describe(seen))
         if self.running is not None:
-            parts.append(f'SYSTEM: 操作 #{self.running} はまだ動いている。')
+            parts.append(f'SYSTEM: 操作 #{self.running}（{self.commands.get(self.running, "")}）はまだ動いている。止めるときは stop。')
         for text in self.inbox:
             parts.append('博士：' + text)
         self.inbox = []
@@ -399,6 +400,7 @@ class WorldLoop:
                 self.notes.append(f"{command} の答え：{r.get('output')}")
                 return
             self.trace('world_act', command=command, action_id=r['action_id'])
+            self.commands[r['action_id']] = command
             self.running = r['action_id']
             action = r['action_id']
             await self._wait(lambda events: any(e.get('kind') == 'action_done' and e.get('action_id') == action for e in events))
