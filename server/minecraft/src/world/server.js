@@ -166,12 +166,17 @@ export function createWorldApi(deps) {
       if (trail.length > 12) trail.shift();
       return out;
     };
+    // 持ち物の増減。操作が「終わった」と答えても、作れていないことがあるので、技はこれで確かめられる
+    const inventory = () => { try { return { ...(deps.observe()?.inventory ?? {}) }; } catch { return {}; } };
+    const changed = (before, after) => Object.fromEntries([...new Set([...Object.keys(before), ...Object.keys(after)])]
+      .map(k => [k, (after[k] ?? 0) - (before[k] ?? 0)]).filter(([, d]) => d !== 0));
     const host = {
       act: async (action, args) => {
         if (s.skill?.id !== id) return { ok: false, error: 'stopped' };
+        const before = inventory();
         const [status, r] = await act(s, { action, args }, { inSkill: id });
         if (status === 200 && r.query) return { ok: true, output: r.output };
-        if (status === 200) return note(action, args, { ok: Boolean(r.ok), output: r.output ?? '', ...(r.reason ? { reason: r.reason } : {}) });
+        if (status === 200) return note(action, args, { ok: Boolean(r.ok), output: r.output ?? '', changed: changed(before, inventory()), ...(r.reason ? { reason: r.reason } : {}) });
         return note(action, args, { ok: false, error: r.error, ...(r.detail ? { detail: r.detail } : {}) });
       },
       observe: () => deps.observe(),

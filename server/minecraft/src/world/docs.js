@@ -98,7 +98,7 @@ ${predicates}
 async function main(args) {
   const wood = args.wood ?? 'oak';
   const got = await act('collectBlocks', \`\${wood}_log\`, 1);
-  if (!got.ok) return \`原木が取れない：\${got.output}\`;
+  if (!got.changed[\`\${wood}_log\`]) return \`原木が取れない：\${got.output}\`;
   await act('craftRecipe', \`\${wood}_planks\`, 1);
   const r = await act('craftRecipe', 'crafting_table', 1);
   log(r.output);
@@ -108,7 +108,7 @@ async function main(args) {
 
 - 1行目の \`// when:\` に使う場面、2行目の \`// args:\` に引数の名前（なければ空）を書く。\`async function main(args)\` の戻り値が結果になる。
 - 使えるのは次だけ（ファイル・ネットワーク・import は無い）。
-  - \`await act(名前, ...引数)\`：上の操作を1つ行い、終わるまで待つ。\`{ok, output}\` が返る（調べる操作は \`output\` が答え）。
+  - \`await act(名前, ...引数)\`：上の操作を1つ行い、終わるまで待つ。\`{ok, output, changed}\` が返る。\`ok\` は操作が最後まで走ったかで、作れた・取れたかではない。作れなかった理由は \`output\` の文に書かれる。\`changed\` は持ち物の増減（例 \`{"oak_planks": 4, "oak_log": -1}\`）で、欲しい物が増えたかはこれで確かめる。調べる操作は \`output\` が答え。
   - \`await observe()\`：\`GET /observe\` と同じ様子（\`pos\`・\`inventory\` など）。
   - \`await check(述語, 引数)\`：\`POST /check\` と同じ。\`{result, observed}\`。
   - \`await place(名前)\`：このワールドの作業場の場所（\`world/places.json\`）の座標 \`{x, y, z}\`、無ければ \`null\`。技に座標を書かず、場所の名前で受け取る。

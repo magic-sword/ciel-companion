@@ -281,7 +281,9 @@ def skill_fact(e):
     logs = e.get('logs') or []
     trail = e.get('trail') or []
     steps = [f"- {t.get('action')}({', '.join(json.dumps(a, ensure_ascii=False) for a in t.get('args') or [])})："
-             f"{t.get('output') or t.get('error') or ''}{'' if t.get('ok', True) else '（失敗）'}" for t in trail]
+             f"{t.get('output') or t.get('error') or ''}{'' if t.get('ok', True) else '（失敗）'}"
+             f"{'（持ち物 ' + json.dumps(t['changed'], ensure_ascii=False) + '）' if t.get('changed') else '（持ち物の増減なし）' if 'changed' in t else ''}"
+             for t in trail]
     return (head + ('\n技の中の操作と結果：\n' + '\n'.join(steps) if steps else '')
             + ('\nログ：\n' + '\n'.join(logs[-10:]) if logs else ''))
 
