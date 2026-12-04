@@ -7,7 +7,7 @@ from service_mcp import call_service
 
 
 OPERATIONS = frozenset({'consolidate_notes', 'revise_relationship', 'grow_preferences', 'record_event', 'load_events',
-                        'index_memories'})
+                        'index_memories', 'reflect_core'})
 
 
 async def run_memory_job(operation, handler):

@@ -921,7 +921,13 @@ async def entrypoint(ctx: JobContext) -> None:
         encoder_task = asyncio.create_task(replies.load_encoder())
 
     # その人について覚えておくメモを、会話の裏で書く（notes.py。覚えている人で、お話を覚えることに同意した人だけ）
-    note_taker = notes.NoteTaker(book, agent.persona.notes_instructions, history) if book is not None and store else None
+    if book is not None and store and MEMORY_BACKEND == 'text':
+        # 博士ひとりの中核の記憶では、メモ・関係・好みを会話の終わりの 1 回の振り返りで書く（core_reflect.py、段4）
+        import core_reflect
+        note_taker = core_reflect.CoreReflector(book, store, ciel_diary, history, agent.persona.core_reflect_instructions,
+                                                agent.persona.self_instructions)
+    else:
+        note_taker = notes.NoteTaker(book, agent.persona.notes_instructions, history) if book is not None and store else None
     indexer = None
     if store is not None:
         agent.recall = recall.Recall(store, embedder)
@@ -955,7 +961,7 @@ async def entrypoint(ctx: JobContext) -> None:
     session.userdata.notes = note_taker   # 道具 remember_about_speaker が、覚えることを記録係に預ける
     # シエルがその人をどう思っているか（relationship.py）。会話の終わりに、この会話を振り返って書き直す
     relation_keeper = (relationship.RelationKeeper(book, note_taker, agent.persona.relationship_instructions, history)
-                       if note_taker is not None else None)
+                       if note_taker is not None and MEMORY_BACKEND != 'text' else None)
 
     def on_minutes(what: str) -> None:
         # シエルに一言告げさせ（config/prompts/minutes_voice.md）、アプリのボタンの表示を合わせる。
@@ -1007,7 +1013,8 @@ async def entrypoint(ctx: JobContext) -> None:
             if relation_keeper is not None:
                 await relation_keeper.flush()   # メモを書いたあとで、関係を書き直す
             await ciel_diary.drain()   # 出来事を書き終えてから、好みが育つかを見る
-            await grower.flush()
+            if MEMORY_BACKEND != 'text':   # 中核の記憶では、好みも振り返りで見る
+                await grower.flush()
         # 議事録（とっている途中なら、そこまでで下書きを送る）とメモは別々なので、並べて待つ（片方の失敗で、もう片方を止めない）
         for result in await asyncio.gather(minute_taker.flush(), memories(), return_exceptions=True):
             if isinstance(result, BaseException):

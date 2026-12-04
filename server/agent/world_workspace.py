@@ -290,8 +290,8 @@ async def save(world, book: Workbook, applied: Applied, *, evidence: list[str]) 
         status, r = await world.workspace_write(path, content, book.versions.get(path))
         if status == 200:
             book.versions[path] = r.get('version')
-        else:
-            applied.conflicts.append(path)
+        else:   # 409 は版の食い違い（ほかの書き手）、それ以外は書けなかった
+            applied.conflicts.append(f'{path}:{status}')
 
     if applied.added or applied.changed:
         await put(KNOWLEDGE, render_knowledge(book.items))

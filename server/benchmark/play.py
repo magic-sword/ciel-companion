@@ -43,6 +43,9 @@ def place_workspace(name: str, scope: str = 'all', *, live: Path = LIVE, snapsho
             raise ValueError(f'No saved workspace {name}')
         ignore = shutil.ignore_patterns('worlds') if scope == 'game' else None
         shutil.copytree(source, live, dirs_exist_ok=True, ignore=ignore)
+    # The runner is root; the body that writes the workspace is not.
+    for p in [live, *live.rglob('*')]:
+        p.chmod(0o777 if p.is_dir() else 0o666)
     return {'name': name, 'scope': scope, 'sha256': digest(live)}
 
 
