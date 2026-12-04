@@ -219,6 +219,7 @@ test('a skill script is checked when written and runs actions through the same c
     assert.deepEqual(done.result, { ok: true, home: { x: 1, y: 64, z: 2 }, enough: true });
     assert.deepEqual(done.logs, ['集めた ran !collectBlocks("oak_log", 4)']);
     assert.equal(done.acts, 1);
+    assert.deepEqual(done.trail, [{ action: 'collectBlocks', args: [4], ok: true, output: 'ran !collectBlocks("oak_log", 4)' }].map(t => ({ ...t, args: ['oak_log', 4] })));
     const acted = (await w.call('GET', '/events?after=0')).json.events.find(e => e.kind === 'action_done');
     assert.equal(acted.in_skill, r.json.run_id);
     assert.equal((await w.call('POST', '/run', { skill: 'no_such_skill' })).status, 404);

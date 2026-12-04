@@ -160,13 +160,19 @@ export function createWorldApi(deps) {
     if (!deps.bot()?.entity || !runner.agent) return [409, { error: 'not_spawned' }];
     stopSkill(s, '次の技で止めた');
     const id = ++s.nextSkill;
+    const trail = [];   // 技の中の操作と結果の文（最後の12件）。結果の文に失敗の理由が書かれていることがある
+    const note = (action, args, out) => {
+      trail.push({ action, args, ...out, ...(typeof out.output === 'string' ? { output: out.output.replace(/^Action output:\n/, '').trim().slice(0, 240) } : {}) });
+      if (trail.length > 12) trail.shift();
+      return out;
+    };
     const host = {
       act: async (action, args) => {
         if (s.skill?.id !== id) return { ok: false, error: 'stopped' };
         const [status, r] = await act(s, { action, args }, { inSkill: id });
         if (status === 200 && r.query) return { ok: true, output: r.output };
-        if (status === 200) return { ok: Boolean(r.ok), output: r.output ?? '', ...(r.reason ? { reason: r.reason } : {}) };
-        return { ok: false, error: r.error, ...(r.detail ? { detail: r.detail } : {}) };
+        if (status === 200) return note(action, args, { ok: Boolean(r.ok), output: r.output ?? '', ...(r.reason ? { reason: r.reason } : {}) });
+        return note(action, args, { ok: false, error: r.error, ...(r.detail ? { detail: r.detail } : {}) });
       },
       observe: () => deps.observe(),
       check: (predicate, a) => check(deps.bot(), { predicate, args: a }, { owner: deps.owner }),
@@ -184,7 +190,7 @@ export function createWorldApi(deps) {
     void handle.done.then(r => {
       if (s.skill?.id === id) s.skill = null;
       const { done: _, ...out } = r;
-      s.events.push('skill_done', { run_id: id, skill: name, ...out });
+      s.events.push('skill_done', { run_id: id, skill: name, ...out, trail });
     });
     return [202, { run_id: id, status: 'running' }];
   }

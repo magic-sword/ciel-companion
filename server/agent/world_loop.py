@@ -279,7 +279,11 @@ def skill_fact(e):
         at = f"{e['line']}行目、" if e.get('line') else ''
         head = f"技「{name}」が失敗した（{at}{e.get('error')}。操作{e.get('acts', 0)}回）。"
     logs = e.get('logs') or []
-    return head + ('\nログ：\n' + '\n'.join(logs[-10:]) if logs else '')
+    trail = e.get('trail') or []
+    steps = [f"- {t.get('action')}({', '.join(json.dumps(a, ensure_ascii=False) for a in t.get('args') or [])})："
+             f"{t.get('output') or t.get('error') or ''}{'' if t.get('ok', True) else '（失敗）'}" for t in trail]
+    return (head + ('\n技の中の操作と結果：\n' + '\n'.join(steps) if steps else '')
+            + ('\nログ：\n' + '\n'.join(logs[-10:]) if logs else ''))
 
 
 class WorldLoop:
@@ -446,7 +450,7 @@ class WorldLoop:
         self.trace('model_request', role=ROLE, model=models.model(ROLE))
         stream = await client.chat.completions.create(**models.options(
             ROLE, model=models.model(ROLE), messages=messages, response_format=self.format,
-            max_tokens=2500 if self.coding else 400, temperature=0.2, stream=True, stream_options={'include_usage': True}))
+            max_tokens=4000 if self.coding else 400, temperature=0.2, stream=True, stream_options={'include_usage': True}))
         ready = asyncio.get_running_loop().create_future()
 
         async def consume():

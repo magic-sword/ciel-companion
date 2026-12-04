@@ -146,9 +146,11 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         task = asyncio.create_task(loop.run())
         while not getattr(world, 'runs', None):
             await asyncio.sleep(0.01)
-        world.push('skill_done', run_id=1, skill='try_it', ok=False, error='missing is not defined', line=4, acts=0)
+        world.push('skill_done', run_id=1, skill='try_it', ok=False, error='missing is not defined', line=4, acts=0,
+                   trail=[{'action': 'craftRecipe', 'args': ['stone_pickaxe', 1], 'ok': True, 'output': 'You do not have the resources'}])
         await asyncio.wait_for(task, 5)
         self.assertIn('技「try_it」が失敗した（4行目、missing is not defined。操作0回）。', model.seen[1])
+        self.assertIn('技の中の操作と結果：\n- craftRecipe("stone_pickaxe", 1)：You do not have the resources', model.seen[1])
         self.assertIn('  4|   missing();', model.seen[2])
         self.assertIn('技「try_it」を直した。', model.seen[3])
         self.assertIn('return 1;', world.files['game/skills/try_it.js'])
