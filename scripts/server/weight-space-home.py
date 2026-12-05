@@ -54,6 +54,8 @@ def main():
     p.add_argument('--prompt-revision', help='stage: Git commit for baseline prompts; code stays current')
     p.add_argument('--prompt-dir', type=Path, help='stage: explicit experimental prompt directory')
     p.add_argument('--temperature', type=float, default=0, help='run: 1.0 matches the servers and production (top_k/top_p stay at the server defaults)')
+    p.add_argument('--ban', choices=('script', 'script+latin'), help='run: token bans built by token_ban.py into ban/<model>.json on the server')
+    p.add_argument('--ban-file', default='qwen4', help='run: name of the ban list under ban/ (default qwen4)')
     p.add_argument('--trial', action='store_true', help='run: evaluate the model trial-llm.py serves on 8098 instead of the shared API')
     args = p.parse_args()
     if args.disposition_study and (not args.topic_state or args.question_study or args.ablation or args.assessment_only):
@@ -133,6 +135,10 @@ print('Staged harness and prompt fixtures only:',root)
             if args.disposition_study:command += ['--disposition-study']
         if args.trial:
             command += ['--base-url', 'http://127.0.0.1:8098/v1']
+        if args.ban:
+            if not re.fullmatch('[a-z0-9_-]+', args.ban_file):
+                p.error('Invalid --ban-file')
+            command += ['--logit-bias', 'ban/' + args.ban_file + '.json', '--ban', args.ban]
         remote(prefix + 'command=' + repr(command) + '\ntrial=' + repr(args.trial) + '\n' + """
 with urllib.request.urlopen('http://127.0.0.1:8095/mode',timeout=5) as r:mode=json.load(r)
 if not mode.get('ready'):raise SystemExit('Shared API is not ready')

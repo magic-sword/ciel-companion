@@ -177,6 +177,16 @@ def stream_chat(base_url, payload, timeout):
         'usage': usage, 'timings': timings, 'reasoning': ''.join(reasoning)}
 
 
+SPEECH_ONLY_EXCLUDED = ('instruction', 'reasoning')
+
+
+def banned_tokens(args, case, visible):
+    """Tokens never to sample: `script` always, `latin` only for plain speech (no tools, no JSON/calculation)."""
+    bans = getattr(args, 'bans', None) or {}
+    speech = not visible and case['category'] not in SPEECH_ONLY_EXCLUDED
+    return list(bans.get('script', [])) + (list(bans.get('latin', [])) if speech else [])
+
+
 def run_case(case, system, args, seed, chat=stream_chat):
     if 'dialogue' in case:
         return run_dialogue(case, system, args, seed, chat)
@@ -197,6 +207,9 @@ def run_case(case, system, args, seed, chat=stream_chat):
                            chat_template_kwargs={'enable_thinking': args.thinking})
             if visible:
                 payload.update(tools=visible, tool_choice='auto')
+            banned = banned_tokens(args, case, visible)
+            if banned:
+                payload['logit_bias'] = [[i, False] for i in banned]
             message, timing = chat(args.base_url, payload, remaining)
             generated.append(message)
             measurements.append(timing)
@@ -385,7 +398,13 @@ def main():
     parser.add_argument('--timeout', type=float, default=60)
     parser.add_argument('--limit', type=int)
     parser.add_argument('--case', action='append', dest='selected', help='Exact case ID; repeat to select several')
+    parser.add_argument('--logit-bias', type=Path, help='token_ban.py output; bans its script list always and its latin list for plain speech')
+    parser.add_argument('--ban', choices=('script', 'script+latin'), default='script+latin', help='Which lists of --logit-bias to use')
     args = parser.parse_args()
+    args.bans = None
+    if args.logit_bias:
+        lists = read(args.logit_bias)
+        args.bans = {'script': lists['script'], 'latin': lists['latin'] if args.ban == 'script+latin' else []}
     if (args.rounds < 1 or args.max_tokens < 1 or not math.isfinite(args.timeout) or args.timeout <= 0
             or not math.isfinite(args.temperature) or args.temperature < 0 or (args.limit is not None and args.limit < 1)):
         parser.error('Invalid generation settings')
@@ -434,7 +453,9 @@ def main():
         prompt_sha256=hashlib.sha256(system.encode()).hexdigest(), prompt_mode=args.prompt_mode,
         prompt_chars=len(system),
         split=args.split, sampling=dict(temperature=args.temperature, max_tokens=args.max_tokens,
-            timeout=args.timeout, seed=args.seed, thinking=args.thinking), rounds=args.rounds, case_ids=[c['id'] for c in cases],
+            timeout=args.timeout, seed=args.seed, thinking=args.thinking,
+            logit_bias=None if not args.bans else dict(file_sha256=digest(args.logit_bias), lists=args.ban,
+                script=len(args.bans['script']), latin=len(args.bans['latin']))), rounds=args.rounds, case_ids=[c['id'] for c in cases],
         conditions=conditions, before=state, completion='running', trials=[])
     write(args.output / 'report.json', report)
     reviews = []
