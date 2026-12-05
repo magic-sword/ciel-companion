@@ -222,6 +222,8 @@ runnerのmanifestと会話側ログに個数、公開面、定義版、定義SHA
 
 `--llm-service dedicated` の場合だけ従来の専用CPUモデル（8096、32,768トークン・1枠）を起動する。helperは選んだサービスに対応する接続先・制御先をComposeへ渡す。手動実行は `.env.benchmark` の `CIEL_BENCH_LLM_SERVICE`・`CIEL_BENCH_LLM_URL`・`CIEL_BENCH_LLM_CONTROL` を揃える。旧ファイルの8096設定は `stage` で上書きしないため、共有へ移る際に変更する。
 
+別の重み（新しいQwenなど）を同じ課題で比べるときは、`scripts/server/trial-llm.py start --model <~/models/llm からの相対パス> --image <llama.cppのイメージ@sha256:…>` で試験用API（8098、1要求32,768トークン・同時2枠、GPU併用）を立て、`loop`・`play` に `--llm-service trial` を付ける。startは共有APIがGPU・準備完了・処理中なしのときだけ共有APIをCPUへ切り替える（その間シエルの推論は遅い）。測り終えたら必ず `trial-llm.py stop` で試験用コンテナを消し、元のモードへ戻す。`status` で状態を確かめられる。runnerは8098の実モデル名を `--model-id` として記録し、`manifest.inference_server.mode` には共有APIのモード（cpu）が入る。共有APIのQwen3.5の結果とは、重みとllama.cppの版が両方違う条件として比べる。
+
 runnerは `manifest.inference_server` に実際のモード・モデル・1要求あたりのコンテキスト・同時枠を保存し、容量不足ならワールドの初期化前に拒否する。共有先で歌の分析が始まると通常どおりCPUモードへ切り替わるため、開始時情報だけで試行中ずっとGPUだったと判断しない。速度比較では他クライアントの要求・音声合成・キャッシュ条件も記録する。
 
 ローカル試験モードでは自己画像も送り込まず、Qwenが受け付けるようsystemの補足を先頭の1件へまとめる。元の会話と道具呼び出しの順序は変更しない。

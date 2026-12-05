@@ -168,8 +168,20 @@ with urllib.request.urlopen('http://127.0.0.1:8094/props',timeout=5) as response
 if not status.get('ready') or status.get('mode')!='gpu' or props['default_generation_settings']['n_ctx']<32768:
     raise SystemExit('Shared GPU API must be ready with at least 32768 context; no dedicated CPU fallback')
 print('Shared inference API:',json.dumps(status))
-''' if mode in ('conversation','body','loop','play') else ''))
-    code=code.replace('SERVICE_VALUE',llm_service).replace('PORT_VALUE','8094' if llm_service=='shared' else '8096').replace('CONTROL_VALUE','8095' if llm_service=='shared' else '8097')
+''' if mode in ('conversation','body','loop','play') and llm_service=='shared' else ''))
+    if llm_service=='trial':
+        if mode not in ('loop','play'):
+            raise SystemExit('--llm-service trial is for loop or play')
+        code=code.replace("import subprocess, time, urllib.request, os, json\n", '''import subprocess, time, urllib.request, os, json
+with urllib.request.urlopen('http://127.0.0.1:8098/props',timeout=5) as response:
+    props=json.load(response)
+if props['default_generation_settings']['n_ctx']<32768:
+    raise SystemExit('Trial API must serve at least 32768 context; start it with trial-llm.py')
+trial_model=Path(props['model_path']).name
+print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['default_generation_settings']['n_ctx'],'slots':props['total_slots']}))
+''',1)
+        code=code.replace("EXTRA_ARGS'--output'","EXTRA_ARGS'--model-id',trial_model,'--output'")
+    code=code.replace('SERVICE_VALUE',llm_service).replace('PORT_VALUE',{'shared':'8094','dedicated':'8096','trial':'8098'}[llm_service]).replace('CONTROL_VALUE','8097' if llm_service=='dedicated' else '8095')
     code=code.replace('DISTRACTOR_COUNT_VALUE',str(distractors)).replace('DISTRACTOR_SURFACE_VALUE',distractor_surface)
     time_args = "'--seconds',"+repr(str(seconds))+"," if seconds is not None else ''
     selected_tasks = [task_id] if isinstance(task_id, str) else task_id
@@ -202,8 +214,8 @@ if __name__ == '__main__':
                     help='Mindcraft command to block in the benchmark body, e.g. !obtainItem; may repeat')
     ap.add_argument('--distractors',type=int,default=0,choices=range(101),metavar='0..100')
     ap.add_argument('--distractor-surface',choices=['work','catalog','both'],default='both')
-    ap.add_argument('--llm-service',choices=['shared','dedicated'],default='shared',
-                    help='Reuse the Ciel GPU API, or explicitly start the isolated CPU model')
+    ap.add_argument('--llm-service',choices=['shared','dedicated','trial'],default='shared',
+                    help='Reuse the Ciel GPU API, explicitly start the isolated CPU model, or use the model trial-llm.py serves on 8098')
     ap.add_argument('--service',choices=['minecraft-bench','body-bench','owner-bench','agent-bench','llm-bench'],default='minecraft-bench')
     args=ap.parse_args()
     if args.distractors and args.action != 'conversation':
