@@ -16,7 +16,8 @@ import jsonschema
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'server/agent'))
-os.environ.update(CIEL_MODEL='pipeline', CIEL_VOICE='irodori', CIEL_LLM_BACKEND='local')
+# 人の道具（名前の登録）の課題を含むので、以前の人の記録の道具一覧で測る（博士ひとりの記憶では人の道具を出さない）
+os.environ.update(CIEL_MODEL='pipeline', CIEL_VOICE='irodori', CIEL_LLM_BACKEND='local', CIEL_MEMORY_BACKEND='postgres')
 from livekit.agents import Agent, llm
 from livekit.agents.llm import utils
 from agent import Ciel

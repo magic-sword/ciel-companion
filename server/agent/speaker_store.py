@@ -213,14 +213,7 @@ class SharedPersonError(PermissionError):
 MAX_NOTES = 50   # 1 人あたりのメモの上限（多すぎたら古いものから消す）
 
 
-@dataclass
-class Relationship:
-    """シエルがその人をどう思っているか（1 人 1 行）"""
-    stage: int = 0            # 親しさの段階（relationship.STAGES。下げない）
-    feeling: str = ''         # シエルの気持ち（一人称の短い文）
-    mood: str = ''            # 前の会話から続く一時的な気分（拗ね・寂しさなど。次の会話で書き直す）
-    sessions: int = 0         # ちゃんと話した会話の数
-    stage_sessions: int = 0   # いまの段階になってから、ちゃんと話した会話の数
+from core_memory import Relationship  # noqa: E402  定義は 1 つ（core_memory.py）
 
 
 def serialized(method):

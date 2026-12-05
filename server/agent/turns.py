@@ -174,7 +174,10 @@ class TurnReplies:
         self.stall_watch = True        # 会話モデルの側から区切りが来ない見張り（pipeline では使わない）
 
     async def load_encoder(self) -> None:
-        """声の特徴の計算の準備（数秒かかるので、会話の始めに裏で読み込む）"""
+        """声の特徴の計算の準備（数秒かかるので、会話の始めに裏で読み込む）。博士ひとりの帳簿（owner.py）は計算しない"""
+        if getattr(self.book, 'single_owner', False):
+            self.encoder = self.book.encoder()
+            return
         try:
             self.encoder = await asyncio.get_running_loop().run_in_executor(None, speakers.Encoder.get)
         except Exception:

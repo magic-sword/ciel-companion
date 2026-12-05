@@ -29,6 +29,7 @@ class Persona:
     presence_close_instructions: str
     presence_public_instructions: str
     speaker_instructions: str
+    owner_instructions: str
     notes_instructions: str
     relationship_instructions: str
     minutes_instructions: str
@@ -74,6 +75,13 @@ class Persona:
     thought_note: str = ''
     # 体の作業が終わったとき、シエルが次にどうするかを一つの決定で決める指示（game_decision.consider。{actions} に行動）
     work_end_instructions: str = ''
+    # 新しい判断ループ（world_loop.py、再設計の段2）が世界APIで遊ぶときの指示。{docs} にゲームの説明書が入る
+    world_loop_instructions: str = ''
+    # 区切りの振り返り（world_reflect.md）と、博士の頼みが無い間に自分から遊ぶ合図（world_play.md）。段4
+    world_reflect_note: str = ''
+    # 博士ひとりの中核の記憶の、会話の終わりの振り返り（core_reflect.py。メモ・関係・好みを一度に）。段4
+    core_reflect_instructions: str = ''
+    world_play_note: str = ''
 
     @property
     def fingerprint(self) -> str:
@@ -82,7 +90,7 @@ class Persona:
             [self.instructions, self.self_instructions, self.growth_instructions, self.emotion_instructions, self.greeting, self.greeting_owner, self.enroll_done, self.touch_instructions,
              self.talk_quiet_instructions, self.talk_quiet_turn_instructions, self.talk_chatty_instructions,
              self.presence_solo_instructions, self.presence_close_instructions,
-             self.presence_public_instructions, self.speaker_instructions, self.notes_instructions,
+             self.presence_public_instructions, self.speaker_instructions, self.owner_instructions, self.notes_instructions,
              self.relationship_instructions, self.minutes_instructions, self.minutes_live_instructions,
              self.minutes_voice_instructions,
              self.conversation_instructions, self.research_instructions, self.research_voice_instructions,
@@ -92,6 +100,7 @@ class Persona:
              self.image_voice_instructions, self.image_caption_instructions, self.comment_instructions, self.stream_note, self.voice_warmup, self.voice_first_sentence, self.stt_vocabulary, self.reply_frame, self.continuation_experiment, self.continuation_chunk_experiment, self.continuation_memo_experiment,
              self.recall_note, self.memory_keys_instructions, self.recall_mind_instructions, self.recall_mind_ideas_instructions, self.idea_voice, self.thought_note,
              self.work_end_instructions,
+             self.world_loop_instructions, self.world_reflect_note, self.world_play_note, self.core_reflect_instructions,
              hashlib.sha256(self.self_image.encode('ascii')).hexdigest()],
             ensure_ascii=False,
         )
@@ -113,13 +122,13 @@ def load_persona() -> Persona:
     for key in ('instructions', 'self_instructions', 'growth_instructions', 'emotion_instructions', 'greeting', 'greeting_owner', 'enroll_done', 'touch_instructions',
                 'talk_quiet_instructions', 'talk_quiet_turn_instructions', 'talk_chatty_instructions',
                 'presence_solo_instructions', 'presence_close_instructions',
-                'presence_public_instructions', 'speaker_instructions', 'notes_instructions', 'relationship_instructions',
+                'presence_public_instructions', 'speaker_instructions', 'owner_instructions', 'notes_instructions', 'relationship_instructions',
                 'minutes_instructions', 'minutes_live_instructions', 'minutes_voice_instructions',
                 'conversation_instructions',
                 'research_instructions', 'research_voice_instructions', 'singing_voice_instructions', 'singing_feedback',
                 'mind_instructions', 'mind_brief_instructions', 'game_decide_instructions', 'tool_decide_instructions', 'tool_decide_state_instructions', 'tool_discovery_instructions', 'tasks_instructions',
                 'game_instructions', 'app_instructions', 'execution_instructions',
-                'image_voice_instructions', 'image_caption_instructions', 'comment_instructions', 'stream_note', 'voice_warmup', 'voice_first_sentence', 'stt_vocabulary', 'reply_frame', 'continuation_experiment', 'continuation_chunk_experiment', 'continuation_memo_experiment', 'recall_note', 'memory_keys_instructions', 'recall_mind_instructions', 'recall_mind_ideas_instructions', 'idea_voice', 'thought_note', 'work_end_instructions'):
+                'image_voice_instructions', 'image_caption_instructions', 'comment_instructions', 'stream_note', 'voice_warmup', 'voice_first_sentence', 'stt_vocabulary', 'reply_frame', 'continuation_experiment', 'continuation_chunk_experiment', 'continuation_memo_experiment', 'recall_note', 'memory_keys_instructions', 'recall_mind_instructions', 'recall_mind_ideas_instructions', 'idea_voice', 'thought_note', 'work_end_instructions', 'world_loop_instructions', 'world_reflect_note', 'world_play_note', 'core_reflect_instructions'):
         file_key = f'{key}_file'
         value = config.get(file_key)
         if not isinstance(value, str) or not value.strip():

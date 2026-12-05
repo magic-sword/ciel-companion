@@ -37,6 +37,7 @@ PARALLEL = int(os.environ.get('LOCAL_LLM_PARALLEL', '2'))
 UBATCH = int(os.environ.get('LOCAL_LLM_UBATCH', '512'))
 CACHE_RAM = int(os.environ.get('LOCAL_LLM_CACHE_RAM', '8192'))
 CHECKPOINT_STEP = int(os.environ.get('LOCAL_LLM_CHECKPOINT_STEP', '8192'))
+BAN_FILE = os.environ.get('LOCAL_LLM_BAN_FILE', '').strip()
 if CACHE_RAM < 0 or CHECKPOINT_STEP < 0:
     raise ValueError('Cache size and checkpoint spacing must be non-negative')
 if UBATCH not in (128, 256, 512):
@@ -60,6 +61,18 @@ _proc: subprocess.Popen | None = None
 _mode = os.environ.get('LOCAL_LLM_MODE', 'gpu')
 _stopping = False
 _generation = None
+_ban = {'tokens': 0}
+
+
+def load_ban(path: str, model: str) -> list[int]:
+    """token_ban.py の出力から、日本語で使わない字の一覧（script）を読む。別の重みの一覧は拒む（語彙の番号が違う）。"""
+    data = json.loads(Path(path).read_text(encoding='utf-8'))
+    if data.get('source') != os.path.basename(model):
+        raise ValueError('LOCAL_LLM_BAN_FILE was built for another model')
+    ids = data['script']
+    if not ids or not all(isinstance(i, int) and 0 <= i < data['vocab'] for i in ids):
+        raise ValueError('LOCAL_LLM_BAN_FILE has no valid token ids')
+    return ids
 
 
 def _healthy() -> bool:
@@ -142,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {'mode': _mode, 'ready': _healthy(), 'model': os.path.basename(MODEL),
                          'context': int(CTX), 'parallel': PARALLEL, 'ubatch': UBATCH,
                          'cache_ram_mib': CACHE_RAM, 'checkpoint_step': CHECKPOINT_STEP, 'generation': _generation,
-                         'generation_scope': 'inference_process'})
+                         'generation_scope': 'inference_process', 'token_ban': _ban})
 
     def do_POST(self):
         if self.path != '/mode':
@@ -161,11 +174,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    global _stopping
+    global _stopping, _ban
     from gateway import create_server
     if MMPROJ and not Path(MMPROJ).is_file():
         raise FileNotFoundError('Configured LOCAL_LLM_MMPROJ does not exist')
-    gateway = create_server(HOST, LLM_PORT, INFERENCE_PORT, max_edge=IMAGE_MAX_EDGE, parallel=PARALLEL)
+    banned = load_ban(BAN_FILE, MODEL) if BAN_FILE else []
+    _ban = {'tokens': len(banned), 'file': os.path.basename(BAN_FILE)} if banned else {'tokens': 0}
+    gateway = create_server(HOST, LLM_PORT, INFERENCE_PORT, max_edge=IMAGE_MAX_EDGE, parallel=PARALLEL, banned=banned)
     _start(_mode)
     threading.Thread(target=gateway.serve_forever, daemon=True).start()
     threading.Thread(target=watch, daemon=True).start()

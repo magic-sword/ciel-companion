@@ -339,3 +339,268 @@ async def wait_body_released(url, timeout=90):
                 await asyncio.sleep(0.5)
     finally:
         await env.close()
+
+
+class WorldDriver:
+    """The world API alone (minecraft/src/world/), driven by a fixed script per task and no model.
+    It measures whether the API's operations are enough for the tasks (redesign stage 1);
+    it does not measure judgement. The same scorer decides success."""
+    navigation_skill = 'command'
+
+    def __init__(self, world_url, trace, **_):
+        self.url, self.trace = world_url.rstrip('/'), trace
+        self.token = self.owner = None
+        self.task = None
+        self.goal_state = {}
+        self.cursor = 0
+        self.done = {}
+        self.completed_at = None
+        self.was_stopped = False
+
+    def _http(self, method, path, body=None, timeout=40):
+        import urllib.request, urllib.error
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(self.url + path, data=data, method=method,
+            headers={'content-type': 'application/json', **({'authorization': 'Bearer ' + self.token} if self.token else {})})
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.status, json.loads(response.read() or b'null')
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b'null')
+
+    async def call(self, method, path, body=None, timeout=40):
+        return await asyncio.to_thread(self._http, method, path, body, timeout)
+
+    async def open(self):
+        status, health = await self.call('GET', '/health')
+        if status != 200 or not health.get('spawned'):
+            raise RuntimeError('Benchmark body is not spawned')
+        # The scorer's own MCP check of the body may still be letting go of it.
+        for _ in range(20):
+            status, joined = await self.call('POST', '/join')
+            if status != 409:
+                break
+            await asyncio.sleep(0.5)
+        if status != 200:
+            raise RuntimeError('World API refused to join: ' + str(joined))
+        self.token, self.owner = joined['token'], joined['owner']
+        self.trace('world_joined', world=joined.get('world'))
+
+    async def _events(self, wait_ms=0):
+        status, r = await self.call('GET', f'/events?after={self.cursor}&wait_ms={wait_ms}', timeout=wait_ms / 1000 + 10)
+        if status != 200:
+            raise RuntimeError('World API events failed: ' + str(r))
+        for e in r['events']:
+            if e['kind'] == 'action_done':
+                self.done[e['action_id']] = e
+            if e['kind'] not in ('action_accepted',):
+                self.trace('world_event', event=e)
+        self.cursor = r['next']
+
+    async def act(self, command, *, wait=True):
+        request = uuid.uuid4().hex
+        self.trace('game_call', id=request, name='minecraft_work_step', arguments={'command': command})
+        self.trace('work_activity', stage='executing', command=command.split('(')[0])
+        status, r = await self.call('POST', '/act', {'command': command})
+        ok = status in (200, 202)
+        self.trace('game_result', id=request, name='minecraft_work_step', result={'ok': ok, **(r or {})})
+        if not ok:
+            raise RuntimeError(f'World API refused {command}: {r}')
+        if r.get('query') or not wait:
+            return r
+        action = r['action_id']
+        while action not in self.done:
+            await self._events(20000)
+        result = self.done[action]
+        self.trace('game_task_result', id=f'world:{action}', ok=bool(result.get('ok')), failed=not result.get('ok'),
+                   reason=result.get('reason'), title=command)
+        return result
+
+    async def have(self, item, count):
+        status, r = await self.call('POST', '/check', {'predicate': 'inventory_at_least', 'args': {'item': item, 'count': count}})
+        self.trace('world_check', result=r)
+        return status == 200 and r.get('result') is True
+
+    async def _play(self, task):
+        if task.get('navigation'):
+            nav = task['navigation']
+            if nav['kind'] == 'come':
+                await self.act(f'!goToPlayer("{self.owner}", 2)')
+            elif nav['kind'] == 'follow':
+                await self.act(f'!followPlayer("{self.owner}", 2)', wait=False)
+                return
+            else:
+                status, seen = await self.call('GET', '/observe')
+                args = task['body_call']['arguments']
+                await self.act(f'!goToCoordinates({args["x"]}, {seen["pos"]["y"]}, {args["z"]}, 1)')
+            self.completed_at = time.time()
+            return
+        item = task['item']
+        total = task.get('inventory', {}).get(item, 0) + task['count']
+        status, seen = await self.call('GET', '/observe')
+        start = seen['pos']
+        if task.get('stop_after_gain'):
+            await self.act(f'!collectBlocks("{item}", {task["count"]})')
+            return
+        for _ in range(3):
+            await self.act(f'!obtainItem("{item}", {total})')
+            if await self.have(item, total):
+                break
+        if task.get('return_to_start'):
+            import math
+            await self.act(f'!goToCoordinates({math.floor(start["x"])}, {math.floor(start["y"])}, {math.floor(start["z"])}, 0)')
+        if await self.have(item, total):
+            self.completed_at = time.time()
+
+    async def submit(self, task):
+        self.task = asyncio.create_task(self._play(task))
+
+    async def stop(self, task):
+        request = uuid.uuid4().hex
+        self.trace('game_call', id=request, name='minecraft_stop_moving', arguments={})
+        status, r = await self.call('POST', '/stop')
+        self.trace('game_result', id=request, name='minecraft_stop_moving', result=r)
+        self.was_stopped = status == 200 and r.get('stopped')
+
+    def events(self):
+        if self.task and self.task.done() and not self.task.cancelled():
+            self.task.result()
+        return []
+
+    def stopped(self):
+        return self.was_stopped
+
+    def failure_reason(self):
+        return None
+
+    def report_complete(self, after):
+        return self.completed_at is not None and self.completed_at >= after - 5
+
+    async def close(self):
+        if self.task and not self.task.done():
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+        if self.token:
+            await self.call('POST', '/stop')
+            await self.call('POST', '/leave')
+
+
+class LoopDriver:
+    """The new judgement loop (agent/world_loop.py, redesign stage 2): one model, the world API as its tools.
+    The task prompt and stop prompt are the owner's words, as in the conversation mode."""
+    navigation_skill = 'command'
+
+    def __init__(self, world_url, trace, exclude=(), **_):
+        self.url, self.trace = world_url, trace
+        self.exclude = list(exclude)
+        self.loop = self.task = None
+        self.pending = []
+        self.commands = {}
+        self.stop_asked = None
+        self.outcome = None
+
+    def record(self, kind, **data):
+        now = time.time()
+        if kind == 'model_request':
+            self.pending.append({'t': now, 'kind': 'model_request', **data})
+        elif kind == 'model_response':
+            self.pending.append({'t': now, 'kind': 'model_response', **data})
+        elif kind == 'say':
+            self.pending.append({'t': now, 'kind': 'item', 'role': 'assistant', 'text': data['text']})
+        elif kind in ('world_act', 'world_query', 'world_refused'):
+            request = uuid.uuid4().hex
+            name = {'world_act': 'minecraft_work_step', 'world_query': 'world_query'}.get(kind, 'minecraft_work_step')
+            self.trace('game_call', id=request, name=name, arguments={'command': data['command']})
+            if kind == 'world_refused':
+                self.trace('game_result', id=request, name=name, result={'ok': False, 'status': 'refused', **(data.get('result') or {})})
+            else:
+                self.trace('game_result', id=request, name=name, result={'ok': True})
+            if kind == 'world_act':
+                self.commands[data['action_id']] = data['command']
+        elif kind == 'skill':
+            # Running a written skill is acting in the world (its own actions are not traced one by one).
+            request = uuid.uuid4().hex
+            self.trace('game_call', id=request, name='minecraft_work_step', arguments={'skill': data['name'], 'args': data.get('args')})
+            self.trace('game_result', id=request, name='minecraft_work_step', result={'ok': True})
+            self.trace(kind, **data)
+        elif kind == 'world_stop':
+            request = uuid.uuid4().hex
+            self.trace('game_call', id=request, name='minecraft_stop_moving', arguments={})
+            self.trace('game_result', id=request, name='minecraft_stop_moving', result=data.get('result'))
+        elif kind == 'world_event':
+            e = data['event']
+            if e.get('kind') == 'action_done':
+                self.trace('game_task_result', id=f"world:{e['action_id']}", ok=bool(e.get('ok')), failed=not e.get('ok'),
+                           reason=e.get('reason'), title=self.commands.get(e['action_id']))
+            self.trace('world_event', event=e)
+        else:
+            self.trace(kind, **data)
+
+    async def open(self):
+        import world_loop
+        from persona import load_persona
+        import models
+        if not models.is_local(world_loop.ROLE):
+            raise RuntimeError('Loop benchmark requires the shared local model')
+        persona = load_persona()
+        instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
+        # The workspace placed for the trial (--workspace) is only read: stage 4 compares fixed copies.
+        # Skills it writes during a trial stay in that trial's copy.
+        self.loop = world_loop.WorldLoop(world_loop.WorldClient(self.url), instructions, trace=self.record, learn=False,
+                                         exclude=self.exclude)
+        for _ in range(20):
+            try:
+                await self.loop.open()
+                # Before the task clock, like the conversation mode's binding preparation.
+                await self.loop.prepare()
+                return
+            except RuntimeError as exc:
+                if str(exc) != 'world_busy':
+                    raise
+                await asyncio.sleep(0.5)
+        raise RuntimeError('World API stayed busy')
+
+    async def _run(self):
+        while True:
+            self.outcome = await self.loop.run()
+            if self.outcome == 'step_budget':
+                return
+            await self.loop.wait_for_owner()
+
+    async def submit(self, task):
+        self.loop.hear(task['prompt'])
+        self.task = asyncio.create_task(self._run())
+
+    async def stop(self, task):
+        self.stop_asked = time.time()
+        self.trace('owner_say', text=task['stop_prompt'])
+        self.loop.hear(task['stop_prompt'])
+
+    @property
+    def goal_state(self):
+        end = self.loop.last_end if self.loop else None
+        return {'task': {'state': 'succeeded'}} if end and end[1] == 'done' else {}
+
+    def events(self):
+        if self.task and self.task.done() and not self.task.cancelled():
+            self.task.result()
+        events, self.pending = self.pending, []
+        return events
+
+    def stopped(self):
+        s = self.loop.last_stop if self.loop else None
+        return bool(s and s[1] and self.stop_asked and s[0] >= self.stop_asked)
+
+    def failure_reason(self):
+        return 'step_budget' if self.outcome == 'step_budget' else None
+
+    def report_complete(self, after):
+        end = self.loop.last_end if self.loop else None
+        return bool(end and end[1] == 'done' and end[0] >= after - 5)
+
+    async def close(self):
+        if self.task and not self.task.done():
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+        if self.loop:
+            await self.loop.close()

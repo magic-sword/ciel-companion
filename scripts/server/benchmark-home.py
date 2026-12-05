@@ -50,7 +50,7 @@ p=base/'.env.minecraft'
 if p.exists():
     accepted=any(s.strip().upper()=='MINECRAFT_EULA=TRUE' for s in p.read_text().splitlines())
 ports={}
-for port in (25566,25576,8772,8773,3008,8092,8096,8097):
+for port in (25566,25576,8772,8773,8776,3008,8092,8096,8097):
     with socket.socket() as s:
         s.settimeout(1)
         ports[port]=s.connect_ex(('127.0.0.1',port))!=0
@@ -114,7 +114,7 @@ def stage():
 
 
 def smoke(mode, task_id='gather_logs', seconds=None, llm_service='shared', all_tasks=False, failure_streak=3,
-          distractors=0, distractor_surface='both', run_seconds=600, seeds=(11,), blocked=()):
+          distractors=0, distractor_surface='both', run_seconds=600, seeds=(11,), blocked=(), extra=()):
     # Use a new result directory, and only the dedicated compose project/services.
     code = '''
 from pathlib import Path
@@ -146,7 +146,7 @@ for attempt in range(90):
 else:
     raise SystemExit('Benchmark bot did not join')
 run('run','--rm','--no-deps','-T','benchmark-runner','--mode','MODE_VALUE',TASK_ARGS'--failure-streak','FAILURE_STREAK','--run-seconds','RUN_SECONDS',
-    SEED_ARGS'--repeats','1',TIME_ARGS'--output','/workspace/server/benchmark/data/results/smoke-MODE_VALUE-'+str(time.time_ns()))
+    SEED_ARGS'--repeats','1',TIME_ARGS EXTRA_ARGS'--output','/workspace/server/benchmark/data/results/smoke-MODE_VALUE-'+str(time.time_ns()))
 '''
     code=code.replace('MODE_BUILD',(", 'agent-bench'" if mode=='conversation' else '')
         + (", 'llm-bench'" if llm_service=='dedicated' else ''))
@@ -168,12 +168,25 @@ with urllib.request.urlopen('http://127.0.0.1:8094/props',timeout=5) as response
 if not status.get('ready') or status.get('mode')!='gpu' or props['default_generation_settings']['n_ctx']<32768:
     raise SystemExit('Shared GPU API must be ready with at least 32768 context; no dedicated CPU fallback')
 print('Shared inference API:',json.dumps(status))
-''' if mode in ('conversation','body') else ''))
-    code=code.replace('SERVICE_VALUE',llm_service).replace('PORT_VALUE','8094' if llm_service=='shared' else '8096').replace('CONTROL_VALUE','8095' if llm_service=='shared' else '8097')
+''' if mode in ('conversation','body','loop','play') and llm_service=='shared' else ''))
+    if llm_service=='trial':
+        if mode not in ('loop','play'):
+            raise SystemExit('--llm-service trial is for loop or play')
+        code=code.replace("import subprocess, time, urllib.request, os, json\n", '''import subprocess, time, urllib.request, os, json
+with urllib.request.urlopen('http://127.0.0.1:8098/props',timeout=5) as response:
+    props=json.load(response)
+if props['default_generation_settings']['n_ctx']<32768:
+    raise SystemExit('Trial API must serve at least 32768 context; start it with trial-llm.py')
+trial_model=Path(props['model_path']).name
+print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['default_generation_settings']['n_ctx'],'slots':props['total_slots']}))
+''',1)
+        code=code.replace("EXTRA_ARGS'--output'","EXTRA_ARGS'--model-id',trial_model,'--output'")
+    code=code.replace('SERVICE_VALUE',llm_service).replace('PORT_VALUE',{'shared':'8094','dedicated':'8096','trial':'8098'}[llm_service]).replace('CONTROL_VALUE','8097' if llm_service=='dedicated' else '8095')
     code=code.replace('DISTRACTOR_COUNT_VALUE',str(distractors)).replace('DISTRACTOR_SURFACE_VALUE',distractor_surface)
     time_args = "'--seconds',"+repr(str(seconds))+"," if seconds is not None else ''
     selected_tasks = [task_id] if isinstance(task_id, str) else task_id
     task_args = '' if all_tasks else ''.join("'--task',"+repr(name)+',' for name in selected_tasks)
+    code=code.replace('EXTRA_ARGS',''.join(repr(str(a))+',' for a in extra))
     code=code.replace('SEED_ARGS',''.join(f"'--seed','{int(seed)}'," for seed in seeds))
     code=code.replace('BLOCKED_VALUE',','.join(blocked))
     if blocked: code=code.replace('/smoke-MODE_VALUE-', '/smoke-MODE_VALUE-blocked-')
@@ -184,7 +197,12 @@ print('Shared inference API:',json.dumps(status))
 
 if __name__ == '__main__':
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('action',choices=['inspect','stage','body','conversation','logs','status','pull','recover','stop'])
+    ap.add_argument('action',choices=['inspect','stage','body','conversation','world','loop','play','logs','status','pull','recover','stop'])
+    ap.add_argument('--workspace',help='loop/play: saved workspace name under benchmark/data/workspaces, or empty')
+    ap.add_argument('--workspace-scope',choices=['all','game'],default='all')
+    ap.add_argument('--play-seconds',type=int,default=1800)
+    ap.add_argument('--actions',choices=['all','basic'],default='all',help='loop/play: basic leaves out the body planners')
+    ap.add_argument('--save-workspace',help='play: name to save the written workspace as')
     ap.add_argument('--task',choices=[t['id'] for t in load_tasks()],action='append',help='May repeat; default gather_logs')
     ap.add_argument('--run',action='append',default=[],help='Pull only this result directory name; may repeat')
     ap.add_argument('--all',action='store_true',help='Measure every supported task once, seed 11, whole-run budget 600s')
@@ -196,8 +214,8 @@ if __name__ == '__main__':
                     help='Mindcraft command to block in the benchmark body, e.g. !obtainItem; may repeat')
     ap.add_argument('--distractors',type=int,default=0,choices=range(101),metavar='0..100')
     ap.add_argument('--distractor-surface',choices=['work','catalog','both'],default='both')
-    ap.add_argument('--llm-service',choices=['shared','dedicated'],default='shared',
-                    help='Reuse the Ciel GPU API, or explicitly start the isolated CPU model')
+    ap.add_argument('--llm-service',choices=['shared','dedicated','trial'],default='shared',
+                    help='Reuse the Ciel GPU API, explicitly start the isolated CPU model, or use the model trial-llm.py serves on 8098')
     ap.add_argument('--service',choices=['minecraft-bench','body-bench','owner-bench','agent-bench','llm-bench'],default='minecraft-bench')
     args=ap.parse_args()
     if args.distractors and args.action != 'conversation':
@@ -287,5 +305,18 @@ subprocess.run(['docker','compose','--env-file','.env.benchmark','-f','compose.b
     '--profile','runner','--profile','conversation','--profile','local','down'],cwd=root,check=True)
 ''')
     else:
+        extra = []
+        if args.workspace:
+            if args.action not in ('loop','play') or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',args.workspace):
+                ap.error('--workspace is a saved workspace name, for loop or play')
+            extra += ['--workspace',args.workspace,'--workspace-scope',args.workspace_scope]
+        if args.actions != 'all':
+            if args.action not in ('loop','play'):
+                ap.error('--actions is for loop or play')
+            extra += ['--actions',args.actions]
+        if args.action == 'play':
+            if not args.save_workspace or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',args.save_workspace) or not args.task:
+                ap.error('play needs --task (the arena) and --save-workspace')
+            extra += ['--play-seconds',args.play_seconds,'--save-workspace',args.save_workspace]
         smoke(args.action,args.task or ['gather_logs'],args.seconds,args.llm_service,args.all,args.failure_streak,
-              args.distractors,args.distractor_surface,args.run_seconds,args.seed or [11],args.blocked_action)
+              args.distractors,args.distractor_surface,args.run_seconds,args.seed or [11],args.blocked_action,extra)

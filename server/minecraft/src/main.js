@@ -4,7 +4,7 @@
 //   体を動かせる会話は、どちらの入口でも合わせて 1 つだけ。
 // - MindcraftのAgentがCIEL中核APIをモデルとして使う。出来事と実行状態はMCPで会話ホストへ知らせる。
 // - ゲームのチャットの中身はログに出さない（会話と同じ扱い）。
-import { createMindcraftBot, MindcraftRunner } from './mindcraft/runtime.js';
+import { blockedActions, createMindcraftBot, MindcraftRunner } from './mindcraft/runtime.js';
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 
@@ -15,6 +15,9 @@ import { Eye } from './eye.js';
 import { Pointing } from './pointing.js';
 import { facing, isNight, nearbyBlocks, summarize } from './state.js';
 import { worldId } from './world-id.js';
+import { createWorldApi } from './world/server.js';
+import { worldDocs } from './world/docs.js';
+import { Workspace } from './world/workspace.js';
 
 const env = process.env;
 const MC = {
@@ -27,13 +30,17 @@ const MC = {
 };
 const OWNER = env.MC_OWNER || null;
 // ワールドの識別（world-id.js）。会話サーバーが、ゲームの場所の記憶をワールドで分ける
-const WORLD = worldId(env.CIEL_BODY_DATA, env.MC_HOST, env.MC_PORT);
+// CIEL_WORLD_ID_DIR: only the world id, without keeping the base (the benchmark body keeps no base between trials)
+const WORLD = worldId(env.CIEL_WORLD_ID_DIR || env.CIEL_BODY_DATA, env.MC_HOST, env.MC_PORT);
 const pointing = new Pointing(env.CIEL_POINTING_FILE, OWNER);
 const BODY_HOST = env.BODY_HOST ?? '127.0.0.1';   // 外から入る口は開かない
 const BODY_PORT = Number(env.BODY_PORT ?? 8768);
 const CIEL_PORT = Number(env.CIEL_PORT ?? 8771);   // MCP の入口（src/ciel/mcp.js）。BODY_HOST だけで開く
 const CIEL_IDLE_MS = Number(env.CIEL_IDLE_MS ?? 60000);
-const EYE_PORT = Number(env.EYE_PORT ?? 3007);   // 目（eye.js）の視点のページ。BODY_HOST だけで開く
+const EYE_PORT = Number(env.EYE_PORT ?? 3007);
+// 世界API（src/world/server.js）。WORLD_PORT を決めたときだけ開く（再設計の段1。docs/games/world-api-ja.md）
+const WORLD_PORT = env.WORLD_PORT ? Number(env.WORLD_PORT) : null;
+const WORLD_IDLE_MS = Number(env.WORLD_IDLE_MS ?? 120000);   // 目（eye.js）の視点のページ。BODY_HOST だけで開く
 const STATE_EVERY_MS = 2000;
 const BLOCKS_EVERY_MS = 10000;
 const RETRY_MIN_MS = 5000;
@@ -116,6 +123,35 @@ const hub = makeHub({
 startHttp(hub, { host: BODY_HOST, port: CIEL_PORT, idleMs: CIEL_IDLE_MS, log });
 hub.references = () => pointing.latest(bot);
 hub.place = (id) => pointing.place(bot, id);
+
+// 世界API：受け持つと体のLLMを使わず、命令を1つずつそのまま動かす（runner.direct）
+const world = WORLD_PORT === null ? null : createWorldApi({
+  runner,
+  bot: () => bot,
+  observe: () => state(),
+  references: () => pointing.latest(bot),
+  docs: (excluded = []) => worldDocs({ blocked: [...blockedActions(), ...excluded], owner: OWNER, world: WORLD, version: MC.version }),
+  workspace: new Workspace({ root: env.CIEL_WORKSPACE_DIR, game: 'minecraft', world: WORLD }),
+  owner: OWNER,
+  world: WORLD,
+  blocked: blockedActions(),
+  idleMs: WORLD_IDLE_MS,
+  joinKey: env.WORLD_JOIN_KEY || null,
+  claim: (s) => {
+    if (link) return false;
+    link = s;
+    runner.direct = true;
+    try { blocks = nearbyBlocks(bot); } catch { blocks = {}; }
+    return true;
+  },
+  release: (s) => {
+    runner.stop('unlinked');   // 受け持ちを終えたら、その場で待つ（ログアウトしない）
+    runner.direct = false;
+    if (link === s) link = null;
+  },
+  log,
+});
+if (world) void world.listen(WORLD_PORT, BODY_HOST).catch(e => log('世界APIを開けない', e.message));
 
 // 景色を 1 枚撮って返す。向いている方角も添える（「北を向いている」）
 async function look(id) {
@@ -217,6 +253,7 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
     eye.close();
     bot?.quit();
     wss.close();
+    world?.close();
     process.exit(0);
   });
 }

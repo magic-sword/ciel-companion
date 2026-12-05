@@ -1,0 +1,180 @@
+"""Self-play and fixed workspaces for the judgement loop (redesign stage 4).
+
+- `place_workspace`: before a trial, the body's workspace (data/observations/workspace) becomes a copy of a saved
+  snapshot (data/workspaces/<name>), or empty. With scope 'game' the world folders are left out, as if the body
+  had moved to another world. Every trial starts from the same copy, so trials do not learn from each other.
+- `run_play`: the loop plays by itself until the play time is over. Each round starts on a freshly built arena of the
+  play task (modes ["play"]), layout seed + round, like a new day; the arena is small and its trees run out within a
+  round. After each round it reflects. The workspace it wrote is saved as a new snapshot.
+"""
+import asyncio
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import time
+
+DATA = Path(__file__).parent / 'data'
+LIVE = DATA / 'observations' / 'workspace'
+SNAPSHOTS = DATA / 'workspaces'
+PLAY_STEPS = 12   # decisions in one round of play before it reflects and starts again from the workspace
+# Action sets the loop may use (--actions). basic leaves out the body's planners and builders, which already solve
+# most tasks on their own; without them, written skills have room to matter.
+ACTION_SETS = {'all': [], 'basic': ['obtainItem', 'chooseOption', 'getCraftingPlan', 'buildFarm', 'sowFarmland',
+                                    'buildHouse', 'buildStructure', 'checkBlueprintLevel', 'checkBlueprint',
+                                    'getBlueprint', 'getBlueprintLevel']}
+
+
+def digest(root: Path) -> str | None:
+    if not root.exists():
+        return None
+    h = hashlib.sha256()
+    for p in sorted(x for x in root.rglob('*') if x.is_file()):
+        h.update(p.relative_to(root).as_posix().encode())
+        h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def place_workspace(name: str, scope: str = 'all', *, live: Path = LIVE, snapshots: Path = SNAPSHOTS) -> dict:
+    if scope not in ('all', 'game'):
+        raise ValueError('Workspace scope is all or game')
+    if live.exists():
+        shutil.rmtree(live)
+    live.mkdir(parents=True)
+    if name != 'empty':
+        source = snapshots / name
+        if not source.is_dir():
+            raise ValueError(f'No saved workspace {name}')
+        ignore = shutil.ignore_patterns('worlds') if scope == 'game' else None
+        shutil.copytree(source, live, dirs_exist_ok=True, ignore=ignore)
+    # The runner is root; the body that writes the workspace is not.
+    for p in [live, *live.rglob('*')]:
+        p.chmod(0o777 if p.is_dir() else 0o666)
+    return {'name': name, 'scope': scope, 'sha256': digest(live)}
+
+
+def save_workspace(name: str, *, live: Path = LIVE, snapshots: Path = SNAPSHOTS) -> dict:
+    target = snapshots / name
+    if target.exists():
+        raise ValueError(f'Saved workspace {name} already exists')
+    shutil.copytree(live, target)
+    return {'name': name, 'sha256': digest(target)}
+
+
+def summary(root: Path) -> dict:
+    """Counts of what the workspace holds, for the report (not its text)."""
+    import world_workspace as ws
+    game = root / 'minecraft'
+    knowledge = game / 'KNOWLEDGE.md'
+    items = ws.parse_knowledge(knowledge.read_text(encoding='utf-8')) if knowledge.exists() else []
+    tags = {}
+    for i in items:
+        tags[i.tag] = tags.get(i.tag, 0) + 1
+    places = 0
+    for f in (game / 'worlds').glob('*/places.json') if (game / 'worlds').exists() else []:
+        places += len(json.loads(f.read_text(encoding='utf-8')))
+    return {'knowledge': len(items), 'tags': tags, 'skills': len(list((game / 'skills').glob('*.js'))) if (game / 'skills').exists() else 0,
+            'places': places}
+
+
+class PlayDriver:
+    """The loop with learning on, playing by itself. Counts decisions and reflections."""
+
+    def __init__(self, world_url, trace, exclude=()):
+        self.url, self.trace = world_url, trace
+        self.exclude = list(exclude)
+        self.loop = None
+        self.decisions = self.reflections = 0
+        self.memories = []
+
+    def record(self, kind, **data):
+        if kind == 'model_request' and data.get('purpose') != 'reflect':
+            self.decisions += 1
+        if kind == 'reflect':
+            self.reflections += 1
+        self.trace(kind, **data)
+
+    async def open(self):
+        import models
+        import world_loop
+        from persona import load_persona
+        if not models.is_local(world_loop.ROLE):
+            raise RuntimeError('Play requires the shared local model')
+        persona = load_persona()
+        instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
+        self.loop = world_loop.WorldLoop(world_loop.WorldClient(self.url), instructions, trace=self.record, learn=True,
+                                         reflect_note=persona.world_reflect_note, play_note=persona.world_play_note,
+                                         on_memory=self.memories.append, exclude=self.exclude)
+        for _ in range(20):
+            try:
+                await self.loop.open()
+                await self.loop.prepare()
+                return
+            except RuntimeError as exc:
+                if str(exc) != 'world_busy':
+                    raise
+                await asyncio.sleep(0.5)
+        raise RuntimeError('World API stayed busy')
+
+    async def close(self):
+        if self.loop:
+            await self.loop.close()
+
+
+async def run_play(args, task, world, trace, directory, manifest, *, clock=time.monotonic):
+    """One play session. Returns the report rows (one per round)."""
+    items = task.get('milestones', [])
+    fixture = await asyncio.to_thread(world.reset, task, args.seed[0])
+    initial = await asyncio.to_thread(world.snapshot, items)
+    trace('fixture', fixture=fixture, initial=initial)
+    driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')])
+    finals = []
+    rounds = []
+    try:
+        await driver.open()
+        trace.phase = 'execution'
+        trace.started_at = time.time()
+        started = clock()
+        end = started + args.play_seconds
+        while clock() < end - 5:
+            if rounds:
+                # A new day: the arena is built again, with the next layout.
+                finals.append(await asyncio.to_thread(world.snapshot, items))
+                await driver.loop.world.stop()
+                fixture = await asyncio.to_thread(world.reset, task, args.seed[0] + len(rounds))
+                trace('fixture', fixture=fixture, round=len(rounds) + 1)
+            before = driver.decisions
+            outcome = 'time'
+            try:
+                async with asyncio.timeout(end - clock()):
+                    outcome = await driver.loop.play(max_steps=PLAY_STEPS)
+            except TimeoutError:
+                pass
+            applied = None
+            try:
+                applied = await asyncio.wait_for(driver.loop.reflect(), 240)
+            except TimeoutError:
+                trace('reflect_timeout')
+            rounds.append({'round': len(rounds) + 1, 'outcome': outcome, 'decisions': driver.decisions - before,
+                           'seconds': round(clock() - started, 1),
+                           'reflection': None if applied is None else {
+                               k: getattr(applied, k) for k in ('added', 'changed', 'downgraded', 'places', 'conflicts')}})
+            print('play round', len(rounds), outcome, rounds[-1]['decisions'], flush=True)
+        elapsed = clock() - started
+    finally:
+        trace.phase = 'cleanup'
+        await asyncio.wait_for(driver.close(), 10)
+    final = await asyncio.to_thread(world.snapshot, items)
+    finals.append(final)
+    manifest.update(play={
+        'seconds': round(elapsed, 1), 'rounds': len(rounds), 'decisions': driver.decisions,
+        'decisions_per_hour': round(driver.decisions * 3600 / max(elapsed, 1), 1),
+        'reflections': driver.reflections,
+        'downgraded_verified': sum((r['reflection'] or {}).get('downgraded', 0) for r in rounds),
+        'memories': len(driver.memories), 'initial': initial, 'final': final, 'rounds_detail': rounds,
+        'round_inventories': [f['inventory'] for f in finals],
+        'workspace': summary(LIVE)})
+    (directory / 'memories.json').write_text(json.dumps(driver.memories, ensure_ascii=False, indent=1), encoding='utf-8')
+    return rounds

@@ -22,7 +22,7 @@ from memory_jobs import run_memory_job
 
 import models
 from jst import JST
-from speaker_store import Relationship
+from core_memory import Relationship
 
 log = logging.getLogger('ciel-agent.relationship')
 

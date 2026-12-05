@@ -30,6 +30,8 @@ Mindcraft移行後は、評価を3段に分けて原因を切り分ける。段�
 | 2. 会話 | 日本語の文字の依頼 | 意図・権限の判断、Mindcraftへの受け渡し、停止・表示 | [依頼意図の受付](#遊んでいる間の発言の振り分け)、[対象候補の受付](#遊んでいる間の発言の振り分け)、`conversation`の実機課題 |
 | 3. 音声 | 録音した指示 | 聞き取りの誤りが受付をどれだけ変えるか | 計画中・未実装。下記 |
 
+再設計（[世界API](../world-api-ja.md)）用に、2つの入口を足した。`world`はLLMを使わず、課題ごとに決めた操作を世界APIへ送る（操作が足りるかの確認。体の課題だけ）。`loop`は新しい判断ループ（`server/agent/world_loop.py`）に、課題の依頼文と停止の言葉を博士の言葉として渡す（会話と体の両方の課題）。どちらも同じ採点器で測り、`loop`の推論回数は判断ループの推論だけを数える。
+
 CIEL固有の課題（指差し・目線・座標指定、保護物、停止・取消、整地・建築の施工、移動・追従）はMindcraftに対応する評価が無いため、第1段・第2段で従来どおり扱う。Mindcraftを上流の新しい版へ更新したときは、第1段の`mc_*`課題を新旧両版で測り、上流由来の変化として記録する。
 
 第3段は、Minecraft向けの指示（アイテム名・個数・座標の数字・「そこ」などの指示語・言い直し）を録音したコーパスを用意し、[音声評価](../../testing/voice-benchmark-ja.md)の`stt`で文字にした結果を、正解文と並べて第2段の受付評価へ入力する。受付の判断が正解文と聞き取り結果でどう変わるかを比べ、Minecraftは動かさない。音声からゲームまでの通し実行は少数の動作確認に限り、成功率の評価には使わない。指差しと発話の時刻対応もこの段で扱う。コーパス・実行器は未作成。
@@ -150,6 +152,23 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 温度0では同じ配置の繰り返しは同じ命令を選ぶため、繰り返し回数ではなく配置seedを増やす。`arm_compare`は課題と配置で試行を対にし、両方で採点できた試行だけを比べる。環境障害と未実施は失敗に数えない。
 
+### 自分から遊んだ作業場の効き目（段4）
+
+[再設計](../../project/system-redesign-ja.md)の段4の採用条件を測る。判断ループ（`loop`）が自分から遊んで書いた[作業場](../world-api-ja.md#作業場振り返り自分から遊ぶ段4)を固定し、遊びで与えていない課題で、空の作業場と比べる。
+
+- **遊ぶ（`play`）。** 遊びの場の課題（`modes: ["play"]`、今は`play_meadow`：森・鉄3・石炭3・金2・羊2、依頼文なし）を1回だけ初期化し、`--play-seconds`の間、ループが自分から遊ぶ。12決定ごと（またはループが`end`したとき）に振り返って作業場へ書き、文脈を捨てて作業場から始め直す。終わったら作業場を`benchmark/data/workspaces/<--save-workspace>`へ保存する（同じ名前は上書きしない）。manifestの`play`に、回数・決定の数・1時間あたりの決定・振り返りごとの書いた数・`verified`から下げた数・最後の持ち物を残す。採点する課題は無い。
+- **比べる（`loop --workspace`）。** 各試行の前に、体の作業場を保存した写し（`empty`なら空）に置き換える。試行の間は読むだけで、振り返らない（試行どうしで学ばない）。`--workspace-scope game`はワールドのフォルダ（場所・ワールドの出来事）を外し、別のワールドへ移ったときを模す。manifestと各試行の`workspace`に名前・範囲・SHA-256を残す。
+- 遊びの場と課題の場は同じワールドの同じアリーナを作り直すので、`world/places.json`の場所は課題の配置では外れていることがある。
+- **操作の組（`--actions`）。** `all`（既定）は体の操作をすべて使う。`basic`は体の計画・建築の操作（`obtainItem`・`chooseOption`・`getCraftingPlan`・`buildFarm`・`sowFarmland`・`buildHouse`・`buildStructure`と設計図の調べる操作）を受け持ちから外す（`/join`の`exclude`。一覧は`benchmark/play.py`の`ACTION_SETS`）。`obtainItem`は長い課題のほとんどを一つで解くので、`all`では作業場が効く余地が小さい。技の効き目は`basic`で、遊びと比べる課題を同じ組にして測る。manifestの`actions`に組と外した操作を残す。
+- **技の書き方・直し方の数え方。** `python -m benchmark.skill_stats <結果のフォルダ>`が、各試行の記録から、書いた・直した・断られた技の数、動かした回数と終わり方（成功・失敗・止めた）、失敗のあと同じ技を直して次に動かした回数（`fix_attempts`）とそれが成功した回数（`fixed`）を数える。試行の間に書いた技は、その試行の写しの中だけに残る。
+
+```powershell
+.\.venv\Scripts\python.exe scripts/server/benchmark-home.py play --task play_meadow --play-seconds 2400 --run-seconds 3000 --save-workspace play-a
+.\.venv\Scripts\python.exe scripts/server/benchmark-home.py loop --task mc_long_gold_ingot --task mc_long_iron_pickaxe --task mc_long_shield --task long_white_bed --task long_white_bed_one_sheep --task long_wheat_farm --workspace empty --failure-streak 0 --run-seconds 3600
+# 同じ課題を --workspace play-a、--workspace play-a --workspace-scope game で
+# 技を書かせて比べるときは、遊びも課題も --actions basic
+```
+
 ### 能力数の増加による選択性能
 
 `conversation --distractors 0..100 --distractor-surface work|catalog|both`で、通常環境へ登録せずにダミー能力を追加できる。既定は0個。`work`は依頼受付に渡すwork能力、`catalog`はゲームサービスをロードした後の直接操作、`both`は両方に同数を追加する。100個・bothなら各面100個であり、合わせて100個ではない。
@@ -182,6 +201,9 @@ runnerのmanifestと会話側ログに個数、公開面、定義版、定義SHA
 # 現行の全課題を配置11・各1回、モードごとに600秒以内で測る
 .\.venv\Scripts\python.exe scripts/server/benchmark-home.py body --all --failure-streak 0
 .\.venv\Scripts\python.exe scripts/server/benchmark-home.py conversation --all --failure-streak 0
+# 世界APIだけ（LLMなし）と、新しい判断ループ
+.\.venv\Scripts\python.exe scripts/server/benchmark-home.py world --all --failure-streak 0
+.\.venv\Scripts\python.exe scripts/server/benchmark-home.py loop --all --failure-streak 0 --run-seconds 1500
 # 状態・結果の取得、終了
 .\.venv\Scripts\python.exe scripts/server/benchmark-home.py status
 .\.venv\Scripts\python.exe scripts/server/benchmark-home.py pull
@@ -199,6 +221,8 @@ runnerのmanifestと会話側ログに個数、公開面、定義版、定義SHA
 会話モードの既定はシエルと共用するGPU併用API（8094、1要求32,768トークン・同時2枠）と既存Irodori（8766）。helperは共有APIのGPUモード・準備完了・実コンテキストを確認し、追加モデルを起動しない。未起動・容量不足をCPUへの自動切替で回避しない。共通サービスの構成・性能測定・他ホストからの接続は [共通GPU API](../../operations/shared-llm-api-ja.md) を参照する。
 
 `--llm-service dedicated` の場合だけ従来の専用CPUモデル（8096、32,768トークン・1枠）を起動する。helperは選んだサービスに対応する接続先・制御先をComposeへ渡す。手動実行は `.env.benchmark` の `CIEL_BENCH_LLM_SERVICE`・`CIEL_BENCH_LLM_URL`・`CIEL_BENCH_LLM_CONTROL` を揃える。旧ファイルの8096設定は `stage` で上書きしないため、共有へ移る際に変更する。
+
+別の重み（新しいQwenなど）を同じ課題で比べるときは、`scripts/server/trial-llm.py start --model <~/models/llm からの相対パス> --image <llama.cppのイメージ@sha256:…>` で試験用API（8098、1要求32,768トークン・同時2枠、GPU併用）を立て、`loop`・`play` に `--llm-service trial` を付ける。startは共有APIがGPU・準備完了・処理中なしのときだけ共有APIをCPUへ切り替える（その間シエルの推論は遅い）。測り終えたら必ず `trial-llm.py stop` で試験用コンテナを消し、元のモードへ戻す。`status` で状態を確かめられる。runnerは8098の実モデル名を `--model-id` として記録し、`manifest.inference_server.mode` には共有APIのモード（cpu）が入る。共有APIのQwen3.5の結果とは、重みとllama.cppの版が両方違う条件として比べる。
 
 runnerは `manifest.inference_server` に実際のモード・モデル・1要求あたりのコンテキスト・同時枠を保存し、容量不足ならワールドの初期化前に拒否する。共有先で歌の分析が始まると通常どおりCPUモードへ切り替わるため、開始時情報だけで試行中ずっとGPUだったと判断しない。速度比較では他クライアントの要求・音声合成・キャッシュ条件も記録する。
 
@@ -393,7 +417,7 @@ helperの `body` / `conversation` は既定1課題・配置11・1回。`--all`�
 
 ## 専用環境の識別と終了
 
-プロジェクト名は `ciel-minecraft-benchmark`。Minecraftは25566、RCONは25576、体のWebSocketは8772、MCPは8773、目は3008、会話サーバーの状態確認は8092、専用LLMは8096（切替口8097）。すべてループバック。試験プレイヤーは既存のデバッグ方針に合わせた `Ciel_Debug`。手元Wikiは既存のデータを読み取り専用で参照し、別の場所にある場合は `CIEL_BENCH_KNOWLEDGE_DIR` を設定する。
+プロジェクト名は `ciel-minecraft-benchmark`。Minecraftは25566、RCONは25576、体のWebSocketは8772、MCPは8773、[世界API](../world-api-ja.md)は8776、目は3008、会話サーバーの状態確認は8092、専用LLMは8096（切替口8097）。すべてループバック。試験プレイヤーは既存のデバッグ方針に合わせた `Ciel_Debug`。手元Wikiは既存のデータを読み取り専用で参照し、別の場所にある場合は `CIEL_BENCH_KNOWLEDGE_DIR` を設定する。
 
 採点器は専用ワールドの識別印 `ciel-benchmark-v1` を確認し、排他的な試験用リースを取得してから復元する。接続が切れた状態や形式不正を「所持数0」や成功に置き換えない。前の会話が体を離し、動作が終わるまで次の復元を待つ。後片付けに失敗したらリースを残して止める。
 

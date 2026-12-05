@@ -54,6 +54,12 @@ W_candidate = W_base + ΔW
 
 減衰2候補のscreen後、弱い候補では短文化しても再質問が残り、強い候補では長文化した。この観測を受けた計画v2は、EOS1.10倍を1候補だけ追加し、探索総数を3候補に固定する。追加前のv1計画・ソースは各run内へ保存する。EOSの拡大が必ず終了を促すわけではないという制約は上記と同じ。
 
+## Qwen4の量子化GGUFへ方向を足す
+
+Qwen4-35B-A3B（`qwen4exp`）は残差を4本並べるハイパーコネクションで、llama.cppのcontrol vectorとcvector-generatorは層の出力（`l_last`）に対応していない。活性は、配信と同じllama.cppのソースに`server/benchmark/wsp_capture.cpp`を`examples/wsp-capture`として足し、CPU版でビルドして取る。入力は1行1例（グループ、プロンプト、返事）で、返事のトークンだけを合計・保存する。`-f`で渡すときは`--no-escape`を付ける。
+
+`server/benchmark/wsp_language.py`は、対照例から入力を作り（`tsv`）、層ごとの差の向きと編集の鍵を求め（`direction`）、Q8_0の注意出力射影へ `ΔW = α d kᵀ/(μᵀk)` を書いた分割ファイルを作る（`edit`）。`edit`は未編集の値がQ8_0で元のバイトに戻ること、テンソル外の全バイトが一致することを確かめ、丸め後に残った変化量をmanifestへ書く。候補はいつも元から作り、変えない分割はハードリンクにする。結果は[実測](../testing/weight-space-results-ja.md#qwen4-35b-a3b-との会話比較)。対訳の平均差の向きでは混入が減らなかった。
+
 ## シエルに入れるもの
 
 設定の参照元は `D:\CIEL\企画設計\キャラ\シエル` の設定資料・台詞集・AR知覚資料。指定の[GitHub設定リポジトリ](https://github.com/magic-sword/ciel-anime-design)は今回Web経由では本文を取得できなかったため、ローカル資料を読んだ。両者の一致は未確認。採用する文書のSHA-256と所在は実験manifestへ残し、原本は変更しない。

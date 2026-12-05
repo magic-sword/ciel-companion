@@ -56,6 +56,7 @@ import app_env
 import game_env
 import goals
 import game_decision
+import world_voice
 from tool_decision import ConversationDecision, ToolDecision, continuation_enabled, decision_rules
 from capabilities import CapabilityCatalog
 from session_mcp import SessionMCP
@@ -131,6 +132,21 @@ ENDPOINT_MAX = float(os.environ.get('CIEL_ENDPOINT_MAX', '1.5'))
 MINUTES_SETTLE = 1.2
 # 話者の識別（speakers.py）は、文字から声を作る方式と Realtime API・pipeline のときだけ
 SPEAKERS = VOICE == 'irodori' and (REALTIME or PIPELINE)
+# 記憶の置き場所：text（中核の記憶のテキスト。core_memory.py。話す声はいつも博士、owner.py）か、
+# postgres（以前の人の記録。声で人を見分ける、speakers.py）。再設計の段3で text を既定にした
+MEMORY_BACKEND = os.environ.get('CIEL_MEMORY_BACKEND', 'text')
+
+
+def world_instructions(persona, grown: str, memory: str) -> str:
+    """段2の判断ループが声で遊ぶときの固定の指示：人格・感情の印・好み、遊び方（{docs} にゲームの説明書）、博士のこと、返事の前提"""
+    parts = [persona.instructions + (persona.emotion_instructions if VOICE == 'irodori' else ''), persona.self_instructions,
+             grown, persona.world_loop_instructions, memory, persona.reply_frame]
+    return '\n\n'.join(p.strip('\n') for p in parts if p and p.strip())
+
+
+def speaker_text(persona) -> str:
+    """人と記憶の指示：博士ひとり（owner.md）か、声で人を見分ける（speakers.md）"""
+    return persona.owner_instructions if MEMORY_BACKEND == 'text' else persona.speaker_instructions
 # Realtime API の雑音除去（make_model）
 NOISE_REDUCTION = os.environ.get('CIEL_NOISE_REDUCTION', 'far_field')
 # 話し終わりの判定の早さ（semantic_vad の eagerness：low・medium・high・auto）
@@ -218,6 +234,9 @@ class Ciel(Agent):
         persona = load_persona()
         self.persona = persona
         self.capabilities = CapabilityCatalog(tools.MODULES) if PIPELINE else None
+        if self.capabilities is not None and MEMORY_BACKEND == 'text':
+            # 博士ひとり：名前の登録・人違い・同意の道具は出さない（owner.py）
+            self.capabilities.hidden = {t.id for t in tools.people.TOOLS} | {tools.memory.agree_to_notes.id}
         self.service_tools = list(tools.TOOLS)
         if self.capabilities is not None:
             bridge = self.service_bridge = SessionMCP(self.capabilities)
@@ -227,7 +246,7 @@ class Ciel(Agent):
             tools.ENV_FROM_COMMENTS[self.capabilities.loader.id] = True
             tools.ENV_FROM_COMMENTS[self.capabilities.executor.id] = True
             self.capabilities.instructions = {
-                'memory': persona.speaker_instructions,
+                'memory': speaker_text(persona),
                 'minutes': persona.minutes_voice_instructions,
                 'conversation': persona.conversation_instructions,
                 'research': persona.research_voice_instructions,
@@ -238,6 +257,9 @@ class Ciel(Agent):
             if game is not None:
                 self.capabilities.bind_external(game.tools, "game")
         self.grown = grown   # 出来事から育った好み（growth.context。会話の始めに DB から読む）
+        # 博士について覚えていることと関係（owner.py の session_memory。会話の始めに一度読み、固定の指示に置く）。
+        # {ひとり・身近な人か: 文}。毎回の返事の後ろに置くと、そのたびに計算し直して返事が遅れた（段3の測定）
+        self.owner_memory: dict[bool, str] = {}
         self._conversation_prefix_prepared = False
         self.game = game     # game_env.GameEnv（会話の始めにつないだゲームの環境。無ければ None）
         # 道具（tools/）は、会話モデルが必要なときに呼ぶ。使い方は config/prompts/ で教える
@@ -544,7 +566,7 @@ class Ciel(Agent):
             if models.LOCAL_TEST and os.environ.get('CIEL_VOICE_FAST', '1') == '1':
                 parts.append(p.voice_first_sentence)
         if SPEAKERS and (loaded is None or 'memory' in loaded):
-            parts.append(p.speaker_instructions)
+            parts.append(speaker_text(p))
         for service, prompt in [('minutes', p.minutes_voice_instructions),
                                 ('conversation', p.conversation_instructions),
                                 ('research', p.research_voice_instructions)]:
@@ -563,6 +585,8 @@ class Ciel(Agent):
             parts.append(p.singing_voice_instructions)   # 歌を聴く（singing.py。感想の言い方は聴き終えたときに渡す）
         if SPEAKERS:
             parts.append(self._presence_text(presence))
+            if self.owner_memory.get(presence in ('solo', 'close')):
+                parts.append(self.owner_memory[presence in ('solo', 'close')])
         if self._talk_text(talk):
             parts.append(self._talk_text(talk))
         # 1 つずつ、前の末尾の改行を落として空行 1 つでつなぐ（最後の本文の末尾はそのまま）
@@ -620,8 +644,14 @@ async def entrypoint(ctx: JobContext) -> None:
                     **({'mind_model': models.model('mind'), 'stt_model': models.model('stt')} if PIPELINE else {}))
     # 返事は turns.py が作らせるので、LiveKit の側でも自動で返事をしない（manual）
     # 話者の識別（speakers.py）。覚えている人は DB から読む（つなげなければ、この会話の間だけ覚える）
-    store = await speaker_store.Store.open() if SPEAKERS else None
-    book = speakers.SpeakerBook(store) if SPEAKERS else None
+    if MEMORY_BACKEND == 'postgres':
+        store = await speaker_store.Store.open() if SPEAKERS else None
+        book = speakers.SpeakerBook(store) if SPEAKERS else None
+    else:
+        import core_memory
+        import owner
+        store = await core_memory.TextStore.open() if SPEAKERS else None
+        book = owner.OwnerBook(store) if SPEAKERS else None
     if book is not None:
         await book.load()
     # シエル自身に本当にあった出来事（diary.py）。好みが育つ材料にする（growth.py）
@@ -654,13 +684,16 @@ async def entrypoint(ctx: JobContext) -> None:
                            userdata=tools.State(book=book))   # 道具（tools/）から使う会話の状態
     # ゲームの環境（game_env.py。MCP）。会話の始めにつなぎ、道具と遊び方の指示を読む（指示は会話の中で変えない）。
     # 体を受け持つのは、アプリの設定でオンにしてから。つなげなければ、ゲームの道具は無しで続ける
-    game = game_env.from_env() if PIPELINE else None
+    # 世界API（CIEL_WORLD_URL）があるときは、MCP のゲームの環境を使わず、段2の判断ループで遊ぶ（world_voice.py）
+    game = game_env.from_env() if PIPELINE and not world_voice.world_url() else None
     if game is not None and not await game.prepare():
         await game.close()
         game = None
     if game is not None:
         tools.ENV_FROM_COMMENTS.update(game.from_comments())
     agent = Ciel(growth.context(grown), game=game)
+    if book is not None and hasattr(book, 'session_memory'):
+        agent.owner_memory = await book.session_memory()   # 博士ひとりの帳簿：覚えていることを固定の指示へ（owner.py）
     session.userdata.preamble = agent.preamble
     # シエルを話させる入り口は 1 つ（mouth.py）。返事・話しかけ・議事録・歌・タッチ・声の登録・あいさつが、ここを通る
     voice = session.userdata.mouth = mouth.Mouth(session)
@@ -829,6 +862,19 @@ async def entrypoint(ctx: JobContext) -> None:
             session.on('user_input_transcribed', lambda ev: agent.game_decision.on_transcribed(ev, agent.mind.is_owner()))
             session.on('user_state_changed', agent.game_decision.on_user_state)
             ctx.add_shutdown_callback(agent.game_decision.close)
+        if world_voice.world_url():
+            # ゲーム中の博士の言葉は、段2の判断ループが話すことと世界ですることを一度に決める（world_voice.py）
+            memory = await book.greeting_context(True) if book is not None else ''
+            world = world_voice.WorldVoice(
+                world_voice.world_url(), world_instructions(agent.persona, agent.grown, memory), voice,
+                join_key=os.environ.get('CIEL_WORLD_JOIN_KEY') or None,
+                reflect_note=agent.persona.world_reflect_note, play_note=agent.persona.world_play_note,
+                # 振り返りで書いた、博士と話したくなる出来事は、中核の思い出へ
+                on_memory=lambda text: ciel_diary.add('ゲームで遊んだ', text, memory_kind='game_event', importance=4))
+            if await world.start():
+                agent.game_decision = world
+                session.on('user_input_transcribed', lambda ev: world.on_transcribed(ev, agent.mind.is_owner()))
+                ctx.add_shutdown_callback(world.close)
         voice.before_say = agent.mind.on_say   # 議事録・歌の知らせ・声の登録の一言は心が作る
         agent.mind.waiting = voice.waiting     # 切れ目を待っている知らせは、相手への返事の中で伝える
 
@@ -875,7 +921,13 @@ async def entrypoint(ctx: JobContext) -> None:
         encoder_task = asyncio.create_task(replies.load_encoder())
 
     # その人について覚えておくメモを、会話の裏で書く（notes.py。覚えている人で、お話を覚えることに同意した人だけ）
-    note_taker = notes.NoteTaker(book, agent.persona.notes_instructions, history) if book is not None and store else None
+    if book is not None and store and MEMORY_BACKEND == 'text':
+        # 博士ひとりの中核の記憶では、メモ・関係・好みを会話の終わりの 1 回の振り返りで書く（core_reflect.py、段4）
+        import core_reflect
+        note_taker = core_reflect.CoreReflector(book, store, ciel_diary, history, agent.persona.core_reflect_instructions,
+                                                agent.persona.self_instructions)
+    else:
+        note_taker = notes.NoteTaker(book, agent.persona.notes_instructions, history) if book is not None and store else None
     indexer = None
     if store is not None:
         agent.recall = recall.Recall(store, embedder)
@@ -909,7 +961,7 @@ async def entrypoint(ctx: JobContext) -> None:
     session.userdata.notes = note_taker   # 道具 remember_about_speaker が、覚えることを記録係に預ける
     # シエルがその人をどう思っているか（relationship.py）。会話の終わりに、この会話を振り返って書き直す
     relation_keeper = (relationship.RelationKeeper(book, note_taker, agent.persona.relationship_instructions, history)
-                       if note_taker is not None else None)
+                       if note_taker is not None and MEMORY_BACKEND != 'text' else None)
 
     def on_minutes(what: str) -> None:
         # シエルに一言告げさせ（config/prompts/minutes_voice.md）、アプリのボタンの表示を合わせる。
@@ -961,7 +1013,8 @@ async def entrypoint(ctx: JobContext) -> None:
             if relation_keeper is not None:
                 await relation_keeper.flush()   # メモを書いたあとで、関係を書き直す
             await ciel_diary.drain()   # 出来事を書き終えてから、好みが育つかを見る
-            await grower.flush()
+            if MEMORY_BACKEND != 'text':   # 中核の記憶では、好みも振り返りで見る
+                await grower.flush()
         # 議事録（とっている途中なら、そこまでで下書きを送る）とメモは別々なので、並べて待つ（片方の失敗で、もう片方を止めない）
         for result in await asyncio.gather(minute_taker.flush(), memories(), return_exceptions=True):
             if isinstance(result, BaseException):

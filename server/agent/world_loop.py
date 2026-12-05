@@ -1,0 +1,702 @@
+"""シエルの新しい判断ループ（docs/project/system-redesign-ja.md の段2）。文字だけで、世界API（docs/games/world-api-ja.md）を道具にして遊ぶ。
+
+- 1回の推論で「今すること」を一つと、博士へ話す言葉を決める。ゲームの種類で分岐しない。ゲームの知識は世界の説明書（/docs）から読む。
+- 動く操作は世界の側で終わるまで走り、ループは推論せずに出来事を待つ（体の中でLLMがもう一度考える2重のループをやめる）。
+- 待っている間に博士の言葉が来たら、待ちを切ってすぐ次を決める。操作は世界の側で走り続け、止めるかどうかもシエルが決める。
+- 区切り（頼みが済んだ・止めた・遊びの一回が終わった）で振り返り、作業場（world_workspace.py）を書き直して、
+  会話の履歴を捨てて作業場から始め直す（段4）。博士の頼みが無い間は、自分から遊ぶ（play）。
+- 技は自分で書くスクリプト。うまくできないと気づいたら `write_skill` で書き、`skill` で動かし、失敗したら
+  `read_skill` で読んで直す。スクリプトは世界の側の隔離された所で動く（世界の説明書の「技のスクリプト」）。
+"""
+import asyncio
+import json
+import time
+
+import httpx
+import jsonschema
+
+import models
+import world_workspace
+
+ROLE = 'mind'
+PREDICATES = ['inventory_at_least', 'near_position', 'near_player', 'block_at', 'height_at_least', 'health_at_least']
+OUTCOMES = ['done', 'cannot', 'waiting_owner']
+# 世界の出来事のうち、動く操作の待ちを切るもの（それ以外は次の決定のときにまとめて渡す）
+WAKE = {'died', 'owner_died', 'disconnected'}
+MAX_HISTORY = 40
+
+ARG = {'anyOf': [{'type': 'string'}, {'type': 'number'}, {'type': 'boolean'}]}
+
+
+def make_schema(actions, skills=(), coding=True):
+    """決定の形。動く・調べる操作の名前は、世界が出す一覧（/actions）から閉じた選択肢にする。
+    作業場に技があれば、技を動かす `skill`・中身を読む `read_skill` を足す。coding なら技を書く `write_skill` も。"""
+    names = sorted({a['name'] for a in actions}) or ['none']
+    known = sorted(set(skills))
+    skill = ([{'type': 'object', 'properties': {'kind': {'const': 'skill'}, 'name': {'enum': known},
+                                                'args': {'type': 'string'}},
+               'required': ['kind', 'name', 'args'], 'additionalProperties': False},
+              {'type': 'object', 'properties': {'kind': {'const': 'read_skill'}, 'name': {'enum': known}},
+               'required': ['kind', 'name'], 'additionalProperties': False}] if known else [])
+    if coding:
+        skill.append({'type': 'object', 'properties': {
+            'kind': {'const': 'write_skill'}, 'name': {'type': 'string'}, 'when': {'type': 'string'},
+            'args': {'type': 'array', 'items': {'type': 'string'}}, 'code': {'type': 'string'}},
+            'required': ['kind', 'name', 'when', 'args', 'code'], 'additionalProperties': False})
+    return {
+        'type': 'object',
+        'properties': {
+            'do': {'anyOf': [
+                {'type': 'object', 'properties': {'kind': {'const': 'act'}, 'action': {'enum': names},
+                                                  'args': {'type': 'array', 'items': ARG}},
+                 'required': ['kind', 'action', 'args'], 'additionalProperties': False},
+                {'type': 'object', 'properties': {'kind': {'const': 'check'}, 'predicate': {'enum': PREDICATES},
+                                                  'args': {'type': 'string'}},
+                 'required': ['kind', 'predicate', 'args'], 'additionalProperties': False},
+                {'type': 'object', 'properties': {'kind': {'const': 'stop'}},
+                 'required': ['kind'], 'additionalProperties': False},
+                {'type': 'object', 'properties': {'kind': {'const': 'wait'}, 'seconds': {'type': 'integer'}},
+                 'required': ['kind', 'seconds'], 'additionalProperties': False},
+                {'type': 'object', 'properties': {'kind': {'const': 'end'}, 'outcome': {'enum': OUTCOMES}},
+                 'required': ['kind', 'outcome'], 'additionalProperties': False},
+                *skill,
+            ]},
+            'say': {'type': 'string'},
+        },
+        'required': ['do', 'say'],
+        'additionalProperties': False,
+    }
+
+
+def _strict(schema):
+    """OpenAI の strict 形式（const は enum に）。ローカルにも同じ形を渡す。"""
+    if isinstance(schema, dict):
+        out = {k: _strict(v) for k, v in schema.items()}
+        if 'const' in out:
+            out['type'], out['enum'] = 'string', [out.pop('const')]
+        if 'enum' in out and 'type' not in out:
+            out['type'] = 'string'
+        return out
+    if isinstance(schema, list):
+        return [_strict(v) for v in schema]
+    return schema
+
+
+def response_format(schema):
+    return {'type': 'json_schema', 'json_schema': {'name': 'world_decision', 'schema': _strict(schema), 'strict': True}}
+
+
+def decode_do(d, schema):
+    jsonschema.validate(d, schema['properties']['do'])
+    if d['kind'] == 'check':
+        args = json.loads(d['args'] or '{}')
+        if not isinstance(args, dict):
+            raise ValueError('check args must be an object')
+        d['args'] = args
+    if d['kind'] == 'skill':
+        args = json.loads(d['args'] or '{}')
+        if not isinstance(args, dict):
+            raise ValueError('skill args must be an object')
+        d['args'] = args
+    if d['kind'] == 'wait' and not 1 <= d['seconds'] <= 60:
+        raise ValueError('wait seconds out of range')
+    return d
+
+
+def decode(text, schema):
+    value = json.loads(text or '')
+    jsonschema.validate(value, schema)
+    decode_do(value['do'], schema)
+    return value
+
+
+def early_do(text, schema):
+    """生成の途中で、`do` が書き終わっていればそれを返す（`say` は後ろに続く）。"""
+    at = text.find('"say"')
+    if at < 0:
+        return None
+    prefix = text[:at].rstrip()
+    if prefix.endswith(','):
+        prefix = prefix[:-1]
+    try:
+        return decode_do(json.loads(prefix + '}')['do'], schema)
+    except (ValueError, KeyError, TypeError, jsonschema.ValidationError):
+        return None
+
+
+def command_text(d):
+    return f"{d['action']}({', '.join(json.dumps(a, ensure_ascii=False) for a in d['args'])})"
+
+
+class WorldClient:
+    """世界APIの呼び手。ゲームによらず同じ。"""
+
+    def __init__(self, url, *, join_key=None):
+        self.url = url.rstrip('/')
+        self.join_key = join_key
+        self.token = None
+        self.http = httpx.AsyncClient(timeout=httpx.Timeout(40, connect=5), trust_env=False)
+
+    async def _call(self, method, path, body=None, timeout=None):
+        auth = self.token or (self.join_key if path == '/join' else None)
+        r = await self.http.request(method, self.url + path, json=body, timeout=timeout,
+                                    headers={'authorization': 'Bearer ' + auth} if auth else {})
+        try:
+            value = r.json() if r.headers.get('content-type', '').startswith('application/json') else r.text
+        except ValueError:
+            value = r.text
+        return r.status_code, value
+
+    async def docs(self):
+        status, text = await self._call('GET', '/docs')
+        if status != 200:
+            raise RuntimeError('world docs unavailable')
+        return text
+
+    async def join(self, exclude=()):
+        status, r = await self._call('POST', '/join', {'exclude': list(exclude)} if exclude else None)
+        if status != 200:
+            return None
+        self.token = r['token']
+        return r
+
+    async def leave(self):
+        if self.token:
+            await self._call('POST', '/leave')
+            self.token = None
+
+    async def observe(self):
+        return (await self._call('GET', '/observe'))[1]
+
+    async def actions(self):
+        status, r = await self._call('GET', '/actions')
+        if status != 200:
+            raise RuntimeError('world actions unavailable')
+        return r['actions']
+
+    async def act(self, action, args):
+        return await self._call('POST', '/act', {'action': action, 'args': args})
+
+    async def stop(self):
+        return await self._call('POST', '/stop')
+
+    async def run(self, skill, args):
+        return await self._call('POST', '/run', {'skill': skill, 'args': args})
+
+    async def check(self, predicate, args):
+        return await self._call('POST', '/check', {'predicate': predicate, 'args': args})
+
+    async def events(self, after, wait_ms=0):
+        status, r = await self._call('GET', f'/events?after={after}&wait_ms={wait_ms}', timeout=wait_ms / 1000 + 10)
+        if status != 200:
+            raise RuntimeError('world events unavailable')
+        return r
+
+    async def workspace_list(self):
+        return await self._call('GET', '/workspace')
+
+    async def workspace_read(self, path):
+        status, r = await self._call('GET', '/workspace/' + path)
+        if status != 200 or not isinstance(r, dict):
+            raise RuntimeError(f'workspace read failed: {status}')
+        return r
+
+    async def workspace_write(self, path, content, base_version):
+        return await self._call('PUT', '/workspace/' + path, {'content': content, 'base_version': base_version})
+
+    async def workspace_append(self, path, records):
+        return await self._call('POST', '/workspace/' + path, {'records': records})
+
+    async def close(self):
+        await self.http.aclose()
+
+
+def describe(seen):
+    """観測を短い事実の文にする（JSONの記録のまま渡さない）。"""
+    if not isinstance(seen, dict) or not seen.get('connected'):
+        return '体はまだゲームに入っていない。'
+    p = seen.get('pos') or {}
+    lines = [f"体は x={p.get('x')} y={p.get('y')} z={p.get('z')} にいる。体力 {seen.get('health')}/20、満腹 {seen.get('food')}/20。"]
+    inv = seen.get('inventory') or {}
+    lines.append('持ち物：' + ('、'.join(f'{k} {v}' for k, v in inv.items()) if inv else 'なし') + '。')
+    if seen.get('held'):
+        lines.append(f"手に {seen['held']} を持っている。")
+    owner = seen.get('owner_seen') or {}
+    if owner.get('visible'):
+        q = owner['pos']
+        lines.append(f"博士（{owner['name']}）は x={q['x']} y={q['y']} z={q['z']}、ここから {owner['distance']} ブロック。")
+    elif owner.get('name'):
+        lines.append(f"博士（{owner['name']}）は見える所にいない。")
+    players = seen.get('players') or []
+    if players:
+        lines.append('近くのプレイヤー：' + '、'.join(f"{x['name']}（{x['distance']}ブロック）" for x in players) + '。')
+    hostiles = seen.get('hostiles') or []
+    if hostiles:
+        lines.append('近くの敵：' + '、'.join(f"{x['name']}（{x['distance']}ブロック）" for x in hostiles) + '。')
+    blocks = seen.get('blocks') or {}
+    if blocks:
+        names = list(blocks)[:20] if isinstance(blocks, dict) else list(blocks)[:20]
+        lines.append('近くのブロック：' + '、'.join(map(str, names)) + '。')
+    if seen.get('night'):
+        lines.append('今は夜。')
+    return '\n'.join(lines)
+
+
+def event_fact(e, owner):
+    kind = e.get('kind')
+    if kind == 'action_done':
+        out = e.get('output') or ''
+        state = '終わった' if e.get('ok') else f"止まった（{e.get('reason') or '失敗'}）"
+        return f"操作 #{e['action_id']} が{state}。結果：{out}".strip()
+    if kind == 'skill_done':
+        return skill_fact(e)
+    if kind == 'chat':
+        who = '博士' if e.get('owner') else e.get('who')
+        return f"ゲームのチャットで {who} が言った：{e.get('text')}"
+    if kind == 'hurt':
+        return f"ダメージを受けた（{e.get('amount')}、残り {e.get('health')}）。"
+    if kind == 'died':
+        return '体が倒れた。'
+    if kind == 'owner_died':
+        return '博士が倒れた。'
+    if kind == 'body_message':
+        return f"体の自動の動きが操作を中断した：{e.get('text')}"
+    if kind in ('night', 'day'):
+        return '夜になった。' if kind == 'night' else '朝になった。'
+    if kind in ('player_joined', 'player_left'):
+        return f"{e.get('name')} が{'来た' if kind == 'player_joined' else '去った'}。"
+    return None
+
+
+def skill_fact(e):
+    """技の終わりを、次の決定へ渡す文にする（結果・誤りの行・ログ）"""
+    name = e.get('skill')
+    if e.get('ok'):
+        head = f"技「{name}」が終わった（操作{e.get('acts', 0)}回、{e.get('seconds')}秒）。戻り値：{json.dumps(e.get('result'), ensure_ascii=False)}"
+    elif e.get('cancelled'):
+        head = f"技「{name}」を途中で止めた（{e.get('error')}）。"
+    else:
+        at = f"{e['line']}行目、" if e.get('line') else ''
+        head = f"技「{name}」が失敗した（{at}{e.get('error')}。操作{e.get('acts', 0)}回）。"
+    logs = e.get('logs') or []
+    trail = e.get('trail') or []
+    steps = [f"- {t.get('action')}({', '.join(json.dumps(a, ensure_ascii=False) for a in t.get('args') or [])})："
+             f"{t.get('output') or t.get('error') or ''}{'' if t.get('ok', True) else '（失敗）'}"
+             f"{'（持ち物 ' + json.dumps(t['changed'], ensure_ascii=False) + '）' if t.get('changed') else '（持ち物の増減なし）' if 'changed' in t else ''}"
+             for t in trail]
+    return (head + ('\n技の中の操作と結果：\n' + '\n'.join(steps) if steps else '')
+            + ('\nログ：\n' + '\n'.join(logs[-10:]) if logs else ''))
+
+
+class WorldLoop:
+    """博士の言葉と世界の出来事を受けて、世界で動き、話す。
+
+    on_say(text)：話す言葉。trace(kind, **data)：記録（ベンチマーク用）。
+    learn：区切りで振り返って作業場を書く（False なら読むだけ。作業場を固定して比べるとき）。
+    reflect_note・play_note：振り返り・自分から遊ぶときに渡す文（persona の world_reflect・world_play）。
+    on_memory(text)：振り返りで書いた、博士と話したくなる出来事（中核の思い出へ）。
+    exclude：この受け持ちで使わない世界の操作（例：比べる課題で obtainItem を外す）。coding：技を書いてよいか。
+    """
+
+    def __init__(self, world, instructions, *, client=None, on_say=None, trace=None, max_steps=30, clock=time.monotonic,
+                 learn=True, reflect_note='', play_note='', on_memory=None, exclude=(), coding=True):
+        self.world = world
+        self.instructions = instructions
+        self.client = client
+        self.on_say = on_say or (lambda text: None)
+        self.trace = trace or (lambda kind, **data: None)
+        self.max_steps = max_steps
+        self.clock = clock
+        self.system = None
+        self.owner = None
+        self.history = []
+        self.inbox = []           # 博士の言葉
+        self.notes = []           # 次の決定へ渡す事実
+        self.cursor = 0
+        self.running = None       # 走っている動く操作の action_id
+        self.commands = {}        # action_id → 操作の文
+        self.heard = asyncio.Event()
+        self.last_stop = None     # (時刻, 止まったか)
+        self.last_end = None      # (時刻, outcome)
+        self._rest = None         # 前の決定の、話す言葉の生成
+        self.steps = 0
+        self.learn = learn
+        self.reflect_note = reflect_note
+        self.play_note = play_note
+        self.on_memory = on_memory or (lambda text: None)
+        self.book = world_workspace.Workbook()
+        self.actions = []
+        self.docs = ''
+        self.proven = set()       # この区切りで世界が true と答えた check_id
+        self.evidence = []        # この区切りの check_id
+        self.since_reflect = 0    # 前の振り返りからの決定の数
+        self.skill_run = (None, 0)   # 続けて選んだ技（名前と引数）と回数
+        self.exclude = list(exclude)
+        self.coding = coding
+        self.running_skill = None    # 走っている技の (run_id, 名前)
+
+    async def open(self):
+        joined = await self.world.join(self.exclude)
+        if not joined:
+            raise RuntimeError('world_busy')
+        self.owner = joined.get('owner')
+        self.docs = await self.world.docs()
+        self.actions = await self.world.actions()
+        await self._load_workspace()
+        self.trace('world_joined', world=joined.get('world'), knowledge=len(self.book.items),
+                   skills=len(self.book.skills), places=len(self.book.places))
+
+    async def _load_workspace(self):
+        """作業場を読み、固定の指示と決定の形を組み直す（会話の始めと、振り返りのあと）"""
+        try:
+            self.book = await world_workspace.load(self.world)
+        except Exception as e:
+            self.trace('workspace_unreadable', error=type(e).__name__)
+            self.book = world_workspace.Workbook()
+        names = {a['name'] for a in self.actions}
+        self.book.skills = [s for s in self.book.skills if world_workspace.skill_name_ok(s.name, names)]
+        text = world_workspace.render(self.book)
+        system =self.instructions.replace('{docs}', self.docs)
+        self.system = system.replace('{workspace}', text) if '{workspace}' in system else system
+        self._reschema()
+
+    def _reschema(self):
+        self.schema = make_schema(self.actions, [s.name for s in self.book.skills], self.coding and self.book.available)
+        self.format = response_format(self.schema)
+
+    async def prepare(self):
+        """固定の指示（人格と説明書）を推論サーバーに先に読ませる。依頼の時計が動く前に1回だけ。"""
+        client = self.client or models.client_for(ROLE, models.create_client(ROLE))
+        started = time.monotonic()
+        await client.chat.completions.create(**models.options(
+            ROLE, model=models.model(ROLE), max_tokens=1,
+            messages=[{'role': 'system', 'content': self.system}, {'role': 'user', 'content': 'SYSTEM: 準備'}]))
+        self.trace('model_prepare', seconds=round(time.monotonic() - started, 3))
+
+    def hear(self, text):
+        """博士の言葉。待っている操作より先に扱う。"""
+        self.inbox.append(text)
+        self.heard.set()
+
+    async def _drain(self, wait_ms=0):
+        r = await self.world.events(self.cursor, wait_ms)
+        for e in r['events']:
+            self.trace('world_event', event=e)
+            if e.get('kind') == 'chat' and e.get('owner'):
+                self.inbox.append(e.get('text') or '')
+                continue
+            if e.get('kind') == 'action_done' and e.get('action_id') == self.running:
+                self.running = None
+            if e.get('kind') == 'skill_done' and self.running_skill and e.get('run_id') == self.running_skill[0]:
+                self.running_skill = None
+            if e.get('in_skill') or e.get('kind') == 'skill_started':
+                continue   # 技の中の操作は、技の終わりにまとめて知らせる
+            fact = event_fact(e, self.owner)
+            if fact:
+                self.notes.append(fact)
+        self.cursor = r['next']
+        return r['events']
+
+    async def _wait(self, until, seconds=None):
+        """until(events) が真になるか、博士の言葉か、期限まで。推論はしない。"""
+        deadline = None if seconds is None else self.clock() + seconds
+        while True:
+            if self.inbox:
+                return 'heard'
+            left = None if deadline is None else deadline - self.clock()
+            if left is not None and left <= 0:
+                return 'timeout'
+            self.heard.clear()
+            poll = asyncio.ensure_future(self._drain(int(min(15, left if left is not None else 15) * 1000)))
+            woke = asyncio.ensure_future(self.heard.wait())
+            try:
+                done, _ = await asyncio.wait({poll, woke}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                # Also when the loop itself is cancelled: leave no request running unread.
+                woke.cancel()
+                if not poll.done():
+                    poll.cancel()
+                    await asyncio.gather(poll, return_exceptions=True)
+            if poll not in done:
+                return 'heard'
+            events = poll.result()
+            if until(events) or any(e.get('kind') in WAKE for e in events):
+                return 'event'
+
+    def _message(self, seen):
+        parts = []
+        if self.notes:
+            parts.append('SYSTEM: ' + '\n'.join(self.notes))
+            self.notes = []
+        parts.append('SYSTEM: ' + describe(seen))
+        if self.running is not None:
+            parts.append(f'SYSTEM: 操作 #{self.running}（{self.commands.get(self.running, "")}）はまだ動いている。止めるときは stop。')
+        if self.running_skill is not None:
+            parts.append(f'SYSTEM: 技「{self.running_skill[1]}」はまだ動いている。止めるときは stop。')
+        for text in self.inbox:
+            parts.append('博士：' + text)
+        self.inbox = []
+        return '\n\n'.join(parts)
+
+    async def _decide(self, message):
+        """決める。`do` が書けた時点で返し、話す言葉は続きの生成を待つ rest で受け取る。"""
+        if self._rest is not None:
+            await asyncio.gather(self._rest, return_exceptions=True)   # 前の返事を履歴へ入れ終える
+        self.history.append({'role': 'user', 'content': message})
+        self.history = self.history[-MAX_HISTORY:]
+        while self.history and self.history[0]['role'] != 'user':
+            self.history.pop(0)
+        messages = [{'role': 'system', 'content': self.system}, *self.history]
+        client = self.client or models.client_for(ROLE, models.create_client(ROLE))
+        started = time.monotonic()
+        self.trace('model_request', role=ROLE, model=models.model(ROLE))
+        stream = await client.chat.completions.create(**models.options(
+            ROLE, model=models.model(ROLE), messages=messages, response_format=self.format,
+            max_tokens=4000 if self.coding else 400, temperature=0.2, stream=True, stream_options={'include_usage': True}))
+        ready = asyncio.get_running_loop().create_future()
+
+        async def consume():
+            text, usage = '', None
+            try:
+                async for chunk in stream:
+                    if getattr(chunk, 'usage', None) is not None:
+                        usage = chunk.usage
+                    if chunk.choices and chunk.choices[0].delta.content:
+                        text += chunk.choices[0].delta.content
+                        if not ready.done() and (d := early_do(text, self.schema)) is not None:
+                            self.trace('model_do', seconds=round(time.monotonic() - started, 3))
+                            ready.set_result(d)
+            finally:
+                await stream.close()
+            models.record(ROLE, models.model(ROLE), usage)
+            self.trace('model_response', seconds=round(time.monotonic() - started, 3))
+            self.history.append({'role': 'assistant', 'content': text})
+            try:
+                decision = decode(text, self.schema)
+            except (ValueError, jsonschema.ValidationError):
+                self.notes.append('決定の形が読めなかった。決まった形で一つ書き直す。')
+                if not ready.done():
+                    ready.set_result(None)
+                return ''
+            if not ready.done():
+                ready.set_result(decision['do'])
+            return decision['say']
+
+        rest = self._rest = asyncio.create_task(consume())
+        await asyncio.wait({ready, rest}, return_when=asyncio.FIRST_COMPLETED)
+        if not ready.done():
+            rest.result()   # the stream failed before `do`: raise it
+        return ready.result(), rest
+
+    async def _speak(self, rest):
+        say = await rest
+        if say and say.strip():
+            self.trace('say', text=say)
+            self.on_say(say)
+
+    async def _do(self, d):
+        kind = d['kind']
+        if kind == 'act':
+            command = command_text(d)
+            status, r = await self.world.act(d['action'], d['args'])
+            if status not in (200, 202):
+                self.trace('world_refused', command=command, result=r)
+                self.notes.append(f"操作 {command} は受け付けられなかった：{r.get('error') if isinstance(r, dict) else r} {r.get('detail', '') if isinstance(r, dict) else ''}".strip())
+                return
+            if r.get('query'):
+                self.trace('world_query', command=command)
+                self.notes.append(f"{command} の答え：{r.get('output')}")
+                return
+            self.trace('world_act', command=command, action_id=r['action_id'])
+            self.commands[r['action_id']] = command
+            self.running = r['action_id']
+            action = r['action_id']
+            await self._wait(lambda events: any(e.get('kind') == 'action_done' and e.get('action_id') == action for e in events))
+        elif kind == 'check':
+            status, r = await self.world.check(d['predicate'], d['args'])
+            self.trace('world_check', result=r)
+            if status != 200:
+                self.notes.append(f"確かめられなかった：{r.get('error') if isinstance(r, dict) else r}")
+            else:
+                result = {True: '正しい', False: '違う', 'unknown': '分からない'}.get(r['result'], r['result'])
+                if r.get('check_id'):
+                    self.evidence.append(r['check_id'])
+                    if r['result'] is True:
+                        self.proven.add(r['check_id'])
+                self.notes.append(f"確かめた（{r['predicate']}、確かめの番号 {r.get('check_id', '')}）：{result}。"
+                                  f"見えたこと：{json.dumps(r.get('observed'), ensure_ascii=False)}")
+        elif kind == 'stop':
+            status, r = await self.world.stop()
+            stopped = status == 200 and r.get('stopped')
+            self.last_stop = (time.time(), bool(stopped))
+            self.trace('world_stop', result=r)
+            self.running = None
+            self.running_skill = None
+            await self._drain()
+            self.notes.append('体は止まった。' if stopped else '体を止められなかった。')
+        elif kind == 'wait':
+            await self._wait(lambda events: False, d['seconds'])
+        elif kind == 'skill':
+            await self._skill(d['name'], d['args'])
+        elif kind == 'read_skill':
+            await self._read_skill(d['name'])
+        elif kind == 'write_skill':
+            await self._write_skill(d)
+        if kind != 'skill':
+            self.skill_run = (None, 0)
+
+    async def _skill(self, name, args):
+        """作業場の技を動かし、終わり（skill_done）か博士の言葉まで待つ"""
+        key = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+        last, times = self.skill_run
+        times = times + 1 if last == key else 1
+        self.skill_run = (key, times)
+        if times >= world_workspace.SKILL_REPEAT:
+            self.trace('skill_repeated', name=name, times=times)
+            self.notes.append(f'技「{name}」を同じ引数で{times}回続けて選んだので、今回は動かさなかった。'
+                              '結果が変わらないなら、read_skill で中身を読んで直すか、操作を一つずつ選ぶ。')
+            return
+        status, r = await self.world.run(name, args)
+        if status != 202:
+            self.trace('world_refused', skill=name, result=r)
+            detail = r.get('detail', '') if isinstance(r, dict) else ''
+            self.notes.append(f"技「{name}」は動かせなかった：{r.get('error') if isinstance(r, dict) else r} {detail}".strip())
+            return
+        run_id = r['run_id']
+        self.trace('skill', name=name, args=args, run_id=run_id)
+        self.running_skill = (run_id, name)
+        await self._wait(lambda events: any(e.get('kind') == 'skill_done' and e.get('run_id') == run_id for e in events))
+
+    async def _read_skill(self, name):
+        r = await self.world.workspace_read(world_workspace.skill_path(name))
+        self.trace('skill_read', name=name)
+        code = r.get('content')
+        self.notes.append(f'技「{name}」の中身（行番号つき）：\n' + '\n'.join(f'{n:>3}| {line}' for n, line in enumerate(
+            (code or '').splitlines(), 1)) if code else f'技「{name}」は作業場に無い。')
+
+    async def _write_skill(self, d):
+        """技を書く・直す。世界の側が文法を確かめ、誤りなら断る"""
+        name = (d.get('name') or '').strip().removesuffix('.js')
+        if not world_workspace.skill_name_ok(name, {a['name'] for a in self.actions}):
+            self.trace('skill_written', name=name, rewrite=False, ok=False, lines=0, error='bad_name')
+            self.notes.append(f'技の名前「{name}」は使えない。英小文字・数字・_ の3〜40文字で、操作の名前と違う名前にする。')
+            return
+        path = world_workspace.skill_path(name)
+        code = world_workspace.skill_code(d.get('when', ''), [a.strip() for a in d.get('args', []) if a.strip()], d.get('code', ''))
+        current = await self.world.workspace_read(path)
+        status, r = await self.world.workspace_write(path, code, current.get('version'))
+        old = current.get('content') is not None
+        self.trace('skill_written', name=name, rewrite=old, ok=status == 200, lines=code.count('\n'),
+                   error=None if status == 200 else (r.get('detail') or r.get('error')) if isinstance(r, dict) else status)
+        if status != 200:
+            detail = (r.get('detail') or r.get('error')) if isinstance(r, dict) else status
+            self.notes.append(f'技「{name}」は書けなかった：{detail}')
+            return
+        when, args = world_workspace.skill_info(code)
+        skill = next((s for s in self.book.skills if s.name == name), None)
+        if skill is None:
+            self.book.skills.append(world_workspace.Skill(name, when, args, path))
+        else:
+            skill.when, skill.args = when, args
+        self.book.versions[path] = r.get('version')
+        self._reschema()
+        self.notes.append(f'技「{name}」を{"直した" if old else "書いた"}。skill で名前と引数（JSON）を渡すと動く。')
+
+    async def run(self, max_steps=None):
+        """博士の言葉か出来事が来るたびに決める。end を選んだら、次の言葉まで返る。"""
+        self.steps = 0
+        while self.steps < (max_steps or self.max_steps):
+            if not self.inbox and not self.notes and self.running is None and self.running_skill is None and self.last_end is not None:
+                return self.last_end[1]
+            seen = await self.world.observe()
+            d, rest = await self._decide(self._message(seen))
+            self.steps += 1
+            self.since_reflect += 1
+            if d is None:
+                await rest
+                continue
+            self.trace('decision', do=d)
+            if d['kind'] == 'end':
+                await self._speak(rest)
+                self.last_end = (time.time(), d['outcome'])
+                if self.running is not None:
+                    # 動いている操作（ついて行くなど）は世界の側で続く。次は博士の言葉か、その終わりで起きる
+                    action = self.running
+                    await self._wait(lambda events: any(e.get('kind') == 'action_done' and e.get('action_id') == action for e in events))
+                    continue
+                if self.running_skill is not None:
+                    run_id = self.running_skill[0]
+                    await self._wait(lambda events: any(e.get('kind') == 'skill_done' and e.get('run_id') == run_id for e in events))
+                    continue
+                if not self.inbox:
+                    return d['outcome']
+                continue
+            self.last_end = None
+            # 体は、話す言葉を書き終えるのを待たずに動く
+            speaking = asyncio.create_task(self._speak(rest))
+            try:
+                await self._do(d)
+            finally:
+                await speaking
+            if d['kind'] == 'stop':
+                # 止まったら、博士の次の言葉まで待つ（止まった知らせは、そのとき一緒に渡す）
+                return 'stopped'
+        return 'step_budget'
+
+    async def play(self, max_steps=12):
+        """博士の頼みが無い間、自分で選んだことを一回して end まで進める（長くても max_steps 回の決定で区切る）"""
+        self.last_end = None
+        self.notes.append(self.play_note or '博士の頼みは今は無い。好きに遊んでよい。')
+        self.trace('play')
+        return await self.run(max_steps)
+
+    async def reflect(self):
+        """区切りの振り返り。作業場と思い出を書き、会話の履歴を捨てて作業場から始め直す。
+        書くことが無い・learn が偽なら、履歴を捨てるだけ。戻り値は world_workspace.Applied か None"""
+        if self._rest is not None:
+            await asyncio.gather(self._rest, return_exceptions=True)
+        applied = None
+        if self.learn and self.book.available and self.since_reflect and self.history:
+            schema = world_workspace.reflection_schema()
+            message = 'SYSTEM: ' + (self.notes and '\n'.join(self.notes) + '\n\n' or '') + (self.reflect_note or '振り返る。')
+            messages = [{'role': 'system', 'content': self.system}, *self.history, {'role': 'user', 'content': message}]
+            client = self.client or models.client_for(ROLE, models.create_client(ROLE))
+            started = time.monotonic()
+            self.trace('model_request', role=ROLE, model=models.model(ROLE), purpose='reflect')
+            r = await client.chat.completions.create(**models.options(
+                ROLE, model=models.model(ROLE), messages=messages, max_tokens=3000, temperature=0.2,
+                response_format={'type': 'json_schema', 'json_schema': {
+                    'name': 'world_reflection', 'schema': _strict(schema), 'strict': True}}))
+            models.record(ROLE, models.model(ROLE), getattr(r, 'usage', None))
+            self.trace('model_response', seconds=round(time.monotonic() - started, 3), purpose='reflect')
+            try:
+                value = json.loads(r.choices[0].message.content or '')
+                jsonschema.validate(value, schema)
+            except (ValueError, jsonschema.ValidationError) as e:
+                self.trace('reflect_unreadable', error=type(e).__name__, finish=r.choices[0].finish_reason,
+                           chars=len(r.choices[0].message.content or ''))
+                value = None
+            if value is not None:
+                applied = world_workspace.merge(self.book, value, proven=self.proven)
+                await world_workspace.save(self.world, self.book, applied, evidence=list(self.evidence))
+                self.trace('reflect', added=applied.added, changed=applied.changed, downgraded=applied.downgraded,
+                           places=applied.places, conflicts=applied.conflicts, memory=bool(applied.memory))
+                if applied.memory:
+                    self.on_memory(applied.memory)
+        self.history, self.notes = [], []
+        self.proven, self.evidence = set(), []
+        self.since_reflect = 0
+        self.commands = {k: v for k, v in self.commands.items() if k == self.running}
+        await self._load_workspace()
+        return applied
+
+    async def wait_for_owner(self):
+        """end のあと、博士の次の言葉か世界の出来事まで推論せずに待つ。"""
+        await self._wait(lambda events: any(e.get('kind') in WAKE for e in events))
+
+    async def close(self):
+        try:
+            await self.world.stop()
+            await self.world.leave()
+        finally:
+            await self.world.close()

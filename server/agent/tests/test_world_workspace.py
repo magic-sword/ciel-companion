@@ -1,0 +1,189 @@
+"""作業場の読み書き・振り返り・技・自分から遊ぶ（world_workspace.py、world_loop.py の段4）"""
+import asyncio
+import hashlib
+import json
+import unittest
+
+import world_loop
+import world_workspace as ws
+from tests.test_world_loop import FakeModel, FakeWorld, act, check, end
+
+
+class WorkspaceWorld(FakeWorld):
+    def __init__(self, files=None):
+        super().__init__()
+        self.files = dict(files or {})
+
+    async def workspace_list(self):
+        return 200, {'files': [{'path': p, 'bytes': len(c)} for p, c in self.files.items()]}
+
+    async def workspace_read(self, path):
+        c = self.files.get(path)
+        return {'path': path, 'content': c, 'version': hashlib.sha256(c.encode()).hexdigest() if c is not None else None}
+
+    async def workspace_write(self, path, content, base):
+        current = (await self.workspace_read(path))['version']
+        if current != base:
+            return 409, {'error': 'conflict'}
+        self.files[path] = content
+        return 200, {'version': hashlib.sha256(content.encode()).hexdigest()}
+
+    async def workspace_append(self, path, records):
+        self.files[path] = self.files.get(path, '') + ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in records)
+        return 200, {'appended': len(records)}
+
+    async def run(self, skill, args):
+        self.runs = getattr(self, 'runs', []) + [(skill, args)]
+        if f'game/skills/{skill}.js' not in self.files:
+            return 404, {'error': 'no_skill'}
+        return 202, {'run_id': len(self.runs), 'status': 'running'}
+
+
+def reflection(**kw):
+    base = {'knowledge_add': [], 'knowledge_change': [], 'places': [], 'episode': '', 'memory': ''}
+    base.update(kw)
+    return base
+
+
+class MergeTests(unittest.TestCase):
+    def test_verified_needs_a_check_the_world_said_true(self):
+        book = ws.Workbook(items=[ws.Item('木', '原木は斧で早く取れる', 'hypothesis')], available=True)
+        r = reflection(knowledge_add=[{'topic': '道具', 'text': '石のつるはしは丸石3と棒2', 'tag': 'verified', 'check_id': 'c-ok'},
+                                      {'topic': '道具', 'text': '作業台は板4', 'tag': 'verified', 'check_id': 'c-made-up'}],
+                       knowledge_change=[{'id': 'K1', 'tag': 'refuted', 'check_id': ''}, {'id': 'K9', 'tag': 'fact', 'check_id': ''}])
+        out = ws.merge(book, r, proven={'c-ok'}, today='2026-12-04')
+        self.assertEqual((out.added, out.changed, out.downgraded), (2, 1, 1))
+        self.assertEqual([(i.tag, i.check) for i in book.items],
+                         [('refuted', ''), ('verified', 'c-ok'), ('hypothesis', '')])
+        text = ws.render_knowledge(book.items)
+        self.assertEqual([(i.topic, i.text, i.tag, i.check) for i in ws.parse_knowledge(text)],
+                         [(i.topic, i.text, i.tag, i.check) for i in book.items])
+
+    def test_skill_files_carry_when_and_args_in_their_first_lines(self):
+        code = ws.skill_code('木を集めるとき', ['count'], '// when: 古い\nasync function main(args) {\n  return 1;\n}')
+        self.assertTrue(code.startswith('// when: 木を集めるとき\n// args: count\nasync function main'))
+        self.assertEqual(ws.skill_info(code), ('木を集めるとき', ['count']))
+        self.assertTrue(ws.skill_name_ok('get_logs', {'collectBlocks'}))
+        self.assertFalse(ws.skill_name_ok('collectblocks', {'collectBlocks'}))
+        self.assertFalse(ws.skill_name_ok('木を集める', set()))
+
+
+class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    def make(self, decisions, files=None, **kw):
+        world, model = WorkspaceWorld(files), FakeModel(decisions)
+        loop = world_loop.WorldLoop(world, '指示\n{docs}\n作業場：\n{workspace}', client=model,
+                                    reflect_note='振り返る。', play_note='好きに遊ぶ。', **kw)
+        return world, model, loop
+
+    async def test_reflection_writes_the_workspace_and_starts_again_from_it(self):
+        memories = []
+        world, model, loop = self.make([act('collectBlocks', 'oak_log', 4), check('oak_log', 4), end('done', '集めた'),
+                                        reflection(knowledge_add=[{'topic': '木', 'text': '原木は森で集まる', 'tag': 'verified', 'check_id': 'c1'}],
+                                                   places=[{'name': '森', 'x': 5, 'y': 64, 'z': 5, 'note': ''}],
+                                                   episode='原木を4つ集めた', memory='マイクラで初めて原木を集めた')],
+                                       on_memory=memories.append)
+        await loop.open()
+        self.assertIn('知っていること：まだ無い。', loop.system)
+        loop.hear('原木を4つ集めて')
+        task = asyncio.create_task(loop.run())
+        await asyncio.sleep(0.05)
+        world.inventory['oak_log'] = 4
+        world.push('action_done', action_id=1, ok=True, output='collected')
+        self.assertEqual(await asyncio.wait_for(task, 5), 'done')
+        applied = await loop.reflect()
+        self.assertEqual((applied.added, applied.downgraded, applied.places), (1, 0, 1))
+        self.assertIn('[verified c1] 原木は森で集まる', world.files['game/KNOWLEDGE.md'])
+        self.assertEqual(json.loads(world.files['world/places.json'])['森']['x'], 5)
+        self.assertIn('原木を4つ集めた', world.files['world/EPISODES.jsonl'])
+        self.assertEqual(memories, ['マイクラで初めて原木を集めた'])
+        self.assertIn('振り返る。', model.seen[-1])
+        self.assertEqual(loop.history, [])
+        self.assertIn('K1 [verified] 木：原木は森で集まる', loop.system)
+        self.assertIn('- 森：x=5', loop.system)
+
+    async def test_without_learning_the_workspace_is_only_read(self):
+        world, model, loop = self.make([end('done')], learn=False,
+                                       files={'game/KNOWLEDGE.md': '## 木\n- [fact] 原木は木から取れる\n'})
+        await loop.open()
+        self.assertIn('K1 [fact] 木：原木は木から取れる', loop.system)
+        loop.hear('何か')
+        await loop.run()
+        self.assertIsNone(await loop.reflect())
+        self.assertEqual(len(model.seen), 1)
+        self.assertEqual(set(world.files), {'game/KNOWLEDGE.md'})
+
+    async def test_a_written_skill_can_be_run_at_once_and_reports_its_result(self):
+        write = {'do': {'kind': 'write_skill', 'name': 'get_logs', 'when': '原木を集めるとき', 'args': ['count'],
+                         'code': "async function main(args) {\n  return await act('collectBlocks', 'oak_log', args.count);\n}"}, 'say': ''}
+        run = {'do': {'kind': 'skill', 'name': 'get_logs', 'args': '{"count": 4}'}, 'say': ''}
+        world, model, loop = self.make([write, run, end('done')])
+        await loop.open()
+        self.assertNotIn('"skill"', json.dumps(loop.schema))
+        loop.hear('原木を4つ集めて')
+        task = asyncio.create_task(loop.run())
+        while not getattr(world, 'runs', None):
+            await asyncio.sleep(0.01)
+        self.assertTrue(world.files['game/skills/get_logs.js'].startswith('// when: 原木を集めるとき\n// args: count\n'))
+        self.assertIn('get_logs', json.dumps(loop.schema))
+        self.assertEqual(world.runs, [('get_logs', {'count': 4})])
+        world.push('action_done', action_id=1, ok=True, output='collected', in_skill=1)
+        world.push('skill_done', run_id=1, skill='get_logs', ok=True, result={'ok': True}, acts=1, seconds=3.2, logs=['4つ'])
+        self.assertEqual(await asyncio.wait_for(task, 5), 'done')
+        self.assertIn('技「get_logs」を書いた。', model.seen[1])
+        self.assertIn('技「get_logs」が終わった（操作1回、3.2秒）。戻り値：{"ok": true}', model.seen[2])
+        self.assertIn('ログ：\n4つ', model.seen[2])
+        self.assertNotIn('collected', model.seen[2])   # 技の中の操作は、技の終わりにまとめて知らせる
+
+    async def test_a_failed_skill_is_read_and_fixed(self):
+        broken = "// when: 試す\n// args: \nasync function main() {\n  missing();\n}\n"
+        run = {'do': {'kind': 'skill', 'name': 'try_it', 'args': '{}'}, 'say': ''}
+        fix = {'do': {'kind': 'write_skill', 'name': 'try_it', 'when': '試す', 'args': [], 'code': 'async function main() {\n  return 1;\n}'}, 'say': ''}
+        world, model, loop = self.make([run, {'do': {'kind': 'read_skill', 'name': 'try_it'}, 'say': ''}, fix, end('done')],
+                                       files={'game/skills/try_it.js': broken})
+        await loop.open()
+        self.assertIn('- try_it()：試す', loop.system)
+        loop.hear('試して')
+        task = asyncio.create_task(loop.run())
+        while not getattr(world, 'runs', None):
+            await asyncio.sleep(0.01)
+        world.push('skill_done', run_id=1, skill='try_it', ok=False, error='missing is not defined', line=4, acts=0,
+                   trail=[{'action': 'craftRecipe', 'args': ['stone_pickaxe', 1], 'ok': True, 'output': 'You do not have the resources'}])
+        await asyncio.wait_for(task, 5)
+        self.assertIn('技「try_it」が失敗した（4行目、missing is not defined。操作0回）。', model.seen[1])
+        self.assertIn('技の中の操作と結果：\n- craftRecipe("stone_pickaxe", 1)：You do not have the resources', model.seen[1])
+        self.assertIn('  4|   missing();', model.seen[2])
+        self.assertIn('技「try_it」を直した。', model.seen[3])
+        self.assertIn('return 1;', world.files['game/skills/try_it.js'])
+
+    async def test_a_bad_skill_name_is_refused_and_the_same_run_three_times_is_not_repeated(self):
+        bad = {'do': {'kind': 'write_skill', 'name': 'collectblocks', 'when': '', 'args': [], 'code': 'async function main() {}'}, 'say': ''}
+        run = {'do': {'kind': 'skill', 'name': 'get_logs', 'args': '{"count": 1}'}, 'say': ''}
+        world, model, loop = self.make([bad, run, run, run, end('done')], files={'game/skills/get_logs.js': "// when: 原木を集めるとき\n// args: count\nasync function main(args) {\n  return await act('collectBlocks', 'oak_log', args.count);\n}\n"})
+        await loop.open()
+        loop.hear('木を集めて')
+        task = asyncio.create_task(loop.run())
+        for n in (1, 2):
+            while len(getattr(world, 'runs', [])) < n:
+                await asyncio.sleep(0.01)
+            world.push('skill_done', run_id=n, skill='get_logs', ok=True, result=None, acts=1)
+        await asyncio.wait_for(task, 5)
+        self.assertIn('技の名前「collectblocks」は使えない', model.seen[1])
+        self.assertEqual(len(world.runs), 2)
+        self.assertIn('同じ引数で3回続けて選んだので、今回は動かさなかった', model.seen[4])
+        self.assertNotIn('game/skills/collectblocks.js', world.files)
+
+    async def test_play_starts_with_the_play_note_and_the_owner_comes_first(self):
+        world, model, loop = self.make([act('collectBlocks', 'oak_log', 1), end('done'), end('done')])
+        await loop.open()
+        task = asyncio.create_task(loop.play())
+        await asyncio.sleep(0.05)
+        self.assertIn('好きに遊ぶ。', model.seen[0])
+        loop.hear('ちょっと来て')
+        await asyncio.sleep(0.05)
+        world.push('action_done', action_id=1, ok=True, output='')
+        self.assertEqual(await asyncio.wait_for(task, 5), 'done')
+        self.assertIn('博士：ちょっと来て', model.seen[1])
+
+
+if __name__ == '__main__':
+    unittest.main()

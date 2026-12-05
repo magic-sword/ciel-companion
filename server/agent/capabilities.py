@@ -43,6 +43,7 @@ class CapabilityCatalog:
         self.allowed: set[str] = set()
         self.exposed: set[str] = set()
         self.disabled: set[str] = set()
+        self.hidden: set[str] = set()   # 出さない道具（博士ひとりのときの人の道具。agent.py）
         self.functions = {}
         self.schemas = {}
         self.issued = {}
@@ -165,7 +166,7 @@ class CapabilityCatalog:
         """Called after origin/ownership filters, on every inference including tool continuations."""
         controls = {self.loader.id, self.executor.id}
         self.functions = {t.id: t for t in eligible if t.id not in controls}
-        self.allowed = {t.id for t in eligible if t.id not in controls
+        self.allowed = {t.id for t in eligible if t.id not in controls and t.id not in self.hidden
                         and self.service_for(t.id) not in self.disabled}
         for fn in eligible:
             if fn.id in self.allowed and getattr(fn, 'info', None) is not None:

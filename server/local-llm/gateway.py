@@ -1,4 +1,8 @@
-"""Loopback OpenAI API ingress: bound and resize inline images before inference."""
+"""Loopback OpenAI API ingress: bound and resize inline images before inference.
+
+With a token ban list (supervisor's LOCAL_LLM_BAN_FILE), every chat request is sent with those tokens
+disabled, so Japanese replies cannot pick characters Japanese does not use. `X-Ciel-Token-Ban: off` skips it
+for measurements."""
 import base64
 import binascii
 import io
@@ -116,7 +120,21 @@ def prepare(body, max_edge):
             count += 1
     return count
 
-def create_server(host, port, upstream_port, *, max_edge=256, parallel=2):
+def ban_tokens(body, banned):
+    """Never sample the banned token ids; the request's own logit_bias entries keep their values."""
+    bias = body.get('logit_bias')
+    if isinstance(bias, dict):
+        pairs = [[int(k) if str(k).isdigit() else k, v] for k, v in bias.items()]
+    elif isinstance(bias, list):
+        pairs = list(bias)
+    elif bias is None:
+        pairs = []
+    else:
+        raise ValueError('Invalid logit_bias')
+    given = {p[0] for p in pairs if isinstance(p, list) and p and isinstance(p[0], int)}
+    body['logit_bias'] = pairs + [[i, False] for i in banned if i not in given]
+
+def create_server(host, port, upstream_port, *, max_edge=256, parallel=2, banned=()):
     if not 32 <= max_edge <= 4096:
         raise ValueError('LOCAL_LLM_IMAGE_MAX_EDGE must be between 32 and 4096')
     admission = Admission(parallel)
@@ -184,6 +202,8 @@ def create_server(host, port, upstream_port, *, max_edge=256, parallel=2):
                 if self.command == 'POST' and path.path.rstrip('/') == '/v1/chat/completions':
                     body = json.loads(data or b'{}')
                     images = prepare(body, max_edge)
+                    if banned and self.headers.get('X-Ciel-Token-Ban', 'on') != 'off':
+                        ban_tokens(body, banned)
                     if body.get('stream'):
                         # Keep upstream disconnect checks alive during prefill.
                         body['return_progress'] = True

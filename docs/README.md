@@ -96,6 +96,7 @@
 | 資料 | このファイルが所有する内容 |
 |---|---|
 | [services/local-stt-ja.md](services/local-stt-ja.md) | CPU音声認識のアダプター、途中/確定結果、モデル配置と評価方法。 |
+| [services/core-memory-ja.md](services/core-memory-ja.md) | 博士ひとりの中核の記憶（再設計の段3・段4）。テキストの正本・SQLiteの索引・書く係の振り返り・声の扱い・PostgreSQLからの移し方。 |
 | [services/shared-memory-ja.md](services/shared-memory-ja.md) | 本人確認・保存同意・DBスコープ、共有記憶と競合・忘却の実装契約。 |
 | [services/people-memory-ja.md](services/people-memory-ja.md) | 利用者による人物・声・メモの登録、訂正、参照、削除の操作。 |
 | [services/associative-memory-ja.md](services/associative-memory-ja.md) | 長期記憶・短期記憶を関連性で検索し、会話とゲームの出来事を結び付けて思い出す仕組みの設計案と、評価・移行段階・採用条件。 |
@@ -113,6 +114,7 @@
 | [games/game-environment-mcp-design-ja.md](games/game-environment-mcp-design-ja.md) | 環境を追加するためのMCP接続・profile・観測・所有権・通知。 |
 | [games/game-work-contract-ja.md](games/game-work-contract-ja.md) | ゲーム非依存の依頼・予算・判断・取消・work状態の契約。 |
 | [games/body-command-lifecycle-ja.md](games/body-command-lifecycle-ja.md) | 低水準の体の命令、世代・切替・後片付け・停止確認。 |
+| [games/world-api-ja.md](games/world-api-ja.md) | 中核がゲームを動かすHTTPの約束（再設計の段1）。窓口・受け持ち・操作・出来事・確かめ・作業場とMinecraftでの実装状況。 |
 
 ## Minecraft
 

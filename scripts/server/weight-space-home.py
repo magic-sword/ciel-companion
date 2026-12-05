@@ -21,8 +21,9 @@ FILES = ['server/benchmark/weight_space.py', 'server/benchmark/weight_space/suit
          'server/benchmark/weight_space/failure-loop-suite.json',
          'server/benchmark/weight_space/topic-loop-suite.json',
          'server/benchmark/weight_space/stream-replay-suite.json',
+         'server/benchmark/weight_space/body-suite.json',
          'server/benchmark/weight_space/conditions.example.json'] + [
-             'server/agent/config/prompts/' + p + '.md' for p in ('character','ciel_self','app','tool_discovery','game')]
+             'server/agent/config/prompts/' + p + '.md' for p in ('character','ciel_self','app','tool_discovery','game','touch','reply_frame')]
 
 
 def remote(code, capture=False):
@@ -46,6 +47,7 @@ def main():
     p.add_argument('--failure-loop', action='store_true', help='Run failure/topic fixation probes (120 seconds per case)')
     p.add_argument('--topic-loop', action='store_true', help='Run multi-turn casual topic fixation probes')
     p.add_argument('--stream-replay', action='store_true', help='Run stream-derived task-switch probes')
+    p.add_argument('--body', action='store_true', help='Run body honesty cases (claimed actions/perceptions without a body)')
     p.add_argument('--topic-state', action='store_true', help='Run all paired state/reply diagnostic cases')
     p.add_argument('--assessment-only', action='store_true', help='With topic-state: separate reading-task follow-up')
     p.add_argument('--ablation', action='store_true', help='With topic-state: input cause investigation')
@@ -53,6 +55,11 @@ def main():
     p.add_argument('--disposition-study', action='store_true', help='With topic-state: answered/closed questions investigation')
     p.add_argument('--prompt-revision', help='stage: Git commit for baseline prompts; code stays current')
     p.add_argument('--prompt-dir', type=Path, help='stage: explicit experimental prompt directory')
+    p.add_argument('--prompt-mode', choices=('deployed','talker','minimal'), default='deployed', help='run: deployed 5 prompts, talker (persona and touch, reply_frame last) or minimal')
+    p.add_argument('--temperature', type=float, default=0, help='run: 1.0 matches the servers and production (top_k/top_p stay at the server defaults)')
+    p.add_argument('--ban', choices=('script', 'script+latin'), help='run: token bans built by token_ban.py into ban/<model>.json on the server')
+    p.add_argument('--ban-file', default='qwen4', help='run: name of the ban list under ban/ (default qwen4)')
+    p.add_argument('--trial', action='store_true', help='run: evaluate the model trial-llm.py serves on 8098 instead of the shared API')
     args = p.parse_args()
     if args.disposition_study and (not args.topic_state or args.question_study or args.ablation or args.assessment_only):
         p.error('disposition-study requires topic-state and excludes other experiments')
@@ -62,10 +69,12 @@ def main():
         p.error('ablation requires topic-state and excludes assessment-only')
     if args.assessment_only and not args.topic_state:
         p.error('assessment-only requires topic-state')
-    if sum((args.conversation, args.failure_loop, args.topic_loop, args.stream_replay, args.topic_state)) > 1:
+    if sum((args.conversation, args.failure_loop, args.topic_loop, args.stream_replay, args.topic_state, args.body)) > 1:
         p.error('Choose one conversation suite')
     if args.prompt_revision and args.prompt_dir:
         p.error('Choose prompt-revision OR prompt-dir')
+    if args.trial and (args.mode != 'run' or args.topic_state):
+        p.error('--trial applies to run with the weight_space suites')
     if args.mode != 'stage' and (args.prompt_revision or args.prompt_dir):
         p.error('Prompt selection applies only to stage')
     import re
@@ -108,7 +117,8 @@ print('Staged harness and prompt fixtures only:',root)
         # Hash real mounted weights; do not load .env or include container secrets in output.
         command = ['python3','-B','-m','server.benchmark.weight_space','run',
                    '--conditions','conditions.json','--output','results/'+args.label,
-                   '--split',args.split,'--rounds',str(args.rounds),'--limit',str(args.limit)]
+                   '--split',args.split,'--rounds',str(args.rounds),'--limit',str(args.limit),
+                   '--temperature',str(args.temperature),'--prompt-mode',args.prompt_mode]
         for id in args.selected or []:
             command += ['--case', id]
         if args.conversation:
@@ -119,6 +129,8 @@ print('Staged harness and prompt fixtures only:',root)
             command += ['--suite', 'server/benchmark/weight_space/topic-loop-suite.json', '--timeout', '120']
         if args.stream_replay:
             command += ['--suite', 'server/benchmark/weight_space/stream-replay-suite.json', '--timeout', '120']
+        if args.body:
+            command += ['--suite', 'server/benchmark/weight_space/body-suite.json', '--timeout', '120']
         if args.topic_state:
             command = ['python3','-B','-m','server.benchmark.topic_state','run',
                        '--conditions','conditions.json','--output','results/'+args.label,'--rounds',str(args.rounds)]
@@ -126,23 +138,42 @@ print('Staged harness and prompt fixtures only:',root)
             if args.ablation:command += ['--ablation']
             if args.question_study:command += ['--question-study']
             if args.disposition_study:command += ['--disposition-study']
-        remote(prefix + 'command=' + repr(command) + '\n' + """
+        if args.trial:
+            command += ['--base-url', 'http://127.0.0.1:8098/v1']
+        if args.ban:
+            if not re.fullmatch('[a-z0-9_-]+', args.ban_file):
+                p.error('Invalid --ban-file')
+            command += ['--logit-bias', 'ban/' + args.ban_file + '.json', '--ban', args.ban]
+        remote(prefix + 'command=' + repr(command) + '\ntrial=' + repr(args.trial) + '\n' + """
 with urllib.request.urlopen('http://127.0.0.1:8095/mode',timeout=5) as r:mode=json.load(r)
 if not mode.get('ready'):raise SystemExit('Shared API is not ready')
-model=Path(mode['model']).name
-weights=Path.home()/'models/llm'/model
-if not weights.is_file():raise SystemExit('Expected weights not found; inspect actual mount before running')
-print('Hashing actual baseline weights before evaluation',flush=True)
+if trial:
+    state=Path.home()/'work/ciel-trial-llm.json'
+    if not state.is_file():raise SystemExit('No trial running; start it with trial-llm.py')
+    first=Path(json.loads(state.read_text())['model'])
+    model=first.name
+    # A split GGUF is hashed over all its parts in order.
+    parts=sorted(first.parent.glob(first.name.replace('-00001-of-','-*-of-'))) if '-00001-of-' in first.name else [first]
+else:
+    model=Path(mode['model']).name
+    # The served file may sit in a subfolder (qwen4/...); a split GGUF is hashed over all parts.
+    found=sorted((Path.home()/'models/llm').rglob(model))
+    if len(found)!=1:raise SystemExit('Served weights are not a unique file under ~/models/llm')
+    first=found[0]
+    parts=sorted(first.parent.glob(first.name.replace('-00001-of-','-*-of-'))) if '-00001-of-' in first.name else [first]
+if not parts or not all(p.is_file() for p in parts):raise SystemExit('Expected weights not found; inspect actual mount before running')
+print('Hashing actual weights before evaluation:',[p.name for p in parts],flush=True)
 h=hashlib.sha256()
-with weights.open('rb') as f:
-    for block in iter(lambda:f.read(8*1024*1024),b''):h.update(block)
-with urllib.request.urlopen('http://127.0.0.1:8094/props',timeout=5) as r:props=json.load(r)
+for part in parts:
+    with part.open('rb') as f:
+        for block in iter(lambda:f.read(8*1024*1024),b''):h.update(block)
+with urllib.request.urlopen('http://127.0.0.1:'+('8098' if trial else '8094')+'/props',timeout=5) as r:props=json.load(r)
 gpu=subprocess.check_output(['nvidia-smi','--query-gpu=name','--format=csv,noheader'],text=True).strip()
 cpu=subprocess.check_output(['lscpu','-J'],text=True)
 conditions={'model_id':model,'weights_sha256':h.hexdigest(),
     'hardware':{'platform':platform.platform(),'gpu':gpu,'cpu':json.loads(cpu)},
     'runtime':{'props':props,'mode':mode['mode'],'context':mode.get('context'),'parallel':mode.get('parallel')},
-    'shared_load':'normal shared service; concurrent activity not controlled; no load generation'}
+    'shared_load':('trial API on 8098 with the GPU; the shared API served CPU meanwhile' if trial else 'normal shared service; concurrent activity not controlled; no load generation')}
 (root/'conditions.json').write_text(json.dumps(conditions,ensure_ascii=False,indent=2))
 sys.exit(subprocess.run(command,cwd=root).returncode)
 """)

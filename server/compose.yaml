@@ -40,7 +40,10 @@ services:
       # ゲームの環境（MCP。docs/games/game-environment-mcp-design-ja.md）。マイクラは体の MCP の入口（server/minecraft の src/ciel/mcp.js）。
       # 会話の始めにつなぎ、アプリの設定「マイクラで一緒に遊ぶ」をオンにした会話だけが体を受け持つ。知識の道具も同じ入口から出る
       - CIEL_GAMES=minecraft=http://127.0.0.1:8771/mcp
-      # 覚えている人の記録（speaker_store.py）。開発用も同じ DB を使い、印（main・dev）で分ける（docs/services/shared-memory-ja.md）
+      # 中核の記憶（core_memory.py。テキストが正本、博士ひとり）。docs/project/system-redesign-ja.md の段3
+      - CIEL_MEMORY_BACKEND=${CIEL_MEMORY_BACKEND:-text}
+      - CIEL_MEMORY_DIR=/app/data/memory
+      # 以前の人の記録（speaker_store.py）。CIEL_MEMORY_BACKEND=postgres のときと、テキストへの書き出し（memory_export.py）で使う
       - CIEL_DB_URL=postgresql://ciel:${CIEL_DB_PASSWORD:?server/.env.shared に CIEL_DB_PASSWORD を書く}@127.0.0.1:5433/ciel
       - CIEL_MEMORY_SCOPE=main
       # 話し出す動機（docs/conversation/speaking-motivation-ja.md）。3：心の高い考えを、返事のあとに自分から話す。0 で切る
@@ -54,6 +57,8 @@ services:
       - ./agent/data/minutes:/app/data/minutes
       # デバッグ用の会話ログ（debug_log.py。ふだんは残さない。scripts/server/debug-log.sh で入れる・取り出す）
       - ./agent/data/debug:/app/data/debug
+      # 中核の記憶（Git・デプロイの外。博士が読んで直せる）
+      - ./agent/data/memory:/app/data/memory
     depends_on:
       db:
         condition: service_healthy
@@ -99,6 +104,8 @@ services:
       - LOCAL_LLM_CACHE_RAM=${LOCAL_LLM_CACHE_RAM:-8192}
       - LOCAL_LLM_CHECKPOINT_STEP=${LOCAL_LLM_CHECKPOINT_STEP:-8192}
       - LOCAL_LLM_MODE=${LOCAL_LLM_MODE:-gpu}
+      # 日本語で使わない字を選ばせない一覧（server/benchmark/token_ban.py の出力、重みと同じ置き場）。空なら止めない
+      - LOCAL_LLM_BAN_FILE=${LOCAL_LLM_BAN_FILE-}
     volumes:
       - ${LOCAL_LLM_DIR:-${HOME}/models/llm}:/models:ro
     deploy:

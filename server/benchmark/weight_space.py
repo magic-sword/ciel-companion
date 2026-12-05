@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = Path(__file__).with_name('weight_space')
 SCHEMA = 'ciel-weight-space-v1'
 PROMPTS = ('character', 'ciel_self', 'app', 'tool_discovery', 'game')
+# The talker's fixed persona as agent.instructions_for builds it, with reply_frame last after the case context.
+TALKER = ('character', 'ciel_self', 'touch')
 
 
 def digest(path):
@@ -177,10 +179,21 @@ def stream_chat(base_url, payload, timeout):
         'usage': usage, 'timings': timings, 'reasoning': ''.join(reasoning)}
 
 
+SPEECH_ONLY_EXCLUDED = ('instruction', 'reasoning')
+
+
+def banned_tokens(args, case, visible):
+    """Tokens never to sample: `script` always, `latin` only for plain speech (no tools, no JSON/calculation)."""
+    bans = getattr(args, 'bans', None) or {}
+    speech = not visible and case['category'] not in SPEECH_ONLY_EXCLUDED
+    return list(bans.get('script', [])) + (list(bans.get('latin', [])) if speech else [])
+
+
 def run_case(case, system, args, seed, chat=stream_chat):
     if 'dialogue' in case:
         return run_dialogue(case, system, args, seed, chat)
-    history = [{'role': 'system', 'content': system + '\n' + case.get('context', '')}] + copy.deepcopy(case['messages'])
+    tail = getattr(args, 'tail', '')
+    history = [{'role': 'system', 'content': system + '\n' + case.get('context', '') + ('\n\n' + tail if tail else '')}] + copy.deepcopy(case['messages'])
     generated, calls, measurements = [], [], []
     steps = case.get('steps', [])
     visible = [copy.deepcopy(t) for t in case.get('tools', [])
@@ -197,6 +210,9 @@ def run_case(case, system, args, seed, chat=stream_chat):
                            chat_template_kwargs={'enable_thinking': args.thinking})
             if visible:
                 payload.update(tools=visible, tool_choice='auto')
+            banned = banned_tokens(args, case, visible)
+            if banned:
+                payload['logit_bias'] = [[i, False] for i in banned]
             message, timing = chat(args.base_url, payload, remaining)
             generated.append(message)
             measurements.append(timing)
@@ -376,7 +392,7 @@ def main():
     parser.add_argument('--change', choices=('weights', 'prompt'), default='weights')
     parser.add_argument('--prompt-dir', type=Path, default=ROOT / 'server/agent/config/prompts')
     parser.add_argument('--split', choices=('dev', 'holdout'), default='dev')
-    parser.add_argument('--prompt-mode', choices=('deployed', 'minimal'), default='deployed')
+    parser.add_argument('--prompt-mode', choices=('deployed', 'talker', 'minimal'), default='deployed')
     parser.add_argument('--rounds', type=int, default=3)
     parser.add_argument('--seed', type=int, default=1729)
     parser.add_argument('--temperature', type=float, default=0)
@@ -385,7 +401,13 @@ def main():
     parser.add_argument('--timeout', type=float, default=60)
     parser.add_argument('--limit', type=int)
     parser.add_argument('--case', action='append', dest='selected', help='Exact case ID; repeat to select several')
+    parser.add_argument('--logit-bias', type=Path, help='token_ban.py output; bans its script list always and its latin list for plain speech')
+    parser.add_argument('--ban', choices=('script', 'script+latin'), default='script+latin', help='Which lists of --logit-bias to use')
     args = parser.parse_args()
+    args.bans = None
+    if args.logit_bias:
+        lists = read(args.logit_bias)
+        args.bans = {'script': lists['script'], 'latin': lists['latin'] if args.ban == 'script+latin' else []}
     if (args.rounds < 1 or args.max_tokens < 1 or not math.isfinite(args.timeout) or args.timeout <= 0
             or not math.isfinite(args.temperature) or args.temperature < 0 or (args.limit is not None and args.limit < 1)):
         parser.error('Invalid generation settings')
@@ -425,16 +447,19 @@ def main():
         cases = [c for c in cases if c['id'] in args.selected]
     if args.limit:
         cases = cases[:args.limit]
-    prompt_files = [args.prompt_dir / (p + '.md') for p in PROMPTS]
-    system = ('\n'.join(p.read_text(encoding='utf-8') for p in prompt_files)
-              if args.prompt_mode == 'deployed' else 'あなたはシエルです。日本語で答えてください。')
+    names = {'deployed': PROMPTS, 'talker': TALKER}.get(args.prompt_mode)
+    system = ('\n'.join((args.prompt_dir / (p + '.md')).read_text(encoding='utf-8') for p in names)
+              if names else 'あなたはシエルです。日本語で答えてください。')
+    args.tail = (args.prompt_dir / 'reply_frame.md').read_text(encoding='utf-8') if args.prompt_mode == 'talker' else ''
     args.output.mkdir(parents=True, exist_ok=False)
     report = dict(schema=SCHEMA, created_utc=datetime.now(timezone.utc).isoformat(),
         **provenance(), suite_sha256=digest(args.suite), runner_sha256=digest(__file__),
-        prompt_sha256=hashlib.sha256(system.encode()).hexdigest(), prompt_mode=args.prompt_mode,
-        prompt_chars=len(system),
+        prompt_sha256=hashlib.sha256((system + args.tail).encode()).hexdigest(), prompt_mode=args.prompt_mode,
+        prompt_chars=len(system) + len(args.tail),
         split=args.split, sampling=dict(temperature=args.temperature, max_tokens=args.max_tokens,
-            timeout=args.timeout, seed=args.seed, thinking=args.thinking), rounds=args.rounds, case_ids=[c['id'] for c in cases],
+            timeout=args.timeout, seed=args.seed, thinking=args.thinking,
+            logit_bias=None if not args.bans else dict(file_sha256=digest(args.logit_bias), lists=args.ban,
+                script=len(args.bans['script']), latin=len(args.bans['latin']))), rounds=args.rounds, case_ids=[c['id'] for c in cases],
         conditions=conditions, before=state, completion='running', trials=[])
     write(args.output / 'report.json', report)
     reviews = []

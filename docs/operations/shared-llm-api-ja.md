@@ -9,11 +9,13 @@
 | 項目 | 設定 |
 |---|---|
 | GPU | NVIDIA RTX A2000 12GB |
-| モデル | Qwen3.5-35B-A3B-Q4_K_M.gguf |
+| モデル | Qwen4-35B-A3B-Q4_K_M（3分割、`~/models/llm/qwen4/`。2026-12-05にQwen3.5-35B-A3B-Q4_K_Mから切り替え） |
 | 推論API | `http://127.0.0.1:8094/v1` |
 | 状態確認 | `GET http://127.0.0.1:8094/health`、`GET http://127.0.0.1:8095/mode` |
 | コンテキスト | 1要求32,768トークン、同時2枠 |
-| GPU利用 | MoEの専門家の重みはCPU、残りはGPU。全モデルをGPUへ載せる設定ではない |
+| GPU利用 | MoEの専門家の重みはCPU、残りはGPU。全モデルをGPUへ載せる設定ではない。Qwen4で約4.6GB（Qwen3.5は約3.9GB） |
+| 外国語の字 | 日本語で使わない字のトークン66,300個を、すべての要求で選ばせない（下記） |
+| 画像入力 | 有効。Qwen4用の`qwen4/mmproj-Qwen4-35B-A3B-Q8_0.gguf`（ggml-org、614MB、sha256照合済み）。画像エンコーダーはCPUに置くのでGPU使用量は変わらない |
 | 共存 | Irodori・Minecraft・本番/開発シエルは稼働を継続 |
 
 `LOCAL_LLM_CTX` は1要求あたりの容量。明示した `--parallel` ではllama.cppが総容量を各枠へ分割するため、supervisorは `CTX × PARALLEL` を渡す。32,768×2なら `-c 65536 --parallel 2`。実容量は `/props` と `/slots` で確認する。上限は履歴・道具定義・出力を含む。
@@ -50,6 +52,19 @@ CIEL_LOCAL_LLM_URL=http://127.0.0.1:18094/v1
 
 以後は通常の `docker compose --env-file .env.shared --env-file .env --profile local-llm up -d --build local-llm` でも、保存した容量を使う。デフォルトはGPU併用。層の割り当てを検討する場合はsupervisorの `LOCAL_LLM_GPU_LAYERS`・`LOCAL_LLM_CPU_MOE_LAYERS` も使えるが、現時点の確認済み値は99・99。32k/2枠より大きい構成や追加の専門家GPU配置は未確認。
 
+## モデルの切り替えと外国語の字の禁止
+
+`configure`に`--model`を付けると、重み・画像重み・禁止一覧を合わせて切り替える。どれも`~/models/llm`からの相対パス。llama.cppはQwen4に対応したb12977（`server/local-llm/Dockerfile`で固定）。
+
+```powershell
+# Qwen4（今の構成）
+.\.venv\Scripts\python.exe scripts/server/shared-llm-home.py configure --model qwen4/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf --ban-file qwen4/ban-qwen4.json --mmproj qwen4/mmproj-Qwen4-35B-A3B-Q8_0.gguf
+# Qwen3.5へ戻す
+.\.venv\Scripts\python.exe scripts/server/shared-llm-home.py configure --model Qwen3.5-35B-A3B-Q4_K_M.gguf --mmproj mmproj-F16-Qwen3.5-35B-A3B.gguf
+```
+
+禁止一覧は`server/benchmark/token_ban.py`の出力で、`script`（韓国語、CP932に無い漢字、キリル・タイ・アラビア文字など、呢・嗯・吗・们）だけを使う。英字は道具の名前やJSONに要るので止めない。supervisorは一覧を作った重みのファイル名が今の重みと違えば起動しない。受信口（8094）が各要求の`logit_bias`へ足し、要求自身が同じトークンに値を指定していればそれを残す。測定で止めずに比べるときは`X-Ciel-Token-Ban: off`を付ける。`/mode`の`token_ban.tokens`で有効か確かめる。会話での効果は[会話比較](../testing/weight-space-results-ja.md#qwen4-35b-a3b-との会話比較)。
+
 ## ベンチマークとシエルの接続
 
 ベンチマークは [実行手順](../games/minecraft/minecraft-benchmark-ja.md)の `conversation` が共有APIを使う。`--llm-service dedicated` を指定した場合だけ従来のCPU専用モデルを起動する。専用環境の `stop` は共有LLMを停止しない。
@@ -71,7 +86,7 @@ CIEL_LOCAL_LLM_URL=http://127.0.0.1:18094/v1
 
 ## 画像入力と縮小設定
 
-Qwen3.5-35B-A3B用のmmprojを読み込み、画像エンコーダーは`--no-mmproj-offload`でCPUに置く。言語側のGPU/CPU切替・32k×2枠・共有範囲は同じ。`LOCAL_LLM_MMPROJ`はモデル領域に配置した対応重みのコンテナ内パスで、既定は`/models/mmproj-F16-Qwen3.5-35B-A3B.gguf`。明示的な空値は画像機能を無効化し、指定したファイルがなければ起動を失敗させる。
+動かしているモデル用のmmproj（今はQwen4用。Qwen3.5用とは互換が無い）を読み込み、画像エンコーダーは`--no-mmproj-offload`でCPUに置く。言語側のGPU/CPU切替・32k×2枠・共有範囲は同じ。`LOCAL_LLM_MMPROJ`はモデル領域に配置した対応重みのコンテナ内パスで、既定は`/models/mmproj-F16-Qwen3.5-35B-A3B.gguf`。明示的な空値は画像機能を無効化し、指定したファイルがなければ起動を失敗させる。
 
 公開するloopbackの8094は画像の検証・縮小を行う受信口。llama-server自体はloopbackの18094で動く。アプリ・ベンチマーク・他サーバーからは8094を使い、内部ポートへ直接送って前処理を迂回しない。制御は従来どおり8095。画像能力は8094の`/props`で確認する。画像以外の要求・SSEストリームも同じAPIを通し、切断時は上流の接続を閉じる。
 

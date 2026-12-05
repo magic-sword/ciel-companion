@@ -100,6 +100,29 @@ class SharedServiceTest(unittest.TestCase):
             self.assertTrue(supervisor._healthy())
             self.assertEqual(get.call_args.args[0],'http://127.0.0.1:18094/health')
 
+    def test_token_ban_is_merged_into_each_chat_request(self):
+        gateway=module('ban_gateway','server/local-llm/gateway.py')
+        body={'messages':[],'logit_bias':{'7':-2,'hello':1}}
+        gateway.ban_tokens(body,[7,8,9])
+        self.assertEqual(body['logit_bias'],[[7,-2],['hello',1],[8,False],[9,False]])
+        body={'messages':[]}
+        gateway.ban_tokens(body,[3])
+        self.assertEqual(body['logit_bias'],[[3,False]])
+        with self.assertRaises(ValueError):
+            gateway.ban_tokens({'logit_bias':'x'},[3])
+
+    def test_ban_file_must_belong_to_the_served_model(self):
+        supervisor=module('ban_supervisor','server/local-llm/supervisor.py')
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'ban.json'
+            path.write_text(json.dumps({'source':'a-00001-of-00003.gguf','vocab':10,'script':[1,2],'latin':[3]}))
+            self.assertEqual(supervisor.load_ban(str(path),'/models/qwen4/a-00001-of-00003.gguf'),[1,2])
+            with self.assertRaises(ValueError):
+                supervisor.load_ban(str(path),'/models/other.gguf')
+            path.write_text(json.dumps({'source':'a.gguf','vocab':10,'script':[11]}))
+            with self.assertRaises(ValueError):
+                supervisor.load_ban(str(path),'/models/a.gguf')
+
     def test_remote_management_scripts_compile(self):
         helper=module('shared_home','scripts/server/shared-llm-home.py')
         compile(helper.COMMON+helper.CONFIGURE,'configure','exec')

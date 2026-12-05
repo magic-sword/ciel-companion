@@ -52,7 +52,7 @@ compose=['docker','compose','--env-file','.env.shared','--env-file','.env','--pr
 def command(*args):
     subprocess.run(compose+list(args),cwd=root,check=True,timeout=300)
 def wait_ready(context,parallel,mode='gpu'):
-    for _ in range(120):
+    for _ in range(300):
         try:
             info=status()
             if info['ready'] and info['mode']==mode and info['context']==context and info['parallel']==parallel:
@@ -71,10 +71,18 @@ try:
     for key,default in (('LOCAL_LLM_CTX','32768'),('LOCAL_LLM_PARALLEL','2'),('LOCAL_LLM_MODE','gpu'),('LOCAL_LLM_UBATCH','512')):
         if key+'=' not in text:
             text=text.replace(anchor,anchor+'\\n      - '+key+'=${'+key+':-'+default+'}')
-    for key,value in [('LOCAL_LLM_INFERENCE_PORT','18094'),('LOCAL_LLM_MMPROJ','${LOCAL_LLM_MMPROJ-/models/mmproj-F16-Qwen3.5-35B-A3B.gguf}'),('LOCAL_LLM_IMAGE_MAX_EDGE','${LOCAL_LLM_IMAGE_MAX_EDGE:-256}')]:
+    for key,value in [('LOCAL_LLM_INFERENCE_PORT','18094'),('LOCAL_LLM_MMPROJ','${LOCAL_LLM_MMPROJ-/models/mmproj-F16-Qwen3.5-35B-A3B.gguf}'),('LOCAL_LLM_IMAGE_MAX_EDGE','${LOCAL_LLM_IMAGE_MAX_EDGE:-256}'),('LOCAL_LLM_BAN_FILE','${LOCAL_LLM_BAN_FILE-}')]:
         if key+'=' not in text:text=text.replace(anchor,anchor+'\\n      - '+key+'='+value)
     (root/'compose.yaml').write_text(text)
     settings={'LOCAL_LLM_CTX':str(CONTEXT),'LOCAL_LLM_PARALLEL':str(PARALLEL),'LOCAL_LLM_MODE':'gpu','LOCAL_LLM_UBATCH':str(UBATCH)}
+    if WEIGHTS is not None:
+        models=Path.home()/'models/llm'
+        assert (models/WEIGHTS['file']).is_file(),'Model file missing'
+        for key in ('mmproj','ban_file'):
+            if WEIGHTS[key]:assert (models/WEIGHTS[key]).is_file(),key+' missing'
+        settings.update({'LOCAL_LLM_FILE':WEIGHTS['file'],
+                         'LOCAL_LLM_MMPROJ':'/models/'+WEIGHTS['mmproj'] if WEIGHTS['mmproj'] else '',
+                         'LOCAL_LLM_BAN_FILE':'/models/'+WEIGHTS['ban_file'] if WEIGHTS['ban_file'] else ''})
     lines=(root/'.env').read_text().splitlines()
     lines=[line for line in lines if line.split('=',1)[0].strip() not in settings]
     lines += [key+'='+value for key,value in settings.items()]
@@ -85,6 +93,9 @@ try:
     command('up','-d','--no-deps','local-llm')
     after=wait_ready(CONTEXT,PARALLEL)
     assert after.get('ubatch') == UBATCH, 'Inference microbatch setting was not applied'
+    if WEIGHTS is not None:
+        assert after.get('model')==Path(WEIGHTS['file']).name,'Model was not switched'
+        assert (after.get('token_ban',{}).get('tokens',0)>0)==bool(WEIGHTS['ban_file']),'Token ban setting was not applied'
     info={'directory':str(out),'before':before,'after':after,'source':PROVENANCE,
           'source_sha256':{name:hashlib.sha256(content.encode()).hexdigest() for name,content in PAYLOAD.items()}}
     (out/'configuration.json').write_text(json.dumps(info,indent=2))
@@ -161,6 +172,9 @@ def main():
     ap.add_argument('--context',type=int,default=32768,choices=[16384,32768])
     ap.add_argument('--parallel',type=int,default=2,choices=[1,2,4])
     ap.add_argument('--ubatch',type=int,default=512,choices=[128,256,512])
+    ap.add_argument('--model',help='configure: weights under ~/models/llm, e.g. qwen4/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf')
+    ap.add_argument('--mmproj',default='',help='configure with --model: image projector under ~/models/llm; empty disables images')
+    ap.add_argument('--ban-file',default='',help='configure with --model: token_ban.py output under ~/models/llm; empty bans nothing')
     ap.add_argument('--long-repeats',type=int,default=1400,choices=[700,1400],help='Synthetic input size: about 14.7k or 29.4k tokens')
     args=ap.parse_args()
     if args.action=='pull':
@@ -180,9 +194,10 @@ def main():
     elif args.action=='probe':
         home.remote(COMMON+'\nLONG_REPEATS='+str(args.long_repeats)+'\n'+PROBE)
     else:
+        weights=None if not args.model else {'file':args.model,'mmproj':args.mmproj,'ban_file':args.ban_file}
         payload={name:(ROOT/'server'/name).read_text(encoding='utf-8') for name in ('local-llm/supervisor.py','local-llm/gateway.py','local-llm/Dockerfile')}
         provenance={'git_commit':subprocess.check_output(['git','-c',f'safe.directory={ROOT.as_posix()}','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'working_tree':True}
-        home.remote(COMMON+'\nPAYLOAD='+repr(payload)+'\nPROVENANCE='+repr(provenance)+'\nCONTEXT='+str(args.context)+'\nPARALLEL='+str(args.parallel)+'\nUBATCH='+str(args.ubatch)+'\n'+CONFIGURE)
+        home.remote(COMMON+'\nPAYLOAD='+repr(payload)+'\nPROVENANCE='+repr(provenance)+'\nCONTEXT='+str(args.context)+'\nPARALLEL='+str(args.parallel)+'\nUBATCH='+str(args.ubatch)+'\nWEIGHTS='+repr(weights)+'\n'+CONFIGURE)
 
 if __name__=='__main__':
     main()
