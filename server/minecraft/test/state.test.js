@@ -68,7 +68,8 @@ test('今の拠点：距離と、無くなった道具の置き場（読み込�
   const bot = {
     entity: { position: new Vec3(3, 64, 4) },
     base: { home: [0, 64, 0], stations: { crafting_table: [1, 64, 0], chest: [2, 64, 0], furnace: [90, 64, 0] } },
-    blockAt: (p) => (blocks[`${p.x},${p.y},${p.z}`] ? { name: blocks[`${p.x},${p.y},${p.z}`] } : null),
+    // mineflayer's blockAt calls pos.floored(): a plain {x, y, z} crashed the body (2026-12-04)
+    blockAt: (p) => (p.floored(), blocks[`${p.x},${p.y},${p.z}`] ? { name: blocks[`${p.x},${p.y},${p.z}`] } : null),
   };
   const b = baseSummary(bot);
   assert.deepEqual(b, { home: [0, 64, 0], distance: 5, stations: ['crafting_table', 'furnace'], gone: ['chest'] });
