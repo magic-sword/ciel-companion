@@ -2,7 +2,7 @@
 
 > 責務：博士ひとりの中核の記憶（再設計の段3・段4）。テキストの正本・SQLiteの索引・書く係の振り返り・声の扱い・PostgreSQLからの移し方。
 
-この記憶は[再設計案](../project/system-redesign-ja.md#中核の記憶)の段3で、作業ブランチ`redesign/world-api`に足した（mainへは未統合、本番は今の[人の記録](shared-memory-ja.md)のまま）。会話サーバーの`CIEL_MEMORY_BACKEND=text`（このブランチの既定）で使い、`postgres`にすると以前の人の記録に戻る。
+この記憶は[再設計案](../project/system-redesign-ja.md#中核の記憶)の段3で、作業ブランチ`redesign/world-api`に足し、2026-12-06にmainへ入れて本番へ配布した（以前の[人の記録](shared-memory-ja.md)は`CIEL_MEMORY_BACKEND=postgres`のときだけ使う）。会話サーバーの`CIEL_MEMORY_BACKEND=text`（このブランチの既定）で使い、`postgres`にすると以前の人の記録に戻る。
 
 ## 置き場所とファイル
 
@@ -57,4 +57,4 @@
 - 単体：`server/agent/tests/test_core_memory.py`（ファイルの読み書き・人が直したファイル・古い版の拒否・忘れる依頼・日記と無くなった場所・好みの記録・索引・博士ひとりの帳簿・書き出し）。
 - 2026-12-04、開発用の会話サーバーで共有のPostgreSQLから書き出し、メモ50件の本文・関係の段階と会話の数がPostgreSQLと一致した。思い出の埋め込み140/141件をそのまま使えた（残り1件は会話の裏で作り直す）。
 - 返事の速さは[音声の実測](../testing/voice-results-ja.md#中核の記憶と博士ひとりの帳簿段3)。
-- 本番の記憶はまだ移していない（このブランチをmainへ入れるときに`export`する）。PostgreSQLのコンテナは、本番で移したことを確かめてから止める。
+- 2026-12-06、mainへ入れて本番の会話サーバーへ配布した直後に、本番の会話サーバーの中で`export`した（メモ50件・関係・好み1件とその記録5件・思い出91件）。書き出す前のPostgreSQLは`~/work/ciel-db-backups/ciel-before-core-memory-20261206-024258.sql.gz`に控えた。PostgreSQLのコンテナは、本番の会話で記憶が読めることを確かめてから止める（まだ止めていない）。
