@@ -385,7 +385,7 @@ ssh -N -L 18094:127.0.0.1:8094 -L 18095:127.0.0.1:8095 <自宅サーバーのSSH
 .\.venv\Scripts\python.exe -B -X utf8 scripts/server/weight-space-home.py pull --label baseline-smoke --output server/benchmark/data/wsp-baseline-smoke
 ```
 
-helperの既定runは1課題1回。全devなら`--limit 32 --rounds 3`、最終holdoutなら`--split holdout`も指定する。出力は新しいlabelを指定し既存結果を上書きしない。runは実GGUFをストリームでhashし、モデル名・CPU/GPU情報・`/props`を条件へ保存する。約22GBのhashには時間が必要。共有先の他の利用者は制御しないので、負荷が一定だった保証はない。既定のhelperは現在の共有モデルを測る。別の重みは`trial-llm.py start`で8098に立て、`run --trial`で測る（分割GGUFは全ファイルを順にhashする。終わったら`trial-llm.py stop`。[手順](../games/minecraft/minecraft-benchmark-ja.md)）。
+helperの既定runは1課題1回。全devなら`--limit 32 --rounds 3`、最終holdoutなら`--split holdout`も指定する。出力は新しいlabelを指定し既存結果を上書きしない。runは実GGUFをストリームでhashし、モデル名・CPU/GPU情報・`/props`を条件へ保存する。約22GBのhashには時間が必要。共有先の他の利用者は制御しないので、負荷が一定だった保証はない。既定のhelperは現在の共有モデルを測る。別の重みは`trial-llm.py start`で8098に立て、`run --trial`で測る（`--temperature 1.0`で本番と同じ温度。分割GGUFは全ファイルを順にhashする。終わったら`trial-llm.py stop`。[手順](../games/minecraft/minecraft-benchmark-ja.md)）。
 
 ### 出力と終了コード
 

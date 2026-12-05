@@ -53,6 +53,7 @@ def main():
     p.add_argument('--disposition-study', action='store_true', help='With topic-state: answered/closed questions investigation')
     p.add_argument('--prompt-revision', help='stage: Git commit for baseline prompts; code stays current')
     p.add_argument('--prompt-dir', type=Path, help='stage: explicit experimental prompt directory')
+    p.add_argument('--temperature', type=float, default=0, help='run: 1.0 matches the servers and production (top_k/top_p stay at the server defaults)')
     p.add_argument('--trial', action='store_true', help='run: evaluate the model trial-llm.py serves on 8098 instead of the shared API')
     args = p.parse_args()
     if args.disposition_study and (not args.topic_state or args.question_study or args.ablation or args.assessment_only):
@@ -111,7 +112,8 @@ print('Staged harness and prompt fixtures only:',root)
         # Hash real mounted weights; do not load .env or include container secrets in output.
         command = ['python3','-B','-m','server.benchmark.weight_space','run',
                    '--conditions','conditions.json','--output','results/'+args.label,
-                   '--split',args.split,'--rounds',str(args.rounds),'--limit',str(args.limit)]
+                   '--split',args.split,'--rounds',str(args.rounds),'--limit',str(args.limit),
+                   '--temperature',str(args.temperature)]
         for id in args.selected or []:
             command += ['--case', id]
         if args.conversation:
