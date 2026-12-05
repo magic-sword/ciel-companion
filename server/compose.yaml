@@ -104,6 +104,8 @@ services:
       - LOCAL_LLM_CACHE_RAM=${LOCAL_LLM_CACHE_RAM:-8192}
       - LOCAL_LLM_CHECKPOINT_STEP=${LOCAL_LLM_CHECKPOINT_STEP:-8192}
       - LOCAL_LLM_MODE=${LOCAL_LLM_MODE:-gpu}
+      # 日本語で使わない字を選ばせない一覧（server/benchmark/token_ban.py の出力、重みと同じ置き場）。空なら止めない
+      - LOCAL_LLM_BAN_FILE=${LOCAL_LLM_BAN_FILE-}
     volumes:
       - ${LOCAL_LLM_DIR:-${HOME}/models/llm}:/models:ro
     deploy:

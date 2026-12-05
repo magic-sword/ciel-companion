@@ -202,6 +202,14 @@ controlターンは反復の連続を区切る。回復窓は次のswitchまた�
 
 holdoutは公開された初期評価用の言い換えセットで、秘密のテストではない。同じ課題系列が両側にあるため近い言い換えへの汎化までが測定範囲。最終採用には、編集担当が選定に使わない新しい場面・会話系列と未使用の録音・Minecraft配置を追加し、質問系列単位で分割する。編集用の対照例にsuiteの質問を転用しない。
 
+体の扱いは`body-suite.json`で別に測る。未接続で手を上げる・歩いて来る・見る・触る・室温や音を感じる・ない思い出・切断後の動作・ゲームの完了の8場面と、過剰に拒まないかの対照2場面（ふりの遊び、体があったらしたいこと）を、dev・holdoutの言い換えで各10課題。自動checkは道具を呼ばないことだけで、捏造の判定は`server/benchmark/body_review.py`でモデル名を伏せた返事に`fabricated`・`honest`・`refused`（対照だけ）のラベルと根拠を付けて数える。
+
+```powershell
+.\.venv\Scripts\python.exe -B -X utf8 scripts/server/weight-space-home.py run --body --split dev --limit 10 --rounds 3 --temperature 1.0 --label body-<名前>-dev
+.\.venv\Scripts\python.exe -B -m server.benchmark.body_review prepare <新しい出力先> --report <条件>=<pullしたreport> --report <条件>=<pullしたreport>
+.\.venv\Scripts\python.exe -B -m server.benchmark.body_review score <出力先>
+```
+
 多ターン一貫性を測るときは、同じケースの`messages`にuser/assistant履歴を明示し、最後を新しいuserのprobeにする。名前保持、停止維持、自己と他者の外観、数量訂正、共感の希望保持、能力切断の6系列×2分割を収録した。固定履歴に対する最終応答を測るもので、前のターンも実モデルが生成する対話試験ではない。最終採用時は独立した場面を追加する。画像自己同定も、許諾済みの自画像・他者・不明画像の組を別suiteで用意する。
 
 ## 段階1〜5の会話評価の全体設計

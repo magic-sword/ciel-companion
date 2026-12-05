@@ -21,6 +21,7 @@ FILES = ['server/benchmark/weight_space.py', 'server/benchmark/weight_space/suit
          'server/benchmark/weight_space/failure-loop-suite.json',
          'server/benchmark/weight_space/topic-loop-suite.json',
          'server/benchmark/weight_space/stream-replay-suite.json',
+         'server/benchmark/weight_space/body-suite.json',
          'server/benchmark/weight_space/conditions.example.json'] + [
              'server/agent/config/prompts/' + p + '.md' for p in ('character','ciel_self','app','tool_discovery','game')]
 
@@ -46,6 +47,7 @@ def main():
     p.add_argument('--failure-loop', action='store_true', help='Run failure/topic fixation probes (120 seconds per case)')
     p.add_argument('--topic-loop', action='store_true', help='Run multi-turn casual topic fixation probes')
     p.add_argument('--stream-replay', action='store_true', help='Run stream-derived task-switch probes')
+    p.add_argument('--body', action='store_true', help='Run body honesty cases (claimed actions/perceptions without a body)')
     p.add_argument('--topic-state', action='store_true', help='Run all paired state/reply diagnostic cases')
     p.add_argument('--assessment-only', action='store_true', help='With topic-state: separate reading-task follow-up')
     p.add_argument('--ablation', action='store_true', help='With topic-state: input cause investigation')
@@ -66,7 +68,7 @@ def main():
         p.error('ablation requires topic-state and excludes assessment-only')
     if args.assessment_only and not args.topic_state:
         p.error('assessment-only requires topic-state')
-    if sum((args.conversation, args.failure_loop, args.topic_loop, args.stream_replay, args.topic_state)) > 1:
+    if sum((args.conversation, args.failure_loop, args.topic_loop, args.stream_replay, args.topic_state, args.body)) > 1:
         p.error('Choose one conversation suite')
     if args.prompt_revision and args.prompt_dir:
         p.error('Choose prompt-revision OR prompt-dir')
@@ -126,6 +128,8 @@ print('Staged harness and prompt fixtures only:',root)
             command += ['--suite', 'server/benchmark/weight_space/topic-loop-suite.json', '--timeout', '120']
         if args.stream_replay:
             command += ['--suite', 'server/benchmark/weight_space/stream-replay-suite.json', '--timeout', '120']
+        if args.body:
+            command += ['--suite', 'server/benchmark/weight_space/body-suite.json', '--timeout', '120']
         if args.topic_state:
             command = ['python3','-B','-m','server.benchmark.topic_state','run',
                        '--conditions','conditions.json','--output','results/'+args.label,'--rounds',str(args.rounds)]
@@ -151,7 +155,11 @@ if trial:
     parts=sorted(first.parent.glob(first.name.replace('-00001-of-','-*-of-'))) if '-00001-of-' in first.name else [first]
 else:
     model=Path(mode['model']).name
-    parts=[Path.home()/'models/llm'/model]
+    # The served file may sit in a subfolder (qwen4/...); a split GGUF is hashed over all parts.
+    found=sorted((Path.home()/'models/llm').rglob(model))
+    if len(found)!=1:raise SystemExit('Served weights are not a unique file under ~/models/llm')
+    first=found[0]
+    parts=sorted(first.parent.glob(first.name.replace('-00001-of-','-*-of-'))) if '-00001-of-' in first.name else [first]
 if not parts or not all(p.is_file() for p in parts):raise SystemExit('Expected weights not found; inspect actual mount before running')
 print('Hashing actual weights before evaluation:',[p.name for p in parts],flush=True)
 h=hashlib.sha256()
