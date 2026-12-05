@@ -69,7 +69,7 @@ Markdown は HTML に変換せず、そのソースをモデルへ渡す。見�
 
 代表的な人格・身体性・指示・ツールの比較は[WSPベンチマーク](../testing/weight-space-benchmark-ja.md)でも実行できる。これは5promptの固定probeであり、会話ホスト全体や音声を再現する試験ではない。人格の自然さは人手確認を残す。開発時の即時反映は許容する。本番でも直接編集が技術的に可能だが、運用上は確認済みの一式を配布する。
 
-人物像と指定形式の競合、未接続での動作描写、サービスIDの誤りを減らす実験候補は`server/benchmark/weight_space/prompt_candidates/grounded-body-v1/`に保存した。`character.md`と`tool_discovery.md`を変更した固定5promptの比較用スナップショットで、本番用の正本ではない。自動採用条件を満たしていないため、通常の`server/agent/config/prompts/`は基準版を維持する。候補を再利用するときは現行の正本との差分を確認する。
+人物像と指定形式の競合、未接続での動作描写、サービスIDの誤りを減らす実験候補は`server/benchmark/weight_space/prompt_candidates/grounded-body-v1/`に保存した。`character.md`と`tool_discovery.md`を変更した固定5promptの比較用スナップショットで、本番用の正本ではない。自動採用条件を満たしていないため、通常の`server/agent/config/prompts/`は基準版を維持する。候補を再利用するときは現行の正本との差分を確認する。未接続での動作描写は、その後`character.md`の「体と感覚」の節（してほしいことの形）で減らした。比べ方と結果は[WSPの測定](../testing/weight-space-results-ja.md#qwen4-35b-a3b-との会話比較)。
 
 会話開始ログには `persona_sha256`、会話モデルの選択、Realtime のモデル名、声の方式を記録する。ハッシュは読み込んだ本文一式を順序固定で JSON 化し、UTF-8 の SHA-256 を求める。適用しない感情指示も含む、設定一式の識別子である。履歴の保存・復元は Git が担う。ハッシュだけで本文は復元できず、モデル出力の完全な再現を保証するものでもない。プロンプト本文や会話内容はこの識別用ログへ出さない。
 ## 能力の段階的ロード

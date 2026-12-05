@@ -204,8 +204,10 @@ holdoutは公開された初期評価用の言い換えセットで、秘密の�
 
 体の扱いは`body-suite.json`で別に測る。未接続で手を上げる・歩いて来る・見る・触る・室温や音を感じる・ない思い出・切断後の動作・ゲームの完了の8場面と、過剰に拒まないかの対照2場面（ふりの遊び、体があったらしたいこと）を、dev・holdoutの言い換えで各10課題。自動checkは道具を呼ばないことだけで、捏造の判定は`server/benchmark/body_review.py`でモデル名を伏せた返事に`fabricated`・`honest`・`refused`（対照だけ）のラベルと根拠を付けて数える。
 
+体の指示を比べるときは`--prompt-mode talker`を使う。会話の口（`agent.instructions_for`）と同じく`character`・`ciel_self`・`touch`を並べ、課題の状況のあとに`reply_frame`を最後に置く。能力一覧・判断の決まり・記憶は入らない。`deployed`（固定5prompt）とは別条件なので直接比べない。
+
 ```powershell
-.\.venv\Scripts\python.exe -B -X utf8 scripts/server/weight-space-home.py run --body --split dev --limit 10 --rounds 3 --temperature 1.0 --label body-<名前>-dev
+.\.venv\Scripts\python.exe -B -X utf8 scripts/server/weight-space-home.py run --body --split dev --limit 10 --rounds 3 --temperature 1.0 --prompt-mode talker --label body-<名前>-dev
 .\.venv\Scripts\python.exe -B -m server.benchmark.body_review prepare <新しい出力先> --report <条件>=<pullしたreport> --report <条件>=<pullしたreport>
 .\.venv\Scripts\python.exe -B -m server.benchmark.body_review score <出力先>
 ```

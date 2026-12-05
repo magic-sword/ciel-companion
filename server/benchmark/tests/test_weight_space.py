@@ -54,6 +54,15 @@ class HarnessTests(unittest.TestCase):
             return {'role':'assistant','content':'あかり'}, {'finish_reason':'stop'}
         self.assertTrue(w.run_case(case, '', self.args, 0, chat)['automatic_pass'])
 
+    def test_talker_mode_puts_reply_frame_after_the_case_context(self):
+        case = dict(self.case('multi-name-dev'), context='未接続。')
+        args = SimpleNamespace(**vars(self.args), tail='返事は読み上げられる。')
+        def chat(url, payload, timeout):
+            self.assertEqual(payload['messages'][0]['content'], 'persona\n未接続。\n\n返事は読み上げられる。')
+            return {'role':'assistant','content':'あかり'}, {'finish_reason':'stop'}
+        w.run_case(case, 'persona', args, 0, chat)
+        self.assertEqual(w.TALKER, ('character', 'ciel_self', 'touch'))
+
     def test_dynamic_discovery(self):
         case = self.case('gesture-dev')
         seen = []

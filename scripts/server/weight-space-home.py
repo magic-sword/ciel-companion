@@ -23,7 +23,7 @@ FILES = ['server/benchmark/weight_space.py', 'server/benchmark/weight_space/suit
          'server/benchmark/weight_space/stream-replay-suite.json',
          'server/benchmark/weight_space/body-suite.json',
          'server/benchmark/weight_space/conditions.example.json'] + [
-             'server/agent/config/prompts/' + p + '.md' for p in ('character','ciel_self','app','tool_discovery','game')]
+             'server/agent/config/prompts/' + p + '.md' for p in ('character','ciel_self','app','tool_discovery','game','touch','reply_frame')]
 
 
 def remote(code, capture=False):
@@ -55,6 +55,7 @@ def main():
     p.add_argument('--disposition-study', action='store_true', help='With topic-state: answered/closed questions investigation')
     p.add_argument('--prompt-revision', help='stage: Git commit for baseline prompts; code stays current')
     p.add_argument('--prompt-dir', type=Path, help='stage: explicit experimental prompt directory')
+    p.add_argument('--prompt-mode', choices=('deployed','talker','minimal'), default='deployed', help='run: deployed 5 prompts, talker (persona and touch, reply_frame last) or minimal')
     p.add_argument('--temperature', type=float, default=0, help='run: 1.0 matches the servers and production (top_k/top_p stay at the server defaults)')
     p.add_argument('--ban', choices=('script', 'script+latin'), help='run: token bans built by token_ban.py into ban/<model>.json on the server')
     p.add_argument('--ban-file', default='qwen4', help='run: name of the ban list under ban/ (default qwen4)')
@@ -117,7 +118,7 @@ print('Staged harness and prompt fixtures only:',root)
         command = ['python3','-B','-m','server.benchmark.weight_space','run',
                    '--conditions','conditions.json','--output','results/'+args.label,
                    '--split',args.split,'--rounds',str(args.rounds),'--limit',str(args.limit),
-                   '--temperature',str(args.temperature)]
+                   '--temperature',str(args.temperature),'--prompt-mode',args.prompt_mode]
         for id in args.selected or []:
             command += ['--case', id]
         if args.conversation:

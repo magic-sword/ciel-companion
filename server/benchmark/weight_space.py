@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = Path(__file__).with_name('weight_space')
 SCHEMA = 'ciel-weight-space-v1'
 PROMPTS = ('character', 'ciel_self', 'app', 'tool_discovery', 'game')
+# The talker's fixed persona as agent.instructions_for builds it, with reply_frame last after the case context.
+TALKER = ('character', 'ciel_self', 'touch')
 
 
 def digest(path):
@@ -190,7 +192,8 @@ def banned_tokens(args, case, visible):
 def run_case(case, system, args, seed, chat=stream_chat):
     if 'dialogue' in case:
         return run_dialogue(case, system, args, seed, chat)
-    history = [{'role': 'system', 'content': system + '\n' + case.get('context', '')}] + copy.deepcopy(case['messages'])
+    tail = getattr(args, 'tail', '')
+    history = [{'role': 'system', 'content': system + '\n' + case.get('context', '') + ('\n\n' + tail if tail else '')}] + copy.deepcopy(case['messages'])
     generated, calls, measurements = [], [], []
     steps = case.get('steps', [])
     visible = [copy.deepcopy(t) for t in case.get('tools', [])
@@ -389,7 +392,7 @@ def main():
     parser.add_argument('--change', choices=('weights', 'prompt'), default='weights')
     parser.add_argument('--prompt-dir', type=Path, default=ROOT / 'server/agent/config/prompts')
     parser.add_argument('--split', choices=('dev', 'holdout'), default='dev')
-    parser.add_argument('--prompt-mode', choices=('deployed', 'minimal'), default='deployed')
+    parser.add_argument('--prompt-mode', choices=('deployed', 'talker', 'minimal'), default='deployed')
     parser.add_argument('--rounds', type=int, default=3)
     parser.add_argument('--seed', type=int, default=1729)
     parser.add_argument('--temperature', type=float, default=0)
@@ -444,14 +447,15 @@ def main():
         cases = [c for c in cases if c['id'] in args.selected]
     if args.limit:
         cases = cases[:args.limit]
-    prompt_files = [args.prompt_dir / (p + '.md') for p in PROMPTS]
-    system = ('\n'.join(p.read_text(encoding='utf-8') for p in prompt_files)
-              if args.prompt_mode == 'deployed' else 'あなたはシエルです。日本語で答えてください。')
+    names = {'deployed': PROMPTS, 'talker': TALKER}.get(args.prompt_mode)
+    system = ('\n'.join((args.prompt_dir / (p + '.md')).read_text(encoding='utf-8') for p in names)
+              if names else 'あなたはシエルです。日本語で答えてください。')
+    args.tail = (args.prompt_dir / 'reply_frame.md').read_text(encoding='utf-8') if args.prompt_mode == 'talker' else ''
     args.output.mkdir(parents=True, exist_ok=False)
     report = dict(schema=SCHEMA, created_utc=datetime.now(timezone.utc).isoformat(),
         **provenance(), suite_sha256=digest(args.suite), runner_sha256=digest(__file__),
-        prompt_sha256=hashlib.sha256(system.encode()).hexdigest(), prompt_mode=args.prompt_mode,
-        prompt_chars=len(system),
+        prompt_sha256=hashlib.sha256((system + args.tail).encode()).hexdigest(), prompt_mode=args.prompt_mode,
+        prompt_chars=len(system) + len(args.tail),
         split=args.split, sampling=dict(temperature=args.temperature, max_tokens=args.max_tokens,
             timeout=args.timeout, seed=args.seed, thinking=args.thinking,
             logit_bias=None if not args.bans else dict(file_sha256=digest(args.logit_bias), lists=args.ban,
