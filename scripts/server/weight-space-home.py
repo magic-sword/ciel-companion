@@ -53,6 +53,7 @@ def main():
     p.add_argument('--disposition-study', action='store_true', help='With topic-state: answered/closed questions investigation')
     p.add_argument('--prompt-revision', help='stage: Git commit for baseline prompts; code stays current')
     p.add_argument('--prompt-dir', type=Path, help='stage: explicit experimental prompt directory')
+    p.add_argument('--trial', action='store_true', help='run: evaluate the model trial-llm.py serves on 8098 instead of the shared API')
     args = p.parse_args()
     if args.disposition_study and (not args.topic_state or args.question_study or args.ablation or args.assessment_only):
         p.error('disposition-study requires topic-state and excludes other experiments')
@@ -66,6 +67,8 @@ def main():
         p.error('Choose one conversation suite')
     if args.prompt_revision and args.prompt_dir:
         p.error('Choose prompt-revision OR prompt-dir')
+    if args.trial and (args.mode != 'run' or args.topic_state):
+        p.error('--trial applies to run with the weight_space suites')
     if args.mode != 'stage' and (args.prompt_revision or args.prompt_dir):
         p.error('Prompt selection applies only to stage')
     import re
@@ -126,23 +129,34 @@ print('Staged harness and prompt fixtures only:',root)
             if args.ablation:command += ['--ablation']
             if args.question_study:command += ['--question-study']
             if args.disposition_study:command += ['--disposition-study']
-        remote(prefix + 'command=' + repr(command) + '\n' + """
+        if args.trial:
+            command += ['--base-url', 'http://127.0.0.1:8098/v1']
+        remote(prefix + 'command=' + repr(command) + '\ntrial=' + repr(args.trial) + '\n' + """
 with urllib.request.urlopen('http://127.0.0.1:8095/mode',timeout=5) as r:mode=json.load(r)
 if not mode.get('ready'):raise SystemExit('Shared API is not ready')
-model=Path(mode['model']).name
-weights=Path.home()/'models/llm'/model
-if not weights.is_file():raise SystemExit('Expected weights not found; inspect actual mount before running')
-print('Hashing actual baseline weights before evaluation',flush=True)
+if trial:
+    state=Path.home()/'work/ciel-trial-llm.json'
+    if not state.is_file():raise SystemExit('No trial running; start it with trial-llm.py')
+    first=Path(json.loads(state.read_text())['model'])
+    model=first.name
+    # A split GGUF is hashed over all its parts in order.
+    parts=sorted(first.parent.glob(first.name.replace('-00001-of-','-*-of-'))) if '-00001-of-' in first.name else [first]
+else:
+    model=Path(mode['model']).name
+    parts=[Path.home()/'models/llm'/model]
+if not parts or not all(p.is_file() for p in parts):raise SystemExit('Expected weights not found; inspect actual mount before running')
+print('Hashing actual weights before evaluation:',[p.name for p in parts],flush=True)
 h=hashlib.sha256()
-with weights.open('rb') as f:
-    for block in iter(lambda:f.read(8*1024*1024),b''):h.update(block)
-with urllib.request.urlopen('http://127.0.0.1:8094/props',timeout=5) as r:props=json.load(r)
+for part in parts:
+    with part.open('rb') as f:
+        for block in iter(lambda:f.read(8*1024*1024),b''):h.update(block)
+with urllib.request.urlopen('http://127.0.0.1:'+('8098' if trial else '8094')+'/props',timeout=5) as r:props=json.load(r)
 gpu=subprocess.check_output(['nvidia-smi','--query-gpu=name','--format=csv,noheader'],text=True).strip()
 cpu=subprocess.check_output(['lscpu','-J'],text=True)
 conditions={'model_id':model,'weights_sha256':h.hexdigest(),
     'hardware':{'platform':platform.platform(),'gpu':gpu,'cpu':json.loads(cpu)},
     'runtime':{'props':props,'mode':mode['mode'],'context':mode.get('context'),'parallel':mode.get('parallel')},
-    'shared_load':'normal shared service; concurrent activity not controlled; no load generation'}
+    'shared_load':('trial API on 8098 with the GPU; the shared API served CPU meanwhile' if trial else 'normal shared service; concurrent activity not controlled; no load generation')}
 (root/'conditions.json').write_text(json.dumps(conditions,ensure_ascii=False,indent=2))
 sys.exit(subprocess.run(command,cwd=root).returncode)
 """)
