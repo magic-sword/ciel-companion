@@ -40,7 +40,7 @@
 人は博士ひとり。`server/agent/owner.py`の`OwnerBook`が、聞こえた声をいつも博士として扱う（声の特徴は計算しない）。
 
 - 会話の最初の発言に、前に話した日を添える。覚えていることと関係は、その場にいる人がひとり・身近な人のときに渡す（人前では関係の段階だけ）。今までの`presence_*.md`の決まりのまま。
-- 名前の登録・人違い・同意・声の登録・端末の持ち主は持たない。人の道具（`tools/people.py`）と`agree_to_notes`は道具の一覧から外す。指示文は`speakers.md`の代わりに`owner.md`を使う。
+- 名前の登録・人違い・同意・声の登録・端末の持ち主は持たない。人の道具（`tools/people.py`）と`agree_to_notes`は道具の一覧から外す。指示文は`speakers.md`の代わりに`owner.md`を使う。心の固定の指示は`mind.md`・`tool_discovery.md`（postgresでは名前の受付・本人確認・同意を含む`mind_people.md`・`tool_discovery_people.md`）。memoryサービスの概要は「博士について覚えていることを読む・覚える・忘れる」にする（[道具の選び方の比較](../testing/capability-results-ja.md#博士ひとりの記憶での心の指示と道具の選び方)）。
 - アプリの参加者の札とパネル・声の登録・端末の持ち主の画面と、それを受ける会話サーバーの処理（`speakers.state`・`enroll.state`・topic `ciel.speakers`・端末の hello）は2026-12-06に外した。`CIEL_MEMORY_BACKEND=postgres`に戻しても、これらの画面は無い。
 - 配信コメントは今までどおり別の入口で、博士の記憶の道具は使えない。
 

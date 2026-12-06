@@ -81,8 +81,11 @@ async def run(args):
                     result['direct_prompt_sha256'] = hashlib.sha256(candidate.read_bytes()).hexdigest()
                     discovery = ROOT/'server/benchmark/voice/conversation-direct-discovery.md'
                     result['direct_discovery_sha256'] = hashlib.sha256(discovery.read_bytes()).hexdigest()
+                    # Both memory backends' variants, so the candidate applies whichever one this run uses
                     agent.persona = replace(agent.persona, mind_instructions=candidate.read_text(encoding='utf8'),
-                                            tool_discovery_instructions=discovery.read_text(encoding='utf8'))
+                                            mind_people_instructions=candidate.read_text(encoding='utf8'),
+                                            tool_discovery_instructions=discovery.read_text(encoding='utf8'),
+                                            tool_discovery_people_instructions=discovery.read_text(encoding='utf8'))
                     catalog = agent.capabilities
                     original_select = catalog.select
                     def direct_select(eligible):

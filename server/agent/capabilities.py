@@ -1,6 +1,6 @@
 """Session-scoped capability discovery. Loading never grants execution permission."""
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import copy
 import hashlib
 import json
@@ -207,6 +207,10 @@ class CapabilityCatalog:
         for service in list(self.loaded):
             if service not in retained:
                 del self.loaded[service]
+
+    def describe(self, name: str, summary: str) -> None:
+        """サービスの概要を差し替える（博士ひとりの記憶では、memory の概要を本人確認・同意から外す。agent.py）"""
+        self.services = [replace(s, summary=summary) if s.name == name else s for s in self.services]
 
     def summary(self):
         return json.dumps({'services': [{'id': s.id, 'name': s.name, 'summary': s.summary}

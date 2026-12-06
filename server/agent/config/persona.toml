@@ -55,6 +55,8 @@ singing_voice_instructions_file = "prompts/singing_voice.md"
 singing_feedback_file = "prompts/singing_feedback.md"
 # 小脳と心（CIEL_MODEL=pipeline。mind.py）：すぐの返事をする係の決まりと、心が「今のまとめ」を書く指示
 mind_instructions_file = "prompts/mind.md"
+# 声で人を見分ける記憶（CIEL_MEMORY_BACKEND=postgres）では、mind.md の代わりにこちら（名前の受付・本人確認・同意を含む）
+mind_people_instructions_file = "prompts/mind_people.md"
 mind_brief_instructions_file = "prompts/mind_brief.md"
 # ゲーム中の持ち主の発言に、話す言葉としてすることを一つの決定で返す（game_decision.py）。{actions} にその状態でできることが入る
 game_decide_instructions_file = "prompts/game_decide.md"
@@ -81,3 +83,5 @@ stream_note_file = "prompts/stream_note.md"
 self_image_file = "ciel-self.jpg"
 
 tool_discovery_instructions_file = "prompts/tool_discovery.md"
+# 声で人を見分ける記憶（CIEL_MEMORY_BACKEND=postgres）では、tool_discovery.md の代わりにこちら（名前の受付の道具を直接呼ぶ）
+tool_discovery_people_instructions_file = "prompts/tool_discovery_people.md"

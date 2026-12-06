@@ -236,6 +236,7 @@ class Ciel(Agent):
         if self.capabilities is not None and MEMORY_BACKEND == 'text':
             # 博士ひとり：名前の登録・人違い・同意の道具は出さない（owner.py）
             self.capabilities.hidden = {t.id for t in tools.people.TOOLS} | {tools.memory.agree_to_notes.id}
+            self.capabilities.describe('memory', '博士について覚えていることを読む・覚える・忘れる')
         self.service_tools = list(tools.TOOLS)
         if self.capabilities is not None:
             bridge = self.service_bridge = SessionMCP(self.capabilities)
@@ -561,7 +562,8 @@ class Ciel(Agent):
         # Domain instructions travel in discovery results, never rewrite the fixed prefix.
         loaded = set() if self.capabilities is not None else None
         if PIPELINE:
-            parts.append(p.mind_instructions)
+            # 博士ひとりの記憶（text）か、声で人を見分ける記憶（postgres：名前の受付・本人確認・同意を含む）か
+            parts.append(p.mind_instructions if MEMORY_BACKEND == 'text' else p.mind_people_instructions)
             if models.LOCAL_TEST and os.environ.get('CIEL_VOICE_FAST', '1') == '1':
                 parts.append(p.voice_first_sentence)
         if SPEAKERS and (loaded is None or 'memory' in loaded):
@@ -572,7 +574,7 @@ class Ciel(Agent):
             if loaded is None or service in loaded:
                 parts.append(prompt)
         if self.capabilities is not None:
-            parts.append(p.tool_discovery_instructions)
+            parts.append(p.tool_discovery_instructions if MEMORY_BACKEND == 'text' else p.tool_discovery_people_instructions)
         if PIPELINE:
             parts.append(p.tasks_instructions)   # 付箋の一覧「[今のタスク]」の読み方（board.py）
             if loaded is None or 'app' in loaded:

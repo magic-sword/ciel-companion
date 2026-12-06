@@ -38,6 +38,11 @@ class CatalogTests(unittest.TestCase):
         self.assertNotIn('remember_about_speaker', self.catalog.summary())
         self.assertNotIn('inputSchema', self.catalog.summary())
 
+    def test_a_service_summary_can_follow_the_memory_backend(self):
+        self.catalog.describe('memory', '博士について覚えていることを読む・覚える・忘れる')
+        memory = next(s for s in json.loads(self.catalog.summary())['services'] if s['name'] == 'memory')
+        self.assertEqual(memory['summary'], '博士について覚えていることを読む・覚える・忘れる')
+
     def test_one_selection_loads_multiple_services_and_does_not_execute(self):
         self.ids()
         self.assertEqual(self.catalog.load(['3', '4'])['status'], 'loaded')

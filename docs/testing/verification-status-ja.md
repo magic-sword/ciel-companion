@@ -1,5 +1,7 @@
 # 現在の確認範囲と配布状況
 
+2026-12-06、博士ひとりの記憶で、心の固定の指示が出していない人の道具を使うよう指示していたのを直した（`mind.md`・`tool_discovery.md`を記憶の方式で分け、postgresは変更前の本文のまま）。開発用の会話サーバーの中で実モデルに道具を選ばせ、覚える・思い出す道具を使う回数が増え、出していない登録の道具を呼ばなくなった（[比較](capability-results-ja.md#博士ひとりの記憶での心の指示と道具の選び方)）。本番の決定（JSON）での返事・注釈、本番・開発への配布は未確認。
+
 2026-12-06、作り直しのあとの残りを整理した。会話サーバーから、外した部品にしか使われていなかった処理（ゲームの頼みの言葉`route_words`、`listener`のモデル設定、端末の持ち主の保存、`curiosity.py`を測る比較の場面など）と使われない関数・importを外した。Minecraftの体から、会話サーバーが読まなくなった振り分けの例文（`routes.json`・`ciel/triggers`・`talker_examples`・`route_words`）と、以前の技の実行器の名残（`commandBot`・`blocksFor`・`rememberAround`・`knows`・`skillInfo`）を外した。入口の資料（README・システム構成・設計方針・再設計案）を、博士ひとりのテキストの記憶が既定で、世界APIの判断ループは`CIEL_WORLD_URL`で選べる経路という今の形に合わせた。本番・開発・共用マイクラへの再配布はしていない（体の決まりから外した項目は、会話サーバーが読んでいない）。
 
 2026-12-06、作り直しに合わせてアプリの表示を見直した。博士ひとりの記憶にして使われなくなった参加者の札とパネル・声の登録・端末の持ち主の画面を、アプリ（Unity）と会話サーバー（`speakers.py`のアプリ向けの処理・声の登録・端末のhello、`enroll_done.md`）から外した。世界APIで遊ぶ経路に、判断ループの様子を送る[world.state v1](../app/work-display-contract-ja.md#判断ループの様子worldstate-v1)を足し、操作画面の「ゲーム」の札・いまのシエルのパネル・配信カードに出すようにした。通常回帰unit 871件、`check-capability-runtime.py`・`check-reaction-runtime.py`、`scripts/unity/work-display-check`（78件）が成功。Unityの本体・Editorのスクリプトは`dotnet build`でコンパイルできた。Unity Editorでの描画、アプリの再ビルド・配布、判断ループの経路を使う実機（本番・開発は`CIEL_WORLD_URL`未設定）は未確認。
