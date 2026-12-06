@@ -7,12 +7,8 @@
   会話モデルへ渡す（agent.py が返事を作らせる前に足す）。
 - 名前を付ける・覚える・忘れるのは、会話モデルが道具（agent.py の name_speaker・forget_speaker）を呼んだとき。
   覚える（DB に保存する）のは、本人が同意したときだけ。知らない人の声の特徴は、この会話の間だけメモリーに持つ。
-- アプリの参加者パネルへ、名簿と最後に話した人を知らせる（state、topic ciel.event の speakers.state）。
-  アプリからは、この会話の間だけの名前・同じ人にまとめる・人違いを分けるができる（on_data、topic ciel.speakers）。
-  保存（DB）に触れる操作は、アプリからはできない（端末の持ち主にする・やめる と、まとめた声を覚えている人の見本に足すことだけ）。
-- 端末の持ち主：アプリで「この端末の持ち主」にした覚えている人。アプリは接続のたびに端末の ID と合言葉を送り（hello）、
-  会話サーバーは合言葉のハッシュで持ち主を確かめる。その場にいる人がひとり・身近な人のときは、持ち主の声を優先して当てる
-  （初めの数回の発言で「知らない人」にならないように）。この経路（端末）で当たった声は、経路の印を付けて見本に足す。
+- 以前の記憶（CIEL_MEMORY_BACKEND=postgres）のときだけ使う。ふだんは博士ひとりの帳簿（owner.py）。
+  アプリの参加者パネル・声の登録・端末の持ち主は、博士ひとりにしたので外した（2026-12-06）。
 - 人違いからの回復：この会話の知らない人の声が、何回か分まとめて覚えている人に近ければ、その人だったとまとめる。
 - 長い会議で人を増やしすぎない：だれにも似ていない短めの声と、まだ出ていない覚えている人に「たぶん」似ただけの声は保留にし、
   似た声がもう一度来たら参加者にする。知らない人どうしの声が近づいたら、同じ人にまとめ直す。
@@ -21,11 +17,8 @@
 """
 import asyncio
 import collections
-import hashlib
-import json
 import logging
 import os
-import re
 import string
 import time
 import uuid
@@ -69,13 +62,10 @@ MARGIN = float(os.environ.get('CIEL_SPK_MARGIN', '0.05'))   # 次に近い人と
 MODEL = 'speechbrain/spkrec-ecapa-voxceleb'
 MODEL_REVISION = '0f99f2d0ebe89ac095bcc5903c4dd8f72b367286'   # Dockerfile と同じ版
 MODEL_DIR = os.environ.get('CIEL_ECAPA_DIR', '/opt/ecapa')
-APP_TOPIC = 'ciel.speakers'   # アプリの参加者パネルからの直し
 # 端末の持ち主（ひとり・身近な人のとき）。別の経路で録った見本とは 0.4〜0.5 くらいにしかならないことがあるので、
 # 持ち主だけは低めでも「たぶん持ち主」にして、知らない人を作らない。「確か」（メモを渡す）は高めのまま
-OWNER_MAYBE = float(os.environ.get('CIEL_SPK_OWNER_MAYBE', '0.30'))
 OWNER_SURE = float(os.environ.get('CIEL_SPK_OWNER_SURE', '0.50'))
 OWNER_ADAPT = float(os.environ.get('CIEL_SPK_OWNER_ADAPT', '0.50'))
-OWNER_BONUS = 0.10          # この会話の人・ほかの覚えている人より、これだけ低くても「たぶん持ち主」にする
 MAX_OWNER_ADAPT = 6         # 持ち主は、この経路の見本を早く集める
 # 人違いからの回復：この会話の知らない人の、最近の発言の声をまとめて、覚えている人と比べる
 RECOVER = float(os.environ.get('CIEL_SPK_RECOVER', '0.50'))
@@ -92,14 +82,6 @@ MAX_PENDING = 20
 # 知らない人どうしのまとめ直し：声の平均どうしがこれ以上なら同じ人とみなす
 REGROUP = float(os.environ.get('CIEL_SPK_REGROUP', '0.55'))
 GREETING_NOTES = 5          # あいさつに添える、持ち主について覚えていることの数（最近の分）
-MERGE_PRINTS = 3            # アプリで覚えている人にまとめたとき、DB の見本に足す数
-DEVICE_ID = re.compile(r'^[A-Za-z0-9_-]{8,64}$')
-# 声の登録（アプリの「声を登録する」。画面の文を読んでもらい、その声で見本を作る。_enroll_judge）
-ENROLL_NEEDED = 4            # 受け付ける読み上げの数
-ENROLL_MIN_SECONDS = 1.2     # これより短い読み上げは、もう一度読んでもらう
-ENROLL_SAME = float(os.environ.get('CIEL_SPK_ENROLL_SAME', '0.35'))   # これまでの読み上げとこれ未満なら、別の人の声とみなす
-ENROLL_TIMEOUT = 180.0       # 始めてからこの秒数で、終わっていなければやめる
-ENROLL_GAP = 1.2             # 前の読み上げからこの秒数以内に始まった発言は、同じ文の続き
 
 
 class Encoder:
@@ -239,7 +221,6 @@ class Judgment:
     score: float = -1.0                  # 類似度
     owner: bool = False                  # 端末の持ち主として当てた（ひとり・身近な人のとき）
     short: bool = False                  # 短い返事で、直前の人と同じかだけを確かめた（_judge_short）
-    enroll: bool = False                 # 声の登録の読み上げ（返事をしない・メモの元にしない）
     pending: 'PendingVoice | None' = None   # 保留の声（だれにも決めなかった。sp は None）
 
 
@@ -251,18 +232,6 @@ class PendingVoice:
     at: float                            # time.monotonic
     person_id: int | None = None         # まだこの会話に出ていない覚えている人に「たぶん」似ていた（その人の番号）
 
-
-@dataclass
-class Enrollment:
-    """声の登録の途中（アプリの「声を登録する」）。名前と同意は、アプリの画面で本人が入れて押したもの"""
-    name: str
-    sp: 'SessionSpeaker'                 # 登録する人（この会話での話者）
-    person_id: int | None = None         # 覚えている人の声を足すとき
-    embeddings: list = field(default_factory=list)
-    readings: int = 0                    # 受け付けた文の数（1 つの文が区切られても 1 つ）
-    last_at: float = 0.0                 # 最後に受け付けた時刻（time.monotonic、判定したとき）
-    status: str = 'listening'            # listening・short・other_voice・saving・saved・failed・cancelled・timeout
-    started: float = field(default_factory=time.monotonic)
 
 
 @dataclass
@@ -315,19 +284,12 @@ class SpeakerBook:
         self.current_turns: list = []  # この返答の元発言。本人訂正の確認に使う（本文はログに出さない）
         self._versions: dict[int, int] = {}
         self._shared_available = True
-        self.on_change = None          # 名簿・最後に話した人が変わったとき呼ぶ（引数は state()。agent.py がアプリへ送る）
         self.on_merge = None           # アプリで同じ人にまとめたとき呼ぶ（conversation.Conversation.on_merge）
-        self.heard: Judgment | None = None   # 最後に判定した発言（アプリで光らせる人）
-        self._heard_count = 0
-        self._published: dict | None = None
-        self._app_tasks: set[asyncio.Task] = set()
         self.private = None            # その場にいる人がひとり・身近な人か（引数なしで呼ぶ。agent.py がつなぐ）
-        self.owner_id: int | None = None   # 端末の持ち主（覚えている人の番号。アプリの hello で決まる）
+        self.owner_id: int | None = None   # 端末の持ち主（アプリでの登録は外したので、いつも None。agent.py が見る）
         self.channel: str | None = None    # 声の経路（端末ごと。見本に印を付ける）
-        self.device_known = asyncio.Event()   # アプリの hello を受け取った（あいさつの前に、持ち主が分かるのを少し待つ）
-        self.enrolling: Enrollment | None = None   # 声の登録の途中（その間は返事をしない。turns.py が見る）
-        self.on_enroll = None          # 登録の様子が変わったとき呼ぶ（引数は enroll_state()。agent.py がアプリへ送る）
-        self.on_enrolled = None        # 登録できたとき呼ぶ（引数は名前。agent.py がシエルにひとこと言わせる）
+        self.device_known = asyncio.Event()   # あいさつの前に待つ印（アプリの持ち主の登録は外したので、初めから立てる）
+        self.device_known.set()
 
     async def load(self) -> None:
         if self.store is not None:
@@ -375,7 +337,6 @@ class SpeakerBook:
                             if entry.speaker_id == sp.speaker_id:
                                 entry.name = sp.name
                 self._versions = versions
-                self.notify()
             except Exception as e:
                 self._versions = {}
                 self._shared_available = False
@@ -414,12 +375,8 @@ class SpeakerBook:
         return sp
 
     def judge(self, e: np.ndarray | None, seconds: float) -> 'Judgment':
-        j = self._enroll_judge(e, seconds) if self.enrolling is not None else self._judge(e, seconds)
+        j = self._judge(e, seconds)
         self.pending_last = j.pending
-        if j.sp is not None:   # 短くて分からない発言では、光らせる人を変えない
-            self.heard = j
-            self._heard_count += 1
-        self.notify()
         return j
 
     def _judge(self, e: np.ndarray | None, seconds: float) -> 'Judgment':
@@ -438,9 +395,6 @@ class SpeakerBook:
         if seconds < MIN_VOICED:
             return self._judge_short(e, seconds)
         k_score, k, s_score, s, runner_up = self._scores(e)
-        owner = self._owner_judge(e, seconds, s_score, s)
-        if owner is not None:
-            return owner
         if s is not None and s_score >= MAYBE and s_score >= k_score:
             sure = s_score >= MATCH
             if sure:
@@ -521,7 +475,6 @@ class SpeakerBook:
         self.last, self.last_sure, self.last_short, self.last_embedding, self.last_rows = sp, True, False, p.e, []
         self.recent, self.recent_sure, self.recent_at = sp, True, time.monotonic()
         log.info('話者：保留の声の人が名乗ったので %s にした', sp.label)
-        self.notify()
 
     @staticmethod
     def _centroid(sp: SessionSpeaker) -> np.ndarray:
@@ -548,144 +501,6 @@ class SpeakerBook:
         log.info('話者：知らない人どうしの声が近いので、まとめた（%.2f）', score)
         self._merge(src, dst)
         return dst
-
-    # ---- 声の登録（アプリの「声を登録する」。docs/services/shared-memory-ja.md の案 A） ----
-
-    def enroll_state(self) -> dict:
-        en = self.enrolling
-        return {'v': 1, 'type': 'enroll.state', 'active': en is not None and en.status not in ('saved', 'failed'),
-                'name': en.name if en else '', 'speaker_id': en.sp.speaker_id if en else '',
-                'accepted': en.readings if en else 0, 'needed': ENROLL_NEEDED, 'status': en.status if en else ''}
-
-    def _enroll_notify(self) -> None:
-        if self.on_enroll is not None:
-            try:
-                self.on_enroll(self.enroll_state())
-            except Exception:
-                log.exception('話者：登録の様子をアプリへ知らせられない')
-
-    def _enroll_start(self, speaker_id, name) -> str:
-        """登録を始める。名前と同意は、本人がアプリの画面で入れて押したもの。
-        声を覚えている人の声を足すのは、その人が直前に確かに話したときだけ（ほかの人の声を足さないように）"""
-        if self.store is None:
-            return 'storage_unavailable'
-        if self.enrolling is not None:
-            return 'already_enrolling'
-        sp = self._by_id(speaker_id) if speaker_id else None
-        if speaker_id and sp is None:
-            return 'speaker_not_found'
-        person_id = None
-        if sp is not None and sp.person_id is not None:
-            if sp is not self.last or not self.last_sure:
-                return 'not_current_speaker'
-            person_id, name = sp.person_id, sp.name or name
-        name = plain_name(name) if isinstance(name, str) else ''
-        if not name or len(name) > 40:
-            return 'invalid_name'
-        if sp is None:
-            sp = SessionSpeaker(label=self._new_unknown_label())
-            self.speakers.append(sp)
-        self.enrolling = Enrollment(name, sp, person_id)
-        log.info('話者：声の登録を始めた（%s）', '覚えている人 #%d' % person_id if person_id else 'まだ覚えていない人')
-        self._enroll_notify()
-        return 'enrolling'
-
-    def _enroll_cancel(self, status: str = 'cancelled') -> str:
-        en = self.enrolling
-        if en is None:
-            return 'not_enrolling'
-        en.status = status
-        self._enroll_notify()
-        self.enrolling = None
-        if not en.sp.embeddings and en.sp.person_id is None and en.sp in self.speakers:
-            self.speakers.remove(en.sp)   # 1 回も読まなかった人の札は残さない
-        log.info('話者：声の登録をやめた（%s）', status)
-        return status
-
-    def _enroll_judge(self, e: np.ndarray | None, seconds: float) -> 'Judgment':
-        """登録の途中の発言：読み上げとして受け付ける。短い発言はもう一度読んでもらう。これまでの読み上げ（すでに声を
-        聞いている人なら、その声）と違う声は、別の人の声として受け付けない。返事はしない（enroll）"""
-        en = self.enrolling
-        if time.monotonic() - en.started > ENROLL_TIMEOUT:
-            self._enroll_cancel('timeout')
-            return self._judge(e, seconds)
-        if en.status == 'saving':
-            return Judgment(None, False, e, seconds, enroll=True)
-        if e is None or seconds < ENROLL_MIN_SECONDS:
-            # 文の切れ端（「シエル、」のように、文の途中で区切られたもの）。知らせずに読み流す
-            return Judgment(None, False, e, seconds, enroll=True)
-        reference = en.embeddings or (en.sp.embeddings if en.person_id is None else [])
-        score = best_score(e, reference) if reference else 1.0
-        if score < ENROLL_SAME:
-            en.status = 'other_voice'
-            log.info('話者：登録の読み上げが、これまでと違う声（%.2f）', score)
-            self._enroll_notify()
-            return Judgment(None, False, e, seconds, score, enroll=True)
-        now = time.monotonic()
-        # 1 つの文が、途中の息つぎで 2〜3 個に区切られることがある（2026-10-25、開発用の試験）。前に受け付けた読み上げの
-        # すぐあと（ENROLL_GAP 秒以内）に始まったものは、同じ文の続きとして、声は見本に足し、数は増やさない
-        same_reading = en.readings > 0 and now - seconds - en.last_at < ENROLL_GAP
-        en.embeddings.append(e)
-        en.sp.add(e)
-        en.last_at = now
-        if not same_reading:
-            en.readings += 1
-        en.status = 'listening'
-        log.info('話者：登録の読み上げ %d/%d（声 %.1f 秒、%.2f%s）', en.readings, ENROLL_NEEDED, seconds, score,
-                 '、同じ文の続き' if same_reading else '')
-        if en.readings >= ENROLL_NEEDED:
-            en.status = 'saving'
-            task = asyncio.get_running_loop().create_task(self._enroll_save())
-            self._app_tasks.add(task)
-            task.add_done_callback(self._app_tasks.discard)
-        self._enroll_notify()
-        return Judgment(en.sp, True, e, seconds, score, enroll=True)
-
-    async def _enroll_save(self) -> None:
-        """読み上げた声で、名前と声を保存する（同意はアプリの画面で取った。お話のメモの同意も含む文面）。
-        同じ名前の覚えている人がいれば、声が近いときだけその人に足す（別の人が名前を名乗って声を足さないように）"""
-        en = self.enrolling
-        status = 'failed'
-        try:
-            async with self._identity_lock:
-                pid = en.person_id
-                if pid is None:
-                    same = next((k for k in self.known if k.name == en.name), None)
-                    if same is not None:
-                        score = float(np.mean([best_score(x, same.embeddings) for x in en.embeddings]))
-                        if score < ENROLL_SAME:
-                            raise LookupError('name_taken')
-                        pid = same.person_id
-                if pid is not None:
-                    await self.store.add_voiceprints(pid, list(en.embeddings), None, channel=self.channel)
-                    k = next((k for k in self.known if k.person_id == pid), None)
-                    if k is not None:
-                        k.embeddings.extend(en.embeddings)
-                        k.disputed = False
-                    en.sp.person_id, en.sp.name = pid, k.name if k is not None else en.name
-                else:
-                    pid = await self.store.remember_person(en.name, list(en.embeddings), None, channel=self.channel)
-                    self.known.append(Known(pid, en.name, list(en.embeddings), notes_ok=True))
-                    en.sp.person_id, en.sp.name = pid, en.name
-                    if self.on_notes_consent:
-                        self.on_notes_consent(pid)
-                self.last, self.last_sure, self.last_short = en.sp, True, False
-                self.recent, self.recent_sure, self.recent_at = en.sp, True, time.monotonic()
-                status = 'saved'
-                log.info('話者：声の登録で #%d の声を覚えた（見本 %d）', pid, len(en.embeddings))
-        except LookupError:
-            status = 'name_taken'
-        except Exception as ex:
-            log.warning('話者：声の登録を保存できない error=%s', type(ex).__name__)
-        en.status = status
-        self._enroll_notify()
-        self.enrolling = None
-        self.notify()
-        if status == 'saved' and self.on_enrolled is not None:
-            try:
-                self.on_enrolled(en.sp.name or en.name)
-            except Exception:
-                log.exception('話者：登録できたことをシエルに伝えられない')
 
     def debug_scores(self, e: np.ndarray) -> dict[str, float]:
         """調べるとき（デバッグ用の会話ログ）：この会話の人・覚えている人それぞれとの類似度"""
@@ -727,30 +542,6 @@ class SpeakerBook:
             return bool(self.private and self.private())
         except Exception:
             return False
-
-    def _owner(self) -> 'Known | None':
-        """ひとり・身近な人のときの、端末の持ち主（人違いだと言われていなければ）"""
-        if self.owner_id is None or not self._is_private():
-            return None
-        return next((k for k in self.known if k.person_id == self.owner_id and not k.disputed), None)
-
-    def _owner_judge(self, e: np.ndarray, seconds: float, s_score: float,
-                     s: 'SessionSpeaker | None') -> 'Judgment | None':
-        """端末の持ち主を優先して当てる。ほかの人（この会話の人・覚えている人）より OWNER_BONUS 低くても「たぶん持ち主」。
-        「確か」は OWNER_SURE 以上で、ほかの人より MARGIN 以上近いときだけ（メモを渡すので、家族などを取り違えない）。
-        人違いだと言われて分けた人がよく当たるなら、持ち主にしない"""
-        owner = self._owner()
-        if owner is None or (s is not None and s.split and s_score >= MATCH):
-            return None
-        o_score = best_score(e, owner.embeddings)
-        other = max([s_score] + [best_score(e, x.embeddings) for x in self.known if x is not owner])
-        if o_score < OWNER_MAYBE or o_score + OWNER_BONUS < other:
-            return None
-        sure = o_score >= OWNER_SURE and o_score - other >= MARGIN
-        sp = self._session_for(owner)
-        sp.add(e)
-        log.info('話者：端末の持ち主（%.2f、ほかとの差 %.2f%s）', o_score, o_score - other, '' if sure else '、たぶん')
-        return Judgment(sp, sure, e, seconds, o_score, owner=True)
 
     def _recover(self, sp: 'SessionSpeaker') -> 'tuple[SessionSpeaker, float, bool] | None':
         """この会話の知らない人が、実は覚えている人だったら、その人にまとめる（一度「知らない人」になると、
@@ -837,7 +628,6 @@ class SpeakerBook:
         if self.last is not None:
             # 短い返事を比べる相手（_judge_short）。間に短い物音（「不明」）が入っても、直前に分かった人を残しておく
             self.recent, self.recent_sure, self.recent_at = self.last, self.last_sure, time.monotonic()
-        self.notify()   # 人違いを分けられる人（直前の発言者）が変わる
         return parts
 
     async def _identify_parts(self, j: 'Judgment | None', solo: bool = False,
@@ -948,11 +738,8 @@ class SpeakerBook:
         self.last, self.last_rows = new, []
         if self.recent is sp:
             self.recent = new   # 分けた人の短い返事は、分けたあとの人と比べる
-        if self.heard is not None and self.heard.sp is sp and self.heard.e is e:
-            self.heard.sp = new
         if self.on_split:
             self.on_split(sp, new)
-        self.notify()
         log.info('話者：人違いを直した（%s から分けた）', '覚えている人 #%d' % sp.person_id if sp.person_id else 'この会話の人')
         if new_name:
             return (f'わかりました。直前の発言は{old}さんではなく、{new_name}さんとして区別します'
@@ -1110,7 +897,6 @@ class SpeakerBook:
         if current['name_saved'] and not remember:
             return {**current, 'status': 'already_named'}
         sp.name = name  # 発言者の固定ラベル・IDは変えない
-        self.notify()
         if not remember:
             return {**await self.speaker_status(sp), 'status': 'session_named'}
         if self.store is None:
@@ -1206,7 +992,6 @@ class SpeakerBook:
             return f'呼び名は「{old}」のままです。'
         if sp.person_id is None:
             sp.name = new
-            self.notify()
             sp.notes_pushed, sp.notes_context = False, ''
             sp.relation_context.clear()
             for entry in self.name_registrations.values():
@@ -1220,7 +1005,6 @@ class SpeakerBook:
         else:
             return '記録の場所が使えないので、保存済みの呼び名は変更できません。'
         sp.name = new
-        self.notify()
         sp.notes_pushed, sp.notes_context = False, ''
         sp.relation_context.clear()
         for entry in self.name_registrations.values():
@@ -1281,137 +1065,8 @@ class SpeakerBook:
             if entry.speaker_id == sp.speaker_id:
                 entry.speaker_id, entry.stage = None, 'pending_identity'
         self.last = None
-        if self.heard is not None and self.heard.sp is sp:
-            self.heard = None
-        self.notify()
         log.info('話者：#%d の声の記録を消した', pid)
         return f'「{name}」さんの声の記録を消しました。'
-
-    # ---- アプリの参加者パネル（名簿と最後に話した人を知らせる。この会話の間だけの直しを受ける） ----
-
-    def state(self) -> dict:
-        """アプリへ送る名簿。名前のほかは、声を覚えている人か・名前を聞いたかだけ（声の特徴や DB の番号は送らない）"""
-        heard = self.heard.sp if self.heard is not None else None
-        last = self.last
-        owner = next((k for k in self.known if k.person_id == self.owner_id), None) if self.owner_id is not None else None
-        return {
-            'v': 1, 'type': 'speakers.state',
-            'speakers': [{'id': s.speaker_id, 'name': s.name or s.label, 'named': s.name is not None,
-                          'remembered': s.person_id is not None} for s in self.speakers],
-            'speaking': heard.speaker_id if heard is not None and any(s is heard for s in self.speakers) else '',
-            'speaking_sure': self.heard is not None and self.heard.sure,
-            'heard': self._heard_count,   # 同じ人が続けて話しても、話すたびに光らせ直す
-            # 人違いを分けられるのは、直前の発言者で、名前の分かっている人だけ（split と同じ条件）
-            'correctable': last.speaker_id if last is not None and self.last_embedding is not None
-            and (last.name is not None or last.person_id is not None) else '',
-            # 端末の持ち主（名前と、この会話での話者）。持ち主にできるのは、直前の発言者で、確かに当てた覚えている人だけ
-            'owner_name': owner.name if owner is not None else '',
-            'owner': next((s.speaker_id for s in self.speakers if owner is not None and s.person_id == owner.person_id), ''),
-            'pairable': last.speaker_id if last is not None and self.last_sure and last.person_id is not None
-            and last.person_id != self.owner_id and self.store is not None else '',
-        }
-
-    def notify(self) -> None:
-        if self.on_change is None:
-            return
-        now = self.state()
-        if now == self._published:
-            return
-        self._published = now
-        try:
-            self.on_change(now)
-        except Exception:
-            log.exception('話者：名簿をアプリへ知らせられない')
-
-    def _by_id(self, speaker_id) -> SessionSpeaker | None:
-        return next((s for s in self.speakers if s.speaker_id == speaker_id), None) if isinstance(speaker_id, str) else None
-
-    def on_data(self, packet: rtc.DataPacket) -> None:
-        if packet.topic != APP_TOPIC:
-            return
-        try:
-            msg = json.loads(packet.data.decode('utf-8'))
-            if not isinstance(msg, dict):
-                raise ValueError('not an object')
-        except (ValueError, UnicodeDecodeError) as ex:
-            log.warning('話者：アプリの直しを読めない: %s', ex)
-            return
-        task = asyncio.create_task(self.app_control(msg))
-        self._app_tasks.add(task)
-        task.add_done_callback(self._app_tasks.discard)
-
-    async def app_control(self, msg: dict) -> str:
-        """アプリの参加者パネルからの直し。名前と分けるは、この会話の間だけで、DB には書かない。
-        name：名前を付ける・直す（声を覚えている人の名前は、本人が声で頼んだときだけ直せるので、ここでは直さない）。
-        merge：別の人として聞いていた 2 人を、同じ人にまとめる（覚えている人にまとめたら、その声を見本に少し足す）。
-        split：直前の発言を、その人から分ける。
-        hello・pair・unpair：端末の持ち主を確かめる・持ち主にする・やめる（_device_control）"""
-        action = msg.get('action')
-        try:
-            async with self._identity_lock:
-                if action == 'name':
-                    status = self._app_name(self._by_id(msg.get('speaker_id')), msg.get('name'))
-                elif action == 'merge':
-                    status = await self._app_merge(self._by_id(msg.get('speaker_id')), self._by_id(msg.get('into')))
-                elif action in ('hello', 'pair', 'unpair'):
-                    status = await self._device_control(action, msg)
-                elif action == 'enroll_start':
-                    status = self._enroll_start(msg.get('speaker_id'), msg.get('name'))
-                    if status != 'enrolling' and self.on_enroll is not None:
-                        # 始められなかったわけを、アプリの登録の画面に出す
-                        self.on_enroll({**self.enroll_state(), 'active': False, 'status': status})
-                elif action == 'enroll_cancel':
-                    status = self._enroll_cancel()
-                elif action == 'split':
-                    sp = self._by_id(msg.get('speaker_id'))
-                    if sp is None or sp is not self.last or self.state()['correctable'] != sp.speaker_id:
-                        status = 'not_current_speaker'
-                    else:
-                        count = len(self.speakers)
-                        await self.split()
-                        status = 'split' if len(self.speakers) > count else 'not_split'
-                else:
-                    status = 'unknown_action'
-        except Exception:
-            log.exception('話者：アプリの直しに失敗 action=%s', action)
-            status = 'failed'
-        log.info('話者：アプリの直し action=%s status=%s', action, status)
-        self.notify()
-        return status
-
-    def _app_name(self, sp: SessionSpeaker | None, name) -> str:
-        if sp is None:
-            return 'speaker_not_found'
-        if sp.person_id is not None:
-            return 'remembered'
-        name = plain_name(name) if isinstance(name, str) else ''
-        if not name or len(name) > 40:
-            return 'invalid_name'
-        if any(s is not sp and name in (s.name, s.label) for s in self.speakers):
-            return 'name_taken'   # 同じ名前の人がいるなら、まとめる（merge）
-        sp.name = name
-        for entry in self.name_registrations.values():
-            if entry.speaker_id == sp.speaker_id:
-                entry.name = name
-            elif entry.speaker_id is None and entry.name == name:
-                # 声で紹介されて仮に受け付けていた名前なら、その人に結び付ける
-                entry.speaker_id, entry.stage = sp.speaker_id, 'session_named'
-        return 'session_named'
-
-    async def _app_merge(self, src: SessionSpeaker | None, dst: SessionSpeaker | None) -> str:
-        if src is None or dst is None or src is dst:
-            return 'speaker_not_found'
-        if src.person_id is not None and dst.person_id is not None:
-            return 'both_remembered'
-        if src.person_id is not None:
-            src, dst = dst, src   # 声を覚えている人のほうを残す
-        voices = list(src.embeddings)
-        self._merge(src, dst)
-        k = next((k for k in self.known if k.person_id == dst.person_id), None) if dst.person_id is not None else None
-        if k is not None and voices and not k.disputed and self.store is not None:
-            # 人がまとめたので確か。次の会話から当たるように、最近の声を少しだけ DB の見本に足す
-            await self.store.add_voiceprints(k.person_id, voices[-MERGE_PRINTS:], None, channel=self.channel)
-        return 'merged'
 
     def _merge(self, src: SessionSpeaker, dst: SessionSpeaker) -> None:
         """src を dst にまとめる（アプリでまとめたとき・人違いから回復したとき）"""
@@ -1429,50 +1084,8 @@ class SpeakerBook:
             self.last = dst
         if self.recent is src:
             self.recent = dst
-        if self.heard is not None and self.heard.sp is src:
-            self.heard.sp = dst
         for entry in self.name_registrations.values():
             if entry.speaker_id == src.speaker_id:
                 entry.speaker_id = dst.speaker_id
         if self.on_merge:
             self.on_merge(src, dst)
-
-    async def _device_control(self, action: str, msg: dict) -> str:
-        """端末の持ち主。端末 ID と合言葉はアプリが端末の中で作って持つ。サーバーは合言葉のハッシュだけを置く。
-        hello：接続のたびに、経路の印を決め、持ち主を確かめる。pair：直前の発言者（確かに当てた覚えている人）を持ち主にする。
-        unpair：持ち主をやめる（合言葉が合うときだけ）"""
-        device_id, secret = msg.get('device_id'), msg.get('secret')
-        if not isinstance(device_id, str) or not DEVICE_ID.match(device_id) \
-                or not isinstance(secret, str) or not 16 <= len(secret) <= 256:
-            if action == 'hello':
-                self.device_known.set()
-            return 'invalid_device'
-        # 経路の印は端末 ID そのものではなく、そのハッシュの頭（DB の見本に端末 ID を残さない）
-        self.channel = 'device:' + hashlib.sha256(device_id.encode()).hexdigest()[:16]
-        if self.store is None:
-            if action == 'hello':
-                self.device_known.set()
-            return 'storage_unavailable'
-        secret_hash = hashlib.sha256(secret.encode()).hexdigest()
-        if action == 'hello':
-            pid = await self.store.device_owner(device_id, secret_hash)
-            self.owner_id = pid if any(k.person_id == pid for k in self.known) else None
-            log.info('話者：端末の持ち主 %s', '#%d' % self.owner_id if self.owner_id is not None else 'なし')
-            self.device_known.set()
-            return 'owner' if self.owner_id is not None else 'no_owner'
-        if action == 'pair':
-            sp = self._by_id(msg.get('speaker_id'))
-            if sp is None or sp is not self.last or not self.last_sure or sp.person_id is None:
-                return 'not_current_speaker'
-            try:
-                await self.store.pair_device(device_id, secret_hash, sp.person_id)
-            except PermissionError:   # speaker_store.SharedPersonError
-                return 'shared_owner'   # 開発用から、本番の持ち主を別の人へ付け替えない
-            self.owner_id = sp.person_id
-            log.info('話者：#%d を端末の持ち主にした', sp.person_id)
-            return 'paired'
-        if not await self.store.unpair_device(device_id, secret_hash):
-            return 'not_paired'
-        self.owner_id = None
-        log.info('話者：端末の持ち主をやめた')
-        return 'unpaired'

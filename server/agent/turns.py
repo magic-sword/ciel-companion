@@ -515,12 +515,6 @@ class TurnReplies:
             return
         t0 = time.perf_counter()
         j = await self._judgment_for(start, end)
-        if getattr(j, 'enroll', False) or getattr(self.book, 'enrolling', None) is not None:
-            # 声の登録の読み上げ（アプリの「声を登録する」）には返事をしない。終わったら speakers.py がひとこと言わせる
-            log.info('声の登録の途中なので、返事を作らせない')
-            if self.backchannel is not None:
-                self.backchannel.stop()
-            return
         self.book.current_turns = [s.turn for s in self._recent
                                    if start - 0.01 <= s.start and s.end <= end + 0.01 and s.turn is not None]
         if not self.book.current_turns and self.history is not None:
@@ -549,17 +543,15 @@ class TurnReplies:
         """CIEL_MODEL=pipeline：返事を作るときに呼ぶ（agent.py の llm_node。相手が話し終える前の、先に作る返事でも呼ばれる）。
         前の発言のあとに話した区間で、誰が話したかを決める。発言そのもの（LiveKit の会話）は書き換えない
         （書き換えると、先に作った返事が「発言が変わった」として捨てられ、毎回作り直しになっていた。2026-10-30）。
-        返す値：tag（話者の 1 行）・memory（覚えていること）・touch（タッチの 1 行）・seconds（話した長さ）・enroll（声の登録の読み上げ）"""
+        返す値：tag（話者の 1 行）・memory（覚えていること）・touch（タッチの 1 行）・seconds（話した長さ）"""
         segs = [s for s in self._recent if s.start > self._pipeline_through]
         if self._touch_line is None and self.touch is not None:
             self._touch_line = self.touch.take()
-        turn = {'tag': None, 'memory': None, 'touch': self._touch_line, 'enroll': False,
+        turn = {'tag': None, 'memory': None, 'touch': self._touch_line,
                 'seconds': segs[-1].end - segs[0].start if segs else 0.0}
         if not segs or self.book is None or self.encoder is None:
             return turn
         j = await self._judgment_for(segs[0].start, segs[-1].end)
-        if getattr(j, 'enroll', False) or getattr(self.book, 'enrolling', None) is not None:
-            return {**turn, 'enroll': True}
         self.book.current_turns = [s.turn for s in segs if s.turn is not None]
         presence = self.style.presence
         parts = await self.book.identify_parts(j, solo=presence == 'solo', push_notes=presence in ('solo', 'close'))
@@ -570,14 +562,11 @@ class TurnReplies:
 
     def pipeline_end_turn(self) -> bool:
         """CIEL_MODEL=pipeline：相手が話し終えた（agent.py の on_user_turn_completed）。長く話したなら相づちを流す。
-        この発言の区間は、次に相手が話し始めたら使い終えたことにする。返事をしない（声の登録の読み上げ）なら False"""
+        この発言の区間は、次に相手が話し始めたら使い終えたことにする。返事を作ってよければ True"""
         segs = [s for s in self._recent if s.start > self._pipeline_through]
         if segs:
             self._pipeline_next = segs[-1].end
         self._touch_line = None
-        if getattr(self.book, 'enrolling', None) is not None:
-            log.info('声の登録の途中なので、返事を作らせない')
-            return False
         if (segs and self.backchannel is not None and self.style.talk != 'quiet'
                 and segs[-1].end - segs[0].start >= SHORT_SECONDS and not self.backchannel.played_within(NOD_SKIP_SECONDS)):
             latency.mark('相づち')

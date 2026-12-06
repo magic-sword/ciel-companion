@@ -80,6 +80,34 @@ phaseはwaiting_reply（シエルの返事を読むのを待つ）/ thinking / t
 - 考えの文は、シエルがそれを話す数秒前に表示される。
 - 窓は1552×1293。上の1552×873は今までの会話グラフで、下の420が心の欄。OBSでは同じウィンドウキャプチャを複製し、切り抜きでグラフ（下を420切る）と心の欄（上を873切る）を別々に置く。前の大きさ（1552×873）を覚えていた窓は、新しい大きさで開き直す。
 
+## 判断ループの様子（world.state v1）
+
+世界API（`CIEL_WORLD_URL`）で遊ぶ経路では、ゲームの作業は[判断ループ](../games/world-api-ja.md)が1回ずつ決めて動かすので、goal.stateもactivity.stateの体も届かない。代わりに会話サーバーの`server/agent/world_view.py`が、判断ループの記録から今の段をまとめて`ciel.event`の`world.state`で送る。受信は`CielConversation.World.cs`、文言は同じファイルの`CielWorldPresentation`で、操作画面の「ゲーム」の札・いまのシエルのパネルの体の欄・配信カードが使う。
+
+```json
+{"v": 1, "type": "world.state", "stream_id": "会話ごとのUUID", "revision": 7, "valid_for_s": 6,
+ "world": "hakase-world", "phase": "acting", "purpose": "owner", "kind": "skill", "action": "gather_wood",
+ "step": 2, "phase_ms": 3400}
+```
+
+| phase | 表示 |
+|---|---|
+| joining | 入っています |
+| idle | 待っています（博士の言葉を待つ。遊びの途中なら次の遊びを選んでいる） |
+| deciding | 考えています |
+| acting | 動いています・技を使っています。操作か技の名前と経過秒数 |
+| checking / waiting / writing | 確かめています／様子を見ています／技を書いています |
+| reflecting | 振り返っています（作業場を書く） |
+| stopped | 止まりました |
+| error | 止まっています（判断ループが止まった。会話は続く） |
+| left | 札を出さない |
+
+- purposeはowner（博士の言葉から）・play（自分から遊ぶ）・空。札とカードの見出しは「博士の頼み」「自分で遊んでいます」「ゲーム」。
+- 送るのは段・操作や技の名前・決定の数・その段の経過だけ。操作の引数（座標など）・話す言葉・推論の中身は送らない。
+- 変わったときと、動いている間2秒ごとに送る。`valid_for_s`を過ぎても届かなければ状態不明にする。古いrevisionと退役したstreamは捨てる。未対応の版・知らないphaseは捨てる。
+- 進捗率・完了予測は作らない。止める操作はアプリから送らない（声の「止まって」で止まる）。
+- 配信カードは、会話が待機・考え中・発話中のときだけ判断ループの段で上書きする。goal.stateが動いていればgoal.stateを優先する。
+
 ## ciel.goalの状態通知
 
 名前・topicは維持し、形式を **goal.state v2** に統一する。v1の変換・別名・二重送信は行わない。
@@ -133,6 +161,8 @@ phaseはwaiting_reply（シエルの返事を読むのを待つ）/ thinking / t
 操作はstopまたはretry。Unityは表示中のスナップショットと最新状態のID・版・判断IDを照合する。ホストもロック取得後に再検証する。古い画面の操作を新しい作業に付け替えない。retryは確認が新鮮なneeds_decisionだけ。状態不明でも最後の作業を指定したstopは可能だが、送信しただけで停止済みと表示しない。cancellingからの再試行や終端への操作は表示しない。
 
 ## 実装と検証
+
+判断ループの様子の送信は`server/agent/world_view.py`（テストは`tests/test_world_view.py`）。受信と文言はUnityの`CielConversation.World.cs`、ライセンス不要の確認は`scripts/unity/work-display-check`（受信・古い版・知らない段・鮮度切れ・配信カード）。
 
 心の考えの送信は`server/agent/mind_view.py`（テストは`tests/test_mind_view.py`）、描画の確認はEditorの`CielProcessWindowCheck.Run`（`.local/app-refactor/process-mind.png`と、文を隠した`process-mind-hidden.png`）。
 

@@ -106,7 +106,7 @@ namespace Ciel.Conversation
             Show(CielAudienceCardState.From(_conversation.Goal, _conversation.Activity,
                 _conversation.Status == CielConversation.State.Connected, recent,
                 _conversation.Activity == null ? 0 : Time.unscaledTime - _conversation.ActivityAt,
-                _conversation.MicEnabled && _conversation.UserSpeaking));
+                _conversation.MicEnabled && _conversation.UserSpeaking, _conversation.World));
             _surface.BindCamera();
         }
     }

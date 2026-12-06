@@ -43,12 +43,8 @@ class OwnerBook:
         self.last_sure = False
         self.current_turns: list = []
         self.name_registrations: dict = {}
-        self.enrolling = None
-        self.device_known = asyncio.Event()
-        self.device_known.set()
         self._versions: dict = {}
         self.on_notes_consent = self.on_split = self.on_merge = None
-        self.on_change = self.on_enroll = self.on_enrolled = None
         self.private = None
         self.memory_fixed = False   # 覚えていることを会話の始めに固定の指示へ置いた（session_memory）。発言ごとには渡さない
 
@@ -213,7 +209,7 @@ class OwnerBook:
             return f'{name}について、まだ覚えていることはありません。' + feeling
         return f'{name}について覚えていること：\n' + '\n'.join(f'{n}. {t}' for n, (_, t) in enumerate(rows, 1)) + feeling
 
-    # ---- 人の道具とアプリの参加者パネル（博士ひとりなので使わない） ----
+    # ---- 人の道具（博士ひとりなので使わない） ----
 
     async def speaker_status(self, sp=None) -> dict:
         return {'status': 'owner', 'name': self.owner_name, 'message': SINGLE}
@@ -242,11 +238,3 @@ class OwnerBook:
     def roster(self) -> dict:
         return {'speakers': [self.owner_name], 'registrations': []}
 
-    def state(self) -> dict:
-        return {'type': 'speakers.state', 'speakers': [], 'owner_only': True}
-
-    def notify(self) -> None:
-        pass
-
-    def on_data(self, packet) -> None:
-        pass

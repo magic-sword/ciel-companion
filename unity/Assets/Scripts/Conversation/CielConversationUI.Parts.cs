@@ -310,5 +310,46 @@ namespace Ciel.Conversation
                 label.color = sel ? TextMain : TextSub;
             }
         }
+
+        // 1 行の入力欄（row の左側。右に rightSpace だけボタンの場所をあける）
+        InputField NameField(RectTransform row, string value, float rightSpace, string hint = "名前を入れる", int limit = 40)
+        {
+            var field = Rect("NameField", row, Center, Center, Vector2.zero, Vector2.zero);
+            Stretch(field);
+            field.offsetMax = new Vector2(-rightSpace, 0);
+            Rounded(field, new Color(1f, 1f, 1f, 0.08f), 8, raycast: true);
+            var text = Txt("Text", field, 14, TextMain, TextAnchor.MiddleLeft);
+            text.supportRichText = false;
+            Stretch(text.rectTransform);
+            text.rectTransform.offsetMin = new Vector2(10, 0);
+            text.rectTransform.offsetMax = new Vector2(-10, 0);
+            var placeholder = Txt("Placeholder", field, 14, TextNote, TextAnchor.MiddleLeft);
+            placeholder.text = hint;
+            Stretch(placeholder.rectTransform);
+            placeholder.rectTransform.offsetMin = text.rectTransform.offsetMin;
+            placeholder.rectTransform.offsetMax = text.rectTransform.offsetMax;
+            var input = field.gameObject.AddComponent<InputField>();
+            input.textComponent = text;
+            input.placeholder = placeholder;
+            input.characterLimit = limit;
+            input.lineType = InputField.LineType.SingleLine;
+            input.text = value;
+            return input;
+        }
+
+        // パネルの中の押せる行
+        Button PanelButton(RectTransform r, string text, TextAnchor align)
+        {
+            var b = r.gameObject.AddComponent<Button>();
+            b.targetGraphic = Rounded(r, WithAlpha(CyanDeep, 0.16f), 8, raycast: true);
+            var label = Txt("Label", r, 13, Cyan, align);
+            label.supportRichText = false;
+            label.verticalOverflow = VerticalWrapMode.Truncate;
+            label.text = text;
+            Stretch(label.rectTransform);
+            label.rectTransform.offsetMin = new Vector2(12, 0);
+            label.rectTransform.offsetMax = new Vector2(-12, 0);
+            return b;
+        }
     }
 }

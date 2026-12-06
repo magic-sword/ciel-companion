@@ -15,7 +15,7 @@ namespace Ciel.Conversation
         const float ActivityRecent = 20f;   // 何も動いていないとき、最近のことを札に出しておく秒数
         static readonly Color ActivityGlass = new Color(0.10f, 0.16f, 0.30f, 0.72f);
 
-        (GameObject go, Text label, Image dot) _activityTask, _bodyWorkTask;
+        (GameObject go, Text label, Image dot) _activityTask, _bodyWorkTask, _worldTask;
         GameObject _activityPanel;
         Text _activityBody;
         float _activityFilled = -1f;
@@ -29,6 +29,12 @@ namespace Ciel.Conversation
             });
 
             _bodyWorkTask = TaskChip("BodyWork", ActivityGlass, Cyan, () => _activityPanel.SetActive(!_activityPanel.activeSelf));
+            // 判断ループ（世界APIで遊ぶ経路）の札。world.state が届くときだけ出る（CielConversation.World.cs）
+            _worldTask = TaskChip("World", ActivityGlass, Cyan, () =>
+            {
+                _activityPanel.SetActive(!_activityPanel.activeSelf);
+                _activityFilled = -1f;
+            });
 
             var panel = Rect("ActivityPanel", root, Center, Center, Vector2.zero, Vector2.zero);
             panel.anchorMin = Vector2.zero;
@@ -63,6 +69,11 @@ namespace Ciel.Conversation
             var body = a?.body;
             var directBody = c.ActivityFresh && body != null && !string.IsNullOrEmpty(body.phase) && body.phase != "idle" && !(c.Goal?.Active ?? false);
             SetTask(_bodyWorkTask, directBody, directBody ? "体：" + body.Description : "");
+            var world = CielWorldPresentation.From(connected ? c.World : null);
+            SetTask(_worldTask, world.visible, world.visible ? world.Chip : "");
+            if (world.visible)
+                _worldTask.dot.color = world.attention || world.status == "状態不明" ? Amber
+                    : WithAlpha(Cyan, world.busy ? 0.45f + 0.55f * (Mathf.Sin(Time.unscaledTime * Mathf.PI * 2 / 1.0f) + 1) / 2 : 0.8f);
             if (show)
             {
                 var moving = color != Idle;
@@ -132,6 +143,13 @@ namespace Ciel.Conversation
             {
                 b.Append($"　{Esc(a.body.Description)}（{Sec(c.ActivitySeconds(a.body.for_s))}）\n");
                 if (!string.IsNullOrEmpty(a.body.next_title)) b.Append($"　次：{Esc(a.body.next_title)}\n");
+                any = true;
+            }
+            var world = CielWorldPresentation.From(c.World);
+            if (world.visible)
+            {
+                b.Append($"　判断ループ：{Esc(world.status)}{(world.elapsed.Length > 0 ? "（" + world.elapsed + "）" : "")}\n");
+                b.Append($"　{Esc(world.title)}・{Esc(world.detail)}\n");
                 any = true;
             }
             if (!any) b.Append(c.GameLinked ? "　なにもしていない\n" : "　体とつながっていない\n");

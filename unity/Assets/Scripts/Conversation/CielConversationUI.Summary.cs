@@ -118,7 +118,6 @@ namespace Ciel.Conversation
             if (open)
             {
                 _researchPanel.SetActive(false);
-                ShowPerson(null);
             }
             _summaryPanel.SetActive(open);
             if (open) BuildSummaryContent();
@@ -132,7 +131,7 @@ namespace Ciel.Conversation
             var recording = c.Status == CielConversation.State.Connected && s != null && s.recording;
             _summaryStrip.gameObject.SetActive(recording);
             // 参加者の札が出ていれば、その下に並べる
-            var top = _peopleRow.gameObject.activeSelf ? -94f : -58f;
+            var top = -58f;
             // 右上の「調査・出典」のボタン（-52〜-86）と同じ高さに上がったときだけ、右を空ける
             var beside = top > -88f && _researchButton.gameObject.activeSelf;
             _summaryStrip.offsetMin = new Vector2(16, top - 28);

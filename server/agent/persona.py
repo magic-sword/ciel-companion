@@ -20,7 +20,6 @@ class Persona:
     emotion_instructions: str
     greeting: str
     greeting_owner: str
-    enroll_done: str
     touch_instructions: str
     talk_quiet_instructions: str
     talk_quiet_turn_instructions: str
@@ -87,7 +86,7 @@ class Persona:
     def fingerprint(self) -> str:
         """本文をログに残さず、読み込んだプロンプト一式を識別する。"""
         content = json.dumps(
-            [self.instructions, self.self_instructions, self.growth_instructions, self.emotion_instructions, self.greeting, self.greeting_owner, self.enroll_done, self.touch_instructions,
+            [self.instructions, self.self_instructions, self.growth_instructions, self.emotion_instructions, self.greeting, self.greeting_owner, self.touch_instructions,
              self.talk_quiet_instructions, self.talk_quiet_turn_instructions, self.talk_chatty_instructions,
              self.presence_solo_instructions, self.presence_close_instructions,
              self.presence_public_instructions, self.speaker_instructions, self.owner_instructions, self.notes_instructions,
@@ -119,7 +118,7 @@ def load_persona() -> Persona:
         raise ValueError(f'キャラクター設定を読み込めません: {path}: {exc}') from exc
 
     values = {}
-    for key in ('instructions', 'self_instructions', 'growth_instructions', 'emotion_instructions', 'greeting', 'greeting_owner', 'enroll_done', 'touch_instructions',
+    for key in ('instructions', 'self_instructions', 'growth_instructions', 'emotion_instructions', 'greeting', 'greeting_owner', 'touch_instructions',
                 'talk_quiet_instructions', 'talk_quiet_turn_instructions', 'talk_chatty_instructions',
                 'presence_solo_instructions', 'presence_close_instructions',
                 'presence_public_instructions', 'speaker_instructions', 'owner_instructions', 'notes_instructions', 'relationship_instructions',

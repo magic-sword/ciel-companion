@@ -124,7 +124,6 @@ namespace Ciel.Conversation
             BuildMorePop(_canvasRect);
             BuildSheet(_canvasRect);
             BuildResearch(_safe);
-            BuildPeople(_safe);
             BuildSummary(_safe);
             BuildSong(_safe);
             BuildGoal(_safe);   // シエルの今の目的（CielConversationUI.Goal.cs）。札の列（BuildTasks）のあと
@@ -350,7 +349,6 @@ namespace Ciel.Conversation
         void Refresh()
         {
             RefreshResearch();
-            RefreshPeople();
             RefreshSummary();
             RefreshSong();
             if (_micHex == null || _conversation == null) return;
@@ -493,7 +491,6 @@ namespace Ciel.Conversation
             var t = Time.unscaledTime;
             var c = _conversation;
             var on = c.MicEnabled && c.Status == CielConversation.State.Connected;
-            UpdatePeople();
             UpdateSummary();
             _minutesLabel.text = MoreLabel(c, t);
             UpdateSong();

@@ -23,10 +23,7 @@
 // 議事録の送り先（Discord の Webhook）：この端末の中に名前と URL を持ち（PlayerPrefs。MinutesDestinations）、設定画面で足す・消す・選ぶ。
 // つないだとき・会話サーバーが入ってきたとき・変えたときに、一覧と選んでいる名前を会話サーバーへ送る（ciel.minutes の destinations）。
 // 声で切り替えられたら、会話サーバーが minutes.destination で知らせるので、選んでいる名前を覚え直す。
-// 参加者：会話サーバー（server/agent/speakers.py）が聞き分けた人と最後に話した人を speakers.state で知らせる（Speakers）。
-// 画面からの名前の直しは FixSpeaker で送る（topic ciel.speakers。この会話の間だけ）。
-// 端末の持ち主：端末の ID と合言葉をこの端末の中で作って持ち（PlayerPrefs）、つないだとき・会話サーバーが入ってきたときに
-// 送る（hello。会話サーバーが device.hello_request で求めたときも）。会話サーバーは合言葉のハッシュで持ち主を確かめ、ひとり・身近な人のときは持ち主の声を優先して聞き分ける。
+// 人は博士ひとり（server/agent/owner.py）。参加者の札・声の登録・端末の持ち主の画面は持たない（2026-12-06 に外した）。
 // 画像：PickAndShareImage（画面の「見せる」）で、選んだ画像をシエルに見せる（CielConversation.Image.cs）。
 // ゲーム：SetGameWanted（設定画面のスイッチ）で、一緒に遊ぶかを会話サーバーへ送る（CielConversation.Game.cs。ゲームの名前は会話サーバーの env.list から）。
 // 開発用のサーバー：SetDevServer（設定画面の開発スイッチ）で、開発用の会話サーバー（ciel-dev、server/compose.dev.yaml）に
@@ -175,27 +172,6 @@ namespace Ciel.Conversation
         public IReadOnlyList<ResearchResult> ResearchResults => _researchResults;
         public int ResearchRevision { get; private set; }
 
-        /// シエルが声で聞き分けた人（会話サーバーの speakers.state）
-        [Serializable]
-        public sealed class Speaker
-        {
-            public string id, name;
-            public bool named, remembered;
-        }
-        [Serializable]
-        sealed class SpeakersPacket
-        {
-            public Speaker[] speakers;
-            public string speaking, correctable, owner, owner_name, pairable;
-            public bool speaking_sure;
-            public int heard;
-        }
-        [Serializable]
-        sealed class SpeakerFix
-        {
-            public int v = 1;
-            public string type = "speakers.control", action, speaker_id, name, into, device_id, secret;
-        }
         /// 会話のまとめ（議事録など。会話サーバーの minutes.py が ciel.summary で分けて送る）
         [Serializable]
         public sealed class SummarySource
@@ -267,30 +243,6 @@ namespace Ciel.Conversation
         int _summarySeq = -1;
         string[] _summaryParts;
 
-        readonly List<Speaker> _speakers = new List<Speaker>();
-        public IReadOnlyList<Speaker> Speakers => _speakers;
-        /// 最後に話したと判定した人と、そのときの時刻（Time.unscaledTime）。名前の札を少しのあいだ光らせる
-        public string SpeakingId { get; private set; } = "";
-        public bool SpeakingSure { get; private set; }
-        public float SpeakingAt { get; private set; } = -1f;
-        /// 「さっきの発言はこの人じゃない」と直せる人（直前の発言者）
-        public string CorrectableId { get; private set; } = "";
-        /// 声の登録の様子（会話サーバーの speakers.py の enroll.state）。active の間は、画面の文を読んでもらっている
-        [Serializable]
-        public sealed class EnrollState
-        {
-            public bool active;
-            public string name, speaker_id, status;
-            public int accepted, needed;
-        }
-        public EnrollState Enroll { get; private set; }
-        public int EnrollRevision { get; private set; }
-        /// この端末の持ち主（名前と、この会話での話者）。持ち主にできる人（直前に話した、声を覚えている人）
-        public string OwnerName { get; private set; } = "";
-        public string OwnerId { get; private set; } = "";
-        public string PairableId { get; private set; } = "";
-        public int SpeakersRevision { get; private set; }
-        int _heard = -1;
 
         public static bool IsWebUrl(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)
             && (uri.Scheme == "https" || uri.Scheme == "http") && string.IsNullOrEmpty(uri.UserInfo);
@@ -571,7 +523,7 @@ namespace Ciel.Conversation
             }
             SendStyle();
             SendVolume();
-            SendDeviceHello();
+            SendMinutesDestinations();
             SendGame();
             SendYouTube();
             SendAppHello();   // アプリが出せる道具（CielConversation.App.cs）
@@ -797,7 +749,7 @@ namespace Ciel.Conversation
             NoteAgentJoined(participant);
             SendStyle();
             SendVolume();
-            SendDeviceHello();
+            SendMinutesDestinations();
         }
 
         // 会話サーバーの様子が変わったら、画面に知らせる（考えている間を「考えています…」と見せる）
@@ -1218,20 +1170,11 @@ namespace Ciel.Conversation
                 Debug.Log($"[CielConversation] 歌：{SongState}");
                 Changed?.Invoke();
             }
-            else if (e.type == "speakers.state")
-                OnSpeakers(data);
-            else if (e.type == "enroll.state")
-            {
-                try { Enroll = JsonUtility.FromJson<EnrollState>(System.Text.Encoding.UTF8.GetString(data)); }
-                catch (Exception) { return; }
-                EnrollRevision++;
-                Debug.Log($"[CielConversation] 声の登録：{Enroll.status}（{Enroll.accepted}/{Enroll.needed}）");
-                Changed?.Invoke();
-            }
             else if (e.type == "voice.test") OnVoiceTest(e);
             else if (e.type == "agent.problem") OnProblem(e);
             else if (e.type == "activity.state") OnActivity(data);   // いまのシエル（CielConversation.Activity.cs）
             else if (e.type == "mind.ideas") OnMindIdeas(data);   // 心の考え（CielConversation.Mind.cs）
+            else if (e.type == "world.state") OnWorldState(data);   // 判断ループの今の様子（CielConversation.World.cs）
             else if (e.type == "env.list") OnEnvList(data);   // つなげるゲームの一覧（CielConversation.Game.cs）
             else if (e.type == "env.state") OnEnvState(e);   // ゲームの体を受け持ったか（CielConversation.Game.cs）
             else if (e.type == "image.state") OnImageState(e);   // 見せた画像を受け取ったか（CielConversation.Image.cs）
@@ -1239,10 +1182,10 @@ namespace Ciel.Conversation
             else if (e.type == "device.hello_request")
             {
                 // 会話サーバーが入った直後に送った知らせは届かないことがあるので、準備ができたと言われたら送り直す
-                // （あいさつの前に、端末の持ち主と会話のしかたを伝える）
+                // （あいさつの前に、会話のしかたを伝える）
                 SendStyle();
                 SendVolume();
-                SendDeviceHello();
+                SendMinutesDestinations();
                 SendGame();
                 SendYouTube();
                 SendAppHello();
@@ -1379,96 +1322,6 @@ namespace Ciel.Conversation
             catch (Exception e) { Debug.LogWarning($"[CielConversation] まとめの操作を送れない: {e.Message}"); }
         }
 
-        void OnSpeakers(byte[] data)
-        {
-            SpeakersPacket p;
-            try { p = JsonUtility.FromJson<SpeakersPacket>(System.Text.Encoding.UTF8.GetString(data)); }
-            catch (Exception) { return; }
-            if (p?.speakers == null || p.speakers.Length > 64) return;
-            _speakers.Clear();
-            foreach (var s in p.speakers)
-                if (s != null && !string.IsNullOrEmpty(s.id) && !string.IsNullOrEmpty(s.name) && s.name.Length <= 100) _speakers.Add(s);
-            if (p.heard != _heard && !string.IsNullOrEmpty(p.speaking)) SpeakingAt = Time.unscaledTime;
-            _heard = p.heard;
-            SpeakingId = p.speaking ?? "";
-            SpeakingSure = p.speaking_sure;
-            CorrectableId = p.correctable ?? "";
-            OwnerName = p.owner_name ?? "";
-            OwnerId = p.owner ?? "";
-            PairableId = p.pairable ?? "";
-            SpeakersRevision++;
-            Changed?.Invoke();
-        }
-
-        /// 参加者パネルからの直し（会話サーバーの speakers.py。この会話の間だけで、声や名前は保存しない）。
-        /// action：name（名前を付ける・直す）・merge（into の人と同じ人）・split（さっきの発言はこの人じゃない）
-        public void FixSpeaker(string action, string speakerId, string name = null, string into = null)
-        {
-            SendSpeakerControl(new SpeakerFix { action = action, speaker_id = speakerId, name = name, into = into });
-        }
-
-        /// 直前に話した、声を覚えている人を、この端末の持ち主にする（会話サーバーが確かめてから DB に置く）
-        public void PairDevice(string speakerId) => SendDevice("pair", speakerId);
-
-        /// この端末の持ち主をやめる
-        public void UnpairDevice() => SendDevice("unpair", null);
-
-        /// 声の登録を始める（本人が画面で名前を入れ、同意のボタンを押したとき）。speakerId は、札から始めたときのその人（無ければ空）
-        public void StartEnroll(string speakerId, string name) =>
-            SendSpeakerControl(new SpeakerFix { action = "enroll_start", speaker_id = speakerId ?? "", name = name });
-
-        /// 声の登録をやめる
-        public void CancelEnroll() => SendSpeakerControl(new SpeakerFix { action = "enroll_cancel" });
-
-        // 端末の持ち主と一緒に、この端末の議事録の送り先も知らせる（どちらも、つないだとき・会話サーバーが入ってきたとき）
-        void SendDeviceHello()
-        {
-            SendDevice("hello", null);
-            SendMinutesDestinations();
-        }
-
-        void SendDevice(string action, string speakerId)
-        {
-            var (deviceId, secret) = DeviceCredentials();
-            SendSpeakerControl(new SpeakerFix { action = action, speaker_id = speakerId, device_id = deviceId, secret = secret });
-        }
-
-        // 端末の ID と合言葉。初めて使うときに作り、この端末にだけ置く（会話サーバーには合言葉のハッシュだけが残る）
-        static (string deviceId, string secret) DeviceCredentials()
-        {
-            const string IdKey = "ciel.device.id", SecretKey = "ciel.device.secret";
-            var id = PlayerPrefs.GetString(IdKey, "");
-            var secret = PlayerPrefs.GetString(SecretKey, "");
-            if (id.Length < 8 || secret.Length < 16)
-            {
-                id = RandomHex(16);
-                secret = RandomHex(32);
-                PlayerPrefs.SetString(IdKey, id);
-                PlayerPrefs.SetString(SecretKey, secret);
-                PlayerPrefs.Save();
-            }
-            return (id, secret);
-        }
-
-        static string RandomHex(int bytes)
-        {
-            var b = new byte[bytes];
-            using (var rng = System.Security.Cryptography.RandomNumberGenerator.Create()) rng.GetBytes(b);
-            return BitConverter.ToString(b).Replace("-", "").ToLowerInvariant();
-        }
-
-        void SendSpeakerControl(SpeakerFix fix)
-        {
-            if (_room == null || Status != State.Connected) return;
-            var json = JsonUtility.ToJson(fix);
-            var action = fix.action;
-            try
-            {
-                _room.LocalParticipant.PublishData(System.Text.Encoding.UTF8.GetBytes(json), reliable: true, topic: "ciel.speakers");
-                Debug.Log($"[CielConversation] 参加者の直し {action} を送った");
-            }
-            catch (Exception e) { Debug.LogWarning($"[CielConversation] 参加者の直しを送れない: {e.Message}"); }
-        }
 
         void OnResearchData(byte[] data)
         {
@@ -1574,6 +1427,7 @@ namespace Ciel.Conversation
             ResetGoal();
             ResetActivity();
             ResetMind();
+            ResetWorld();
             Card = null;
             DisposeVoice();
             DisposeAizuchi();
@@ -1604,13 +1458,6 @@ namespace Ciel.Conversation
             SummaryRevision++;
             _summarySeq = -1;
             _summaryParts = null;
-            _speakers.Clear();
-            SpeakingId = CorrectableId = OwnerName = OwnerId = PairableId = "";
-            Enroll = null;
-            EnrollRevision++;
-            SpeakingAt = -1f;
-            _heard = -1;
-            SpeakersRevision++;
             _serverTalk = null;
             _serverPresence = null;
             PresenceReason = "";

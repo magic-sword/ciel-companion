@@ -13,7 +13,8 @@ namespace Ciel.Conversation
         static string Seconds(float value, float age) => $"{Math.Max(0, (int)(value + age))}秒経過";
 
         public static CielAudienceCardState From(CielConversation.GoalState goal,
-            CielConversation.ActivityState activity, bool connected, bool recent, float age = 0, bool userSpeaking = false)
+            CielConversation.ActivityState activity, bool connected, bool recent, float age = 0, bool userSpeaking = false,
+            CielConversation.WorldState world = null)
         {
             var result = new CielAudienceCardState();
             if (!connected)
@@ -112,6 +113,17 @@ namespace Ciel.Conversation
                 result.heading = "シエル｜待機中";
                 result.title = CielActivityPresentation.Waiting(activity);
                 result.current = "声をかけると会話を再開します";
+            }
+            // 判断ループ（世界APIで遊ぶ経路）が動いているなら、ゲームでしていることを見せる。goal.state は来ない経路
+            var w = CielWorldPresentation.From(world);
+            if (w.visible && (w.busy || w.attention || w.status == "状態不明") && result.phase is "idle" or "thinking" or "speaking")
+            {
+                result.phase = w.attention || w.status == "状態不明" ? "unknown" : "working";
+                result.heading = "シエル｜" + w.status;
+                result.title = w.title;
+                result.current = w.detail;
+                result.elapsed = w.elapsed.Length > 0 ? w.elapsed + "経過" : "";
+                result.attention = w.attention || w.status == "状態不明";
             }
             if (goal != null && (goal.Active || (recent && result.phase == "idle")))
             {

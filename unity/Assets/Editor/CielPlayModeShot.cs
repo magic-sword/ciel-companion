@@ -6,9 +6,6 @@
 // 設定画面の中を押しても閉じないかを、押す操作を真似して確かめ、ui.txt に書く。
 // "touch" を含めると、縦長の画面でシエルに触れる操作を再現し、触れた点の表示（CielTouchVisual）を撮る：
 // touch-converge.png（触れ始め）、touch-hold.png（長く触れる）、touch-stroke-start.png（撫で始め）、touch-stroke.png（頭を撫で続ける）、touch-tap.png（ほっぺをつつく）、touch-none.png（反応しない胸）。
-// "people" を含めると、合成の名簿（speakers.state）を流し込み、参加者の札とパネルを縦長で撮る：
-// people-row.png（札の列。最後に話した人が光る）、people-remembered.png（声を覚えている人）、people-unknown.png（名前を知らない人）、
-// people-duplicate.png（ほかの人と同じ名前を入れたときの注意）。パネルの部品の数を people.txt に書く。
 // "summary" を含めると、合成のまとめ（ciel.summary）を流し込み、まとめの帯とパネルを縦長で撮る：
 // summary-strip.png（記録中の帯）、summary-panel.png（帯をタップして開いたパネル）、summary-glow.png（項目が増えて光る）、
 // summary-closed.png（帯をもう一度タップして閉じたあと）、
@@ -77,7 +74,7 @@ namespace Ciel.EditorTools
                 // 縦長で撮るときは、再生を始める前に Game ビューの大きさを変える（再生中に変えると Live2D が描かれなくなる）
                 var request = File.ReadAllText(RequestPath);
                 if (request.Contains("ui") || request.Contains("resize") || request.Contains("touch") || request.Contains("cheek")
-                    || request.Contains("people") || request.Contains("summary") || request.Contains("status")
+                    || request.Contains("summary") || request.Contains("status")
                     || request.Contains("research") || request.Contains("route") || request.Contains("stream") || request.Contains("appenv") || request.Contains("activity"))
                     SessionState.SetInt(SizeKey, SetGameViewSize(broadcast ? 1100 : 540, broadcast ? 800 : 1170));
                 EditorApplication.isPlaying = true;
@@ -145,11 +142,6 @@ namespace Ciel.EditorTools
             if (step >= 2 && step < 9 && EditorApplication.isPlaying && File.ReadAllText(RequestPath).Contains("summary"))
             {
                 SummaryShots(step);
-                return;
-            }
-            if (step >= 2 && step < 10 && EditorApplication.isPlaying && File.ReadAllText(RequestPath).Contains("people"))
-            {
-                PeopleShots(step);
                 return;
             }
             if (step >= 2 && step < Done && EditorApplication.isPlaying && File.ReadAllText(RequestPath).Contains("ui"))
@@ -448,80 +440,6 @@ namespace Ciel.EditorTools
             FinishUiShots();
         }
 
-        // 参加者の札とパネル。会話サーバーにはつながず、合成の名簿を CielConversation に渡す
-        static void PeopleShots(int step)
-        {
-            var now = EditorApplication.timeSinceStartup;
-            var ui = Object.FindAnyObjectByType<Ciel.Conversation.CielConversationUI>();
-            var c = Object.FindAnyObjectByType<Ciel.Conversation.CielConversation>();
-            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-            var log = Path.Combine(OutDir, "people.txt");
-            if (step == 2)
-            {
-                if (now - _t0 < 1.5 || ui == null || c == null) return;
-                File.WriteAllText(log, "");
-                typeof(Ciel.Conversation.CielConversation).GetProperty("Status").GetSetMethod(true)
-                    .Invoke(c, new object[] { Ciel.Conversation.CielConversation.State.Connected });
-                const string json = "{\"v\":1,\"type\":\"speakers.state\",\"speakers\":["
-                    + "{\"id\":\"p1\",\"name\":\"ハカセ\",\"named\":true,\"remembered\":true},"
-                    + "{\"id\":\"p2\",\"name\":\"ミナ\",\"named\":true,\"remembered\":false},"
-                    + "{\"id\":\"p3\",\"name\":\"知らない人A\",\"named\":false,\"remembered\":false},"
-                    + "{\"id\":\"p4\",\"name\":\"知らない人B\",\"named\":false,\"remembered\":false}],"
-                    + "\"speaking\":\"p1\",\"speaking_sure\":true,\"heard\":1,\"correctable\":\"p1\","
-                    + "\"owner\":\"p1\",\"owner_name\":\"ハカセ\",\"pairable\":\"\"}";   // ハカセはこの端末の持ち主（家の印）
-                typeof(Ciel.Conversation.CielConversation).GetMethod("OnSpeakers", flags)
-                    .Invoke(c, new object[] { System.Text.Encoding.UTF8.GetBytes(json) });
-                Next(3);
-                return;
-            }
-            if (!_captured)
-            {
-                if (now - _mark < 1.0) return;
-                var name = new[] { "people-row", "people-remembered", "people-unknown", "people-duplicate", "people-enroll-consent",
-                                   "people-enroll-reading" }[step - 3];
-                ScreenCapture.CaptureScreenshot(Path.Combine(OutDir, name + ".png"));
-                var panel = ui.transform.Find("ConversationCanvas/SafeArea/PeoplePanel");
-                var buttons = panel.GetComponentsInChildren<UnityEngine.UI.Button>().Length;
-                var inputs = panel.GetComponentsInChildren<UnityEngine.UI.InputField>().Length;
-                var chips = ui.transform.Find("ConversationCanvas/SafeArea/People/Chips").childCount;
-                File.AppendAllText(log, $"{name}: 札 {chips - 1}、パネル {(panel.gameObject.activeSelf ? "開" : "閉")}、ボタン {buttons}、入力 {inputs}\n");
-                _captured = true;
-                _mark = now;
-                return;
-            }
-            if (now - _mark < 0.5) return;
-            _captured = false;
-            var show = ui.GetType().GetMethod("ShowPerson", flags);
-            if (step == 3) show.Invoke(ui, new object[] { "p1" });
-            if (step == 4) show.Invoke(ui, new object[] { "p3" });
-            if (step == 5)
-            {
-                // ミナさんと同じ名前を入れて「決める」：送らずに注意を出す
-                var panel = ui.transform.Find("ConversationCanvas/SafeArea/PeoplePanel");
-                panel.GetComponentInChildren<UnityEngine.UI.InputField>().text = "ミナさん";
-                panel.Find("Viewport/Content/Row/Set").GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
-            }
-            if (step == 6)
-            {
-                // 知らない人Bの声の登録：同意の画面
-                ui.GetType().GetMethod("ShowEnroll", flags).Invoke(ui, new object[] { "p4", "", false });
-            }
-            if (step == 7)
-            {
-                // 同意して始めたあと、1 つ目を受け付け、2 つ目でほかの人の声が入った
-                var panel = ui.transform.Find("ConversationCanvas/SafeArea/PeoplePanel");
-                panel.GetComponentInChildren<UnityEngine.UI.InputField>().text = "タロウ";
-                foreach (var b in panel.GetComponentsInChildren<UnityEngine.UI.Button>())
-                    if (b.GetComponentInChildren<UnityEngine.UI.Text>()?.text == "同意して始める") b.onClick.Invoke();
-                const string enroll = "{\"v\":1,\"type\":\"enroll.state\",\"active\":true,\"name\":\"タロウ\",\"speaker_id\":\"p4\","
-                    + "\"accepted\":1,\"needed\":4,\"status\":\"other_voice\"}";
-                var receive = typeof(Ciel.Conversation.CielConversation).GetMethod("OnDataReceived", flags);
-                var kind = System.Activator.CreateInstance(receive.GetParameters()[2].ParameterType);
-                receive.Invoke(c, new object[] { System.Text.Encoding.UTF8.GetBytes(enroll), null, kind, "ciel.event" });
-            }
-            if (step == 8) { FinishUiShots(); return; }
-            Next(step + 1);
-        }
 
         [System.Serializable]
         class SummaryPart
@@ -571,12 +489,6 @@ namespace Ciel.EditorTools
                 File.WriteAllText(log, "");
                 typeof(Ciel.Conversation.CielConversation).GetProperty("Status").GetSetMethod(true)
                     .Invoke(c, new object[] { Ciel.Conversation.CielConversation.State.Connected });
-                const string people = "{\"v\":1,\"type\":\"speakers.state\",\"speakers\":["
-                    + "{\"id\":\"p1\",\"name\":\"ハカセ\",\"named\":true,\"remembered\":true},"
-                    + "{\"id\":\"p2\",\"name\":\"ミナ\",\"named\":true,\"remembered\":false}],"
-                    + "\"speaking\":\"p2\",\"speaking_sure\":true,\"heard\":1,\"correctable\":\"\"}";
-                typeof(Ciel.Conversation.CielConversation).GetMethod("OnSpeakers", flags)
-                    .Invoke(c, new object[] { System.Text.Encoding.UTF8.GetBytes(people) });
                 SendSummary(c, true, "recording", false);
                 // 調べものをしたあと（右上に「調査・出典」のボタンが出ている。帯の文言が消えた条件。2026-10-23、Android）
                 ((UnityEngine.UI.Button)ui.GetType().GetField("_researchButton", flags).GetValue(ui)).gameObject.SetActive(true);

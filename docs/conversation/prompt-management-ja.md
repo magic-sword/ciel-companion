@@ -20,8 +20,7 @@
 | `server/agent/config/prompts/ciel_self.md` | シエル自身の好み・苦手・こだわり（企画の設定資料から、好みと癖だけを選んだもの。物語の人や場所は入れない）。会話モデルに渡す |
 | `server/agent/config/prompts/ciel_growth.md` | 会話の終わりに、本当にあった出来事からシエルの好みが育つかを決める係への指示。処理は `growth.py`。[好みの育ち方](../services/shared-memory-ja.md) |
 | `server/agent/config/prompts/greeting.md` | 初回あいさつを生成するための指示（前に「[今：…]」の 1 行が付く。[今の日時](conversation-pipeline-ja.md)） |
-| `server/agent/config/prompts/greeting_owner.md` | 端末の持ち主が分かっているとき（ひとり・身近な人）の初回あいさつ。`{name}` を持ち主の名前に置き換える（`agent.py` の `greeting`）。[話者の識別](../services/shared-memory-ja.md) |
-| `server/agent/config/prompts/enroll_done.md` | アプリの「声を登録する」で登録できたときのひとこと。`{name}` を登録した人の名前に置き換える（`agent.py` の `enrolled`） |
+| `server/agent/config/prompts/greeting_owner.md` | 博士と分かっているとき（ひとり・身近な人）の初回あいさつ。`{name}` を博士の名前に置き換える（`agent.py` の `greeting`）。[中核の記憶](../services/core-memory-ja.md) |
 | `server/agent/config/prompts/emotion.md` | Irodori 用の感情タグの指示 |
 | `server/agent/config/prompts/touch.md` | 画面のタッチの知らせ（`[タッチ]` の行）への反応の仕方 |
 | `server/agent/config/prompts/talk_quiet.md` | おしゃべり度「ひかえめ」で足す、答える・黙る（`[silent]`）の決まり。処理は `mode.py`（2026-10-17 に `group.md` から） |

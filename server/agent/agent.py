@@ -56,6 +56,7 @@ import app_env
 import game_env
 import goals
 import game_decision
+import world_view
 import world_voice
 from tool_decision import ConversationDecision, ToolDecision, continuation_enabled, decision_rules
 from capabilities import CapabilityCatalog
@@ -155,8 +156,6 @@ EAGERNESS = os.environ.get('CIEL_EAGERNESS', 'medium')
 REASONING = os.environ.get('CIEL_REASONING', 'minimal')
 # 返事の声ができるまでの相づち（aizuchi.py）。0 で流さない
 AIZUCHI = VOICE == 'irodori' and os.environ.get('CIEL_AIZUCHI', '1') != '0'
-# あいさつの前に、アプリの端末の hello（持ち主が誰か）を待つ秒数
-OWNER_WAIT = float(os.environ.get('CIEL_OWNER_WAIT', '2.5'))
 # 相手が長く話している途中の息つぎにも相づちを打つか（turns.py）。0 で打たない
 NOD = os.environ.get('CIEL_NOD', '1') != '0'
 # シエルが話している途中の短い声（咳・相づち）では止めない（interruptions.py。CIEL_INTERRUPT_SECONDS=0 で以前のやり方）
@@ -870,12 +869,14 @@ async def entrypoint(ctx: JobContext) -> None:
                 join_key=os.environ.get('CIEL_WORLD_JOIN_KEY') or None,
                 reflect_note=agent.persona.world_reflect_note, play_note=agent.persona.world_play_note,
                 # 振り返りで書いた、博士と話したくなる出来事は、中核の思い出へ
-                on_memory=lambda text: ciel_diary.add('ゲームで遊んだ', text, memory_kind='game_event', importance=4))
+                on_memory=lambda text: ciel_diary.add('ゲームで遊んだ', text, memory_kind='game_event', importance=4),
+                # 判断ループの今の様子をアプリへ（world_view.py、world.state）
+                view=world_view.WorldView(notify))
             if await world.start():
                 agent.game_decision = world
                 session.on('user_input_transcribed', lambda ev: world.on_transcribed(ev, agent.mind.is_owner()))
                 ctx.add_shutdown_callback(world.close)
-        voice.before_say = agent.mind.on_say   # 議事録・歌の知らせ・声の登録の一言は心が作る
+        voice.before_say = agent.mind.on_say   # 議事録・歌の知らせの一言は心が作る
         agent.mind.waiting = voice.waiting     # 切れ目を待っている知らせは、相手への返事の中で伝える
 
         def on_said(ev) -> None:
@@ -978,18 +979,8 @@ async def entrypoint(ctx: JobContext) -> None:
     if book is not None:
         book.on_split = history.on_split
         book.on_merge = history.on_merge
-        # アプリの参加者パネル（speakers.py の state）。名簿・最後に話した人が変わるたびに知らせる
-        book.on_change = notify
-        # ひとり・身近な人のときは、端末の持ち主の声を優先して当てる（speakers.py の _owner_judge）
+        # ひとり・身近な人のときは、覚えている人へのまとめ直しを少し緩める（speakers.py の _recover）
         book.private = lambda: style.presence in ('solo', 'close')
-        # 声の登録（アプリの「声を登録する」）：様子をアプリへ知らせ、その間はシエルから話しかけない。登録できたらひとこと言う
-        book.on_enroll = notify
-        async def enrolled(name: str) -> None:
-            # 最後の文を読み終えるまで待ってから言う（読んでいる途中に話し始めて、止められたことがあった）
-            await asyncio.sleep(1.0)
-            await voice.say_when_free('enrolled', wait=10.0, anyway=True, tool_choice='none',
-                                      instructions=agent.persona.enroll_done.replace('{name}', name))
-        book.on_enrolled = lambda name: asyncio.create_task(enrolled(name))
     # 書き起こし・発言時刻・その区間の話者を共通履歴へ一度だけ記録する。
     recorder = ConversationRecorder(history, replies, note_taker)
     session.on('user_input_transcribed', recorder.on_transcribed)
@@ -1034,10 +1025,8 @@ async def entrypoint(ctx: JobContext) -> None:
     logger.info('指示 %d 字・道具 %d 個', len(agent.instructions), len(agent.tools))
     debug_log.record('settings', persona_sha256=agent.persona.fingerprint, instructions_chars=len(agent.instructions),
                      tools=[getattr(t, 'id', str(t)) for t in agent.tools])
-    # アプリは、会話サーバーが部屋に入るとすぐ、会話のしかたと端末の持ち主の hello を送る。受け損ねないように、入る前に受け口を作る
+    # アプリは、会話サーバーが部屋に入るとすぐ、会話のしかたを送る。受け損ねないように、入る前に受け口を作る
     ctx.room.on('data_received', style.on_data)
-    if book is not None:
-        ctx.room.on('data_received', book.on_data)
     # 会話の録音・文字起こしを LiveKit Cloud に残さない（仕様書 8 章：ユーザーの音声と会話を保存しない）
     readiness = None
     if PIPELINE and not TEXT_ONLY and models.LOCAL_TEST and os.environ.get('CIEL_VOICE_FAST', '1') == '1':
@@ -1078,9 +1067,6 @@ async def entrypoint(ctx: JobContext) -> None:
     # 歌を聴く（singing.py。アプリの札が「歌い終わった」を送る）
     if song is not None:
         ctx.room.on('data_received', song.on_data)
-    # 参加者パネル（speakers.py。受け口は session.start の前に作った）
-    if book is not None:
-        book.notify()
     # シエルの声の大きさ（volume.py。アプリの設定画面が知らせる）
     ctx.room.on('data_received', agent.volume.on_data)
     # YouTube の配信のコメント（youtube_chat.py）。アプリの設定で配信の URL を選ぶとつなぎ、話の切れ目に返す（口の why comment）。
@@ -1130,14 +1116,8 @@ async def entrypoint(ctx: JobContext) -> None:
 
 
 async def greeting(agent, book, style) -> str:
-    """会話の始めのあいさつの指示。アプリの hello で端末の持ち主が分かれば（ひとり・身近な人のとき）、名前を呼んであいさつする。
-    hello は会話サーバーが部屋に入ってからアプリが送るので、少しだけ待つ（古いアプリは送らないので、待ちすぎない）"""
+    """会話の始めのあいさつの指示。ひとり・身近な人のときは、博士（owner.py）の名前を呼んであいさつする"""
     if book is None:
-        return agent.persona.greeting
-    try:
-        await asyncio.wait_for(book.device_known.wait(), OWNER_WAIT)
-    except asyncio.TimeoutError:
-        logger.info('端末の hello が %.1f 秒で届かなかった（ふつうのあいさつ）', OWNER_WAIT)
         return agent.persona.greeting
     about = await book.greeting_context(style.presence in ('solo', 'close'))
     if not about:

@@ -185,6 +185,28 @@ class Program
         live.stream_id="activity-b";live.revision=1;ActivityReceive(UnityEngine.JsonUtility.ToJson(live));
         live.stream_id="activity-a";live.revision=99;ActivityReceive(UnityEngine.JsonUtility.ToJson(live));
         Check(c.Activity.stream_id=="activity-b", "retired stream rejected");
+        // world.state v1: the judgement loop over the world API (CielConversation.World.cs)
+        void WorldReceive(string json) => typeof(CielConversation).GetMethod("OnWorldState", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(c, new object[] { Encoding.UTF8.GetBytes(json) });
+        var world = new CielConversation.WorldState { v=1, type="world.state", stream_id="world-a", revision=1, valid_for_s=6,
+            world="hakase", phase="acting", purpose="owner", kind="act", action="collectBlocks", step=1, phase_ms=3000 };
+        WorldReceive(UnityEngine.JsonUtility.ToJson(world));
+        var wp = CielWorldPresentation.From(c.World);
+        Check(wp.visible && wp.busy && wp.status == "動いています" && wp.detail.Contains("collectBlocks") && wp.elapsed == "3秒", "world acting shown");
+        var worldCard = CielAudienceCardState.From(null, c.Activity, true, false, 0, false, c.World);
+        Check(worldCard.title == "博士の頼み" && worldCard.heading == "シエル｜動いています", "audience card shows the loop");
+        world.revision=1; world.phase="idle"; WorldReceive(UnityEngine.JsonUtility.ToJson(world));
+        Check(c.World.phase == "acting", "same revision ignored");
+        world.revision=2; world.phase="bogus"; WorldReceive(UnityEngine.JsonUtility.ToJson(world));
+        Check(c.World.phase == "acting", "unknown phase rejected");
+        world.revision=3; world.phase="idle"; world.purpose="play"; WorldReceive(UnityEngine.JsonUtility.ToJson(world));
+        wp = CielWorldPresentation.From(c.World);
+        Check(!wp.busy && wp.title == "自分で遊んでいます" && wp.elapsed == "", "idle play has no elapsed");
+        UnityEngine.Time.unscaledTime += 7;
+        Check(CielWorldPresentation.From(c.World).status == "状態不明", "stale world is unknown");
+        world.stream_id="world-b"; world.revision=1; world.phase="left"; WorldReceive(UnityEngine.JsonUtility.ToJson(world));
+        Check(!CielWorldPresentation.From(c.World).visible, "left world hidden");
+        world.stream_id="world-a"; world.revision=50; WorldReceive(UnityEngine.JsonUtility.ToJson(world));
+        Check(c.World.stream_id == "world-b", "retired world stream rejected");
         Console.WriteLine($"WORK_DISPLAY_CHECK_OK {checks} checks (production C# with time/JSON/transport stubs)");
     }
 }

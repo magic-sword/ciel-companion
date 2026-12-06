@@ -95,7 +95,6 @@ namespace Ciel.Conversation
         // パネルを開く。id が -1 なら最新のページ
         void OpenResearch(int id)
         {
-            ShowPerson(null);
             _summaryPanel.SetActive(false);
             var results = _conversation.ResearchResults;
             if (results.Count == 0) return;

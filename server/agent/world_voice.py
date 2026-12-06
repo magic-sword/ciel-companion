@@ -10,6 +10,7 @@ game_decision.GameDecision と同じ受け口（supported・handle・consider・
 - 頼みが済んだら振り返って作業場を書き直す（段4）。博士の言葉が来たら振り返りをやめて、博士を先にする。
 - CIEL_WORLD_PLAY=1 なら、博士の言葉が CIEL_PLAY_IDLE_SECONDS 無い間、自分から遊ぶ。1日（日本時間）の決定の数は
   CIEL_PLAY_DAILY_DECISIONS まで。0 は上限なしで、判断ループがローカルのモデルのときだけ使える（料金がかからない）。
+- 今の様子（決めている・動いている・振り返っている など）は world_view.py がアプリへ送る（world.state）。
 """
 import asyncio
 import logging
@@ -42,9 +43,10 @@ def play_settings() -> tuple[bool, float, int]:
 class WorldVoice:
     def __init__(self, url: str, instructions: str, mouth, *, join_key: str | None = None,
                  world=None, client=None, reflect_note: str = '', play_note: str = '', on_memory=None,
-                 play: tuple[bool, float, int] | None = None, learn: bool = True) -> None:
+                 play: tuple[bool, float, int] | None = None, learn: bool = True, view=None) -> None:
         self.world = world or WorldClient(url, join_key=join_key)
         self.mouth = mouth
+        self.view = view   # world_view.WorldView（アプリへ今の様子を送る。無ければ送らない）
         self.loop = WorldLoop(self.world, instructions, client=client, on_say=self._said, trace=self._trace,
                               learn=learn, reflect_note=reflect_note, play_note=play_note, on_memory=on_memory)
         self.play_on, self.play_idle, self.play_limit = play if play is not None else play_settings()
@@ -62,8 +64,12 @@ class WorldVoice:
         except Exception as e:
             log.warning('世界に入れない：%s', type(e).__name__)
             await self.world.close()
+            if self.view is not None:
+                self.view.failed()
             return False
         self.ready = True
+        if self.view is not None:
+            self.view.start()
         if models.is_local('mind'):
             self._spawn(self._prepare())
         if self._may_play():
@@ -81,6 +87,8 @@ class WorldVoice:
 
     def _trace(self, kind, **data):
         debug_log.record('world_loop', step=kind, **{k: v for k, v in data.items() if k != 'text'})
+        if self.view is not None:
+            self.view.on_trace(kind, data)
 
     def _spawn(self, coro):
         t = asyncio.create_task(coro)
@@ -107,6 +115,8 @@ class WorldVoice:
         if not text:
             return None
         reply = self._reply = asyncio.get_running_loop().create_future()
+        if self.view is not None:
+            self.view.heard()
         self.loop.hear(text)
         if self._runner is None or self._runner.done():
             self._runner = self._spawn(self._run())
@@ -133,6 +143,8 @@ class WorldVoice:
                 if not self.loop.inbox:
                     outcome = await self._play_or_rest()
                     if outcome is None:
+                        if self.view is not None:
+                            self.view.rest()
                         return 'idle'
                 else:
                     outcome = await self.loop.run()
@@ -144,6 +156,8 @@ class WorldVoice:
             raise
         except Exception:
             log.exception('判断ループが止まった')
+            if self.view is not None:
+                self.view.failed()
             return 'error'
 
     async def _reflect(self):
@@ -211,6 +225,8 @@ class WorldVoice:
         pass
 
     async def close(self):
+        if self.view is not None:
+            self.view.left()
         for t in list(self._tasks):
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)

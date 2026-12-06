@@ -134,7 +134,7 @@ class MouthTest(unittest.IsolatedAsyncioTestCase):
         m = mouth.Mouth(s)
         with mock.patch.object(mouth, 'FREE_POLL', 0.01):
             self.assertIsNone(await m.say_when_free('minutes', wait=0.03))
-            self.assertEqual(await m.say_when_free('enrolled', wait=0.03, anyway=True), 'handle')
+            self.assertEqual(await m.say_when_free('song', wait=0.03, anyway=True), 'handle')
         self.assertEqual(len(s.calls), 1)
 
 
