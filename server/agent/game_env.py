@@ -22,7 +22,6 @@ import json
 import logging
 import math
 import os
-import re
 import time
 import uuid
 from datetime import timedelta
@@ -137,7 +136,6 @@ class GameEnv:
         self.meta: dict[str, dict] = {}   # 道具の名前 → _meta
         self.titles: dict[str, str] = {}  # 道具の名前 → 見せる名前（MCP の title。アプリの「いま」）
         self.activity = None              # activity.Activity（いまのシエル。体の技の始まりと終わり）
-        self.route_words: re.Pattern | None = None
         self.state: dict = {}
         self.linked = False          # 体を受け持っている
         self.wanted = False          # アプリの設定でオン
@@ -281,11 +279,6 @@ class GameEnv:
             raise RuntimeError(f'知らない決まりの版：{profile.get("profile")}')
         self.profile = profile
         self.label = profile.get('label') or self.game
-        words = profile.get('route_words')
-        try:
-            self.route_words = re.compile(words) if words else None
-        except re.error:
-            log.warning('ゲーム（%s）の頼みの言葉を読めない', self.game)
         try:
             p = await session.get_prompt('play')
             self.instructions = '\n'.join(getattr(m.content, 'text', '') for m in p.messages).strip()

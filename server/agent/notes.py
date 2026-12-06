@@ -19,7 +19,6 @@ from datetime import datetime
 import logging
 import os
 
-import openai
 
 from memory_jobs import run_memory_job
 

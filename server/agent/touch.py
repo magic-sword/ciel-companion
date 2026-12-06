@@ -41,7 +41,6 @@ PHASES = {'once', 'start', 'end'}   # once：tap・hold を離したとき。sta
 COOLDOWN = 4.0         # 返事の最短の間隔（秒）
 WAIT_SECONDS = 0.0     # 触れてから、話し始めるのを待つ時間（待たない）
 RECENT_SECONDS = 60.0  # これより前に話した人は、触った人とみなさない
-GIVE_UP_SECONDS = 10.0 # 話していた人の返事に添えられなかったら（文字にならなかったなど）、これで諦めて単独で返す
 
 
 def describe(part: str, gesture: str, phase: str, duration_ms: int, strength: str = '', expression: str = '') -> str:

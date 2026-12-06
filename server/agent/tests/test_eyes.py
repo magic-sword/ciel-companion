@@ -68,16 +68,15 @@ class EyesTest(unittest.TestCase):
 
     def test_the_picture_goes_with_one_reply_then_only_when_pointed_at(self):
         self.eyes.receive(JPEG, 'cat.jpg')
-        self.assertTrue(self.eyes.wants('これどう？'))
         msg = self.eyes.message_for_reply('これどう？')
         self.assertIsInstance(msg.content[1], llm.ImageContent)
         self.assertIn('#1（cat.jpg）', msg.content[0])
         # 見たら、ふつうの話では添えない。画像を指したら、もう一度
-        self.assertFalse(self.eyes.wants('今日は暑いね'))
-        self.assertTrue(self.eyes.wants('さっきの絵の右の子は？'))
+        self.assertIsNone(self.eyes.message_for_reply('今日は暑いね'))
+        self.assertIsNotNone(self.eyes.message_for_reply('さっきの絵の右の子は？'))
         # 時間がたったら、指しても添えない
         self.clock.now += eyes.RECALL_SECONDS + 1
-        self.assertFalse(self.eyes.wants('さっきの絵の右の子は？'))
+        self.assertIsNone(self.eyes.message_for_reply('さっきの絵の右の子は？'))
 
     def test_captions_are_shown_as_text(self):
         self.assertIsNone(self.eyes.context())

@@ -89,16 +89,6 @@ class StoreScopeTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(conn.ran('DELETE FROM people'))
         self.assertTrue(conn.ran('UPDATE people SET name'))
 
-    async def test_dev_cannot_unpair_or_repoint_a_shared_owner(self):
-        conn = FakeConn({'secret_hash, person_id': [('h', 2)], 'SELECT person_id FROM device_owners': [(2,)],
-                         'SELECT origin': [('main',)]})
-        store = Store(conn, 'dev')
-        self.assertFalse(await store.unpair_device('dev1', 'h'))
-        with self.assertRaises(SharedPersonError):
-            await store.pair_device('dev1', 'h', 9)
-        await store.pair_device('dev1', 'h', 2)   # 同じ持ち主のままなら通す
-        self.assertFalse(conn.ran('DELETE FROM device_owners'))
-
 
 class _Cursor:
     def __init__(self, conn):

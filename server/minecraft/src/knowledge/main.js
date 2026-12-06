@@ -44,9 +44,9 @@ export function makeServer() {
   return server;
 }
 
-// 知識の道具を窓口に足す。体の MCP（src/ciel/mcp.js）も同じ道具を出す。triggers は振り分けの例文（src/ciel/routes.json）
-export function registerKnowledge(server, triggers = {}) {
-  const meta = (name) => ({ 'ciel/role': 'know', 'ciel/from_comments': true, 'ciel/triggers': triggers[name] ?? [] });
+// 知識の道具を窓口に足す。体の MCP（src/ciel/mcp.js）も同じ道具を出す
+export function registerKnowledge(server) {
+  const meta = () => ({ 'ciel/role': 'know', 'ciel/from_comments': true });
   server.registerTool('minecraft_facts', {
     title: 'マイクラの正確なデータ',
     description: `Minecraft Java ${VERSION} の正確なデータ（シエルの体と同じ版）を引く。`
@@ -59,7 +59,7 @@ export function registerKnowledge(server, triggers = {}) {
       name: z.string().min(1).max(64).describe('英語の ID（例 stone_pickaxe）'),
     },
     annotations: { readOnlyHint: true },
-    _meta: meta('minecraft_facts'),
+    _meta: meta(),
   }, async ({ kind, name }) => {
     const r = facts.lookup(kind, name);
     log('facts', kind, name, r.found ? 'found' : 'not_found');
@@ -73,7 +73,7 @@ export function registerKnowledge(server, triggers = {}) {
       + '正確な数・作り方・要る道具は minecraft_facts のほうが確か。',
     inputSchema: { question: z.string().min(2).max(200).describe('英語の短い言葉') },
     annotations: { readOnlyHint: true },
-    _meta: meta('minecraft_search'),
+    _meta: meta(),
   }, async ({ question }) => {
     const w = openWiki();
     const r = w ? { status: 'ok', results: w.search(question) } : { status: 'not_ready' };

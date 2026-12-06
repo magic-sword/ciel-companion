@@ -13,9 +13,12 @@ flowchart LR
   A <--> L[OpenAI または共有ローカルLLM]
   A --> T[Irodori-TTS]
   T --> A
-  A <--> D[PostgreSQL・pgvector]
+  A <--> D[中核の記憶（テキスト）]
+  A -.-> P[PostgreSQL・pgvector（選んだときだけ）]
   A <--> M[会話専用MCPサービス]
   A <--> G[ゲームMCP・Minecraftの体]
+  A -.-> W[世界API（選んだときだけ）]
+  W --> G
   G --> E[サービス入力の検証・反応調停]
   M --> E
   E --> A
@@ -28,12 +31,14 @@ flowchart LR
 | 部品 | 場所 | 担当する状態・詳細 |
 |---|---|---|
 | Companion / Broadcast | `unity/` | 共通Runtime Prefab、端末の表示・音声・設定。[アプリ構成](../app/app-composition-ja.md) |
-| 会話ホスト | `server/agent/` | 部屋ごとの履歴、発話、本人確認、受付と実行管理。[会話pipeline](../conversation/conversation-pipeline-ja.md) |
+| 会話ホスト | `server/agent/` | 部屋ごとの履歴、発話、受付と実行管理。[会話pipeline](../conversation/conversation-pipeline-ja.md) |
+| 判断ループ | `server/agent/world_loop.py`・`world_voice.py` | 世界APIで遊ぶときの決定・技・振り返り。`CIEL_WORLD_URL`のときだけ。[世界API](../games/world-api-ja.md) |
 | 会話専用サービス | `server/agent/session_mcp.py`・`service_mcp.py` | 記憶・検索・歌・画像などのMCP境界。[サービス境界](../conversation/service-boundaries-ja.md) |
 | 共有LLM | `server/local-llm/` | ループバックの推論APIとGPU/CPU切替。[共有API](../operations/shared-llm-api-ja.md) |
 | 音声合成 | `server/tts-irodori/` | 会話間で共有するGPU合成・待機と取消 |
-| 記憶DB | PostgreSQL・pgvector | 同意・人物・メモ・関係・版番号。[共有記憶](../services/shared-memory-ja.md) |
-| Minecraft | `server/minecraft/` | 体の所有権、計画、技、観測・修復。[Minecraft](../games/minecraft/minecraft-design-ja.md) |
+| 中核の記憶 | `server/agent/core_memory.py`、`server/agent/data/memory/` | 博士のこと・関係・好み・出来事のテキストと索引。既定。[中核の記憶](../services/core-memory-ja.md) |
+| 記憶DB | PostgreSQL・pgvector | 以前の人の記録（同意・人物・声・メモ）。`CIEL_MEMORY_BACKEND=postgres`のときだけ。[共有記憶](../services/shared-memory-ja.md) |
+| Minecraft | `server/minecraft/` | 体の所有権、計画、技、観測・修復、MCPと世界APIの窓口。[Minecraft](../games/minecraft/minecraft-design-ja.md) |
 | 歌の分析 | `server/singing/` | 歌声のローカル解析。[歌](../services/singing-scoring-ja.md) |
 | 正式キャラクター | `assets/ciel/` | 採用素材・編集モデル・SDKパッケージ。[制作仕様](../app/live2d/ciel-live2d-production-spec-ja.md) |
 
@@ -41,7 +46,7 @@ flowchart LR
 
 ## 会話と共有資源の分離
 
-端末が接続するLiveKit部屋ごとに、会話履歴、短期の思考、発話待ち、仮名簿、作業クライアントを分離する。別の会話全文を自動で読む機能はない。長期記憶は共有DBで同期し、main/devの公開範囲・同意・競合検知を維持する。
+端末が接続するLiveKit部屋ごとに、会話履歴、短期の思考、発話待ち、作業クライアントを分離する。別の会話全文を自動で読む機能はない。中核の記憶は本番・開発で別の置き場を持ち、開発へは`scripts/server/core-memory.sh dev-copy`で写す。PostgreSQLを選んだときは共有DBで同期し、main/devの公開範囲・同意・競合検知を維持する。
 
 Minecraftの体を操作できる会話は一つ。ゲームの所有権を取得したことと、MCP接続・能力を読み込んだことを区別する。共有GPUには同時要求・音声合成の待機があり、接続可能であることは低遅延の保証ではない。
 

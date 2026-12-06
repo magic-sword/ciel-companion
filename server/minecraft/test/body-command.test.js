@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BodyCommands, commandBot } from '../src/body-command.js';
+import { BodyCommands } from '../src/body-command.js';
 import { CielLink } from '../src/ciel/link.js';
 
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
@@ -84,8 +84,13 @@ test('防御は発行済みの操作を待ち、防御中の新しい通常操�
   const bot = { equip: async () => { actions.push('equip'); started.resolve(); await equipped.promise; },
     craft: async () => actions.push('craft') };
   const body = new BodyCommands({ report: () => {}, run: async c => {
-    const scoped = commandBot(bot, c, body);
-    await scoped.equip(); await scoped.craft(); after.resolve(); return { ok: true };
+    // 実行器は発行した操作を c.operations に入れ、防御中は次の操作を出す前に防御の終わりを待つ
+    const issue = async (name) => {
+      if (body.defending) await body.waitForDefense(c.token);
+      const op = bot[name](); c.operations.add(op);
+      try { await op; } finally { c.operations.delete(op); }
+    };
+    await issue('equip'); await issue('craft'); after.resolve(); return { ok: true };
   } });
   const done = body.start(cmd(1)); await started.promise;
   let owns = false;

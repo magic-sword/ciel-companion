@@ -70,7 +70,7 @@ class ConversationRecorder:
         self.history.complete(turn, text, j.sp if j else None,
                               speakers.SpeakerBook.label(j), j.sure if j else False)
         if self.note_taker is not None and text:
-            self.note_taker.on_turn(turn)   # 声の登録の読み上げ（画面の文）は、その人のメモの元にしない
+            self.note_taker.on_turn(turn)
 
     async def flush(self) -> None:
         await asyncio.gather(*list(self._tasks), return_exceptions=True)

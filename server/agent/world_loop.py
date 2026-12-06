@@ -690,10 +690,6 @@ class WorldLoop:
         await self._load_workspace()
         return applied
 
-    async def wait_for_owner(self):
-        """end のあと、博士の次の言葉か世界の出来事まで推論せずに待つ。"""
-        await self._wait(lambda events: any(e.get('kind') in WAKE for e in events))
-
     async def close(self):
         try:
             await self.world.stop()

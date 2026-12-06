@@ -2,7 +2,7 @@
 
 > 責務：中核がゲームを動かすHTTPの約束（再設計の段1）。窓口・受け持ち・操作・出来事・確かめ・作業場とMinecraftでの実装状況。
 
-この約束は[再設計案](../project/system-redesign-ja.md#世界apiゲームとの約束)の段1で、Minecraftの体に今のMCP（[環境MCP](game-environment-mcp-design-ja.md)）と並べて足した。段2の判断ループ（`server/agent/world_loop.py`）がこれだけで遊ぶ。今の会話の経路はまだ使っていない。
+この約束は[再設計案](../project/system-redesign-ja.md#世界apiゲームとの約束)の段1で、Minecraftの体に今のMCP（[環境MCP](game-environment-mcp-design-ja.md)）と並べて足した。段2の判断ループ（`server/agent/world_loop.py`）がこれだけで遊ぶ。会話サーバーに`CIEL_WORLD_URL`を設定したときだけ使い、本番・開発は未設定（既定はMCPの経路）。
 
 ## 判断ループ（段2）
 

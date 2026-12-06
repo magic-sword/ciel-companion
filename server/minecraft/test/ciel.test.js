@@ -83,7 +83,6 @@ test('MCP：道具の印・受け持ち・技の終わりの知らせ・様子�
     assert.ok(profile.speech_vocabulary.terms.includes('石のツルハシ'));
     assert.ok(profile.speech_vocabulary.terms.length <= 64);
     assert.ok(profile.speech_vocabulary.terms.join('').length <= 512);
-    assert.ok(new RegExp(profile.route_words).test('ついてきて'));
     assert.ok((await a.getPrompt({ name: 'play' })).messages[0].content.text.includes('minecraft_facts'));
 
     // 受け持つ前は体を動かせない。受け持てるのは 1 つだけ
@@ -181,19 +180,18 @@ test('言葉：出来事の選び方と、技の終わり', () => {
   assert.match(stateText(null, null, false), /つながっていない/);
 });
 
-test('振り分けの例文：心に渡す道具と、相手の発言で呼ぶ目的の道具には、きっかけがある', async () => {
-  // 道具を足したら、きっかけも書く（スキルのトリガーと同じ。書き忘れると、その頼みは意味では心へ回らない）
+test('決まり（game://profile）：心に渡す道具には役目があり、決まりの版と作業契約の版を示す', async () => {
   const body = fakeBody();
   const http = startHttp(body.hub, { host: '127.0.0.1', port: 0, idleMs: 60000, log: () => {} });
   await new Promise((r) => http.once('listening', r));
   const c = await connect(http.address().port);
   try {
     const shown = (await c.listTools()).tools.filter((t) => ['act', 'look', 'know'].includes(t._meta?.['ciel/role']));
-    assert.deepEqual(shown.filter((t) => !t._meta['ciel/triggers']?.length).map((t) => t.name), []);
+    assert.ok(shown.length > 0);
     const p = JSON.parse((await c.readResource({ uri: 'game://profile' })).contents[0].text);
     assert.equal(p.work.version, 1);
     assert.equal(p.profile, 2);
-    assert.ok(p.talker_examples.length > 10);
+    assert.equal(p.route_words, undefined);
   } finally {
     await c.close();
     http.close();

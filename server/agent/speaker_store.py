@@ -9,21 +9,19 @@
   話していても同じ記録を使うので、相手の名前や事情は書かない。古いものから消す
 - ciel_likes：出来事から育ったシエルの好み（好き・ちょっと苦手・気になっている。growth.py が書く）。根拠の出来事を写して持つ
 - ciel_like_history：育った好みを足した・変えた・外した記録（いつ・何を・根拠・理由）。あとから見直すため
-- device_owners：端末の持ち主（アプリの端末 ID と、端末だけが持つ合言葉のハッシュ）。合言葉そのものは置かない
+- device_owners：以前の端末の持ち主の表。2026-12-06 に使うのをやめた。今の DB に残っていても読まない（作りもしない）
 - voiceprints.channel：その見本を録った経路（端末の ID など。マイクや経路で声の特徴が変わるので、同じ経路の見本を優先して比べる）
 - people.origin・people.shared・person_notes.origin：本番（main）と開発用（dev）の会話サーバーが同じ DB を使うための印
   （docs/services/shared-memory-ja.md）。CIEL_MEMORY_SCOPE が見える人を決める。本番は origin='main' の人、開発用は origin='dev' の人と
-  shared の人（持ち主のハカセ）。開発用からは、自分の印でない人を消す・呼び名を変える・端末の持ち主をやめることはできない。
+  shared の人（持ち主のハカセ）。開発用からは、自分の印でない人を消す・呼び名を変えることはできない。
   シエル自身の出来事・好みは、両方で 1 つ（印なし）
 録音そのものは置かない。表は会話サーバーが起動のたびに作る（あれば何もしない）。
 人を消すと、声の特徴もメモも関係も一緒に消える。管理（一覧・削除）は speaker_admin.py。
 """
 import asyncio
 import functools
-import hmac
 import logging
 import os
-from dataclasses import dataclass
 from datetime import datetime
 
 import numpy as np
@@ -118,12 +116,6 @@ DO $$ BEGIN
 END $$;
 INSERT INTO memory_versions(person_id) SELECT id FROM people ON CONFLICT DO NOTHING;
 ALTER TABLE voiceprints ADD COLUMN IF NOT EXISTS channel text;
-CREATE TABLE IF NOT EXISTS device_owners (
-    device_id text PRIMARY KEY,
-    secret_hash text NOT NULL,
-    person_id bigint NOT NULL REFERENCES people(id) ON DELETE CASCADE,
-    created_at timestamptz NOT NULL DEFAULT now()
-);
 CREATE TABLE IF NOT EXISTS ciel_events (
     id bigserial PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT now(),
@@ -288,30 +280,6 @@ class Store:
     async def _guard(self, person_id: int) -> None:
         if await self.protected(person_id):
             raise SharedPersonError(person_id)
-
-    async def pair_device(self, device_id: str, secret_hash: str, person_id: int) -> None:
-        if self.scope != 'main':
-            # 開発用からは、本番の人の持ち主の登録を、別の人へ付け替えない
-            row = await (await self.conn.execute(
-                'SELECT person_id FROM device_owners WHERE device_id = %s', (device_id,))).fetchone()
-            if row is not None and row[0] != person_id:
-                await self._guard(row[0])
-        await self.conn.execute(
-            'INSERT INTO device_owners (device_id, secret_hash, person_id) VALUES (%s, %s, %s) '
-            'ON CONFLICT (device_id) DO UPDATE SET secret_hash = EXCLUDED.secret_hash, person_id = EXCLUDED.person_id, '
-            'created_at = now()', (device_id, secret_hash, person_id))
-
-    async def device_owner(self, device_id: str, secret_hash: str) -> int | None:
-        row = await (await self.conn.execute(
-            'SELECT secret_hash, person_id FROM device_owners WHERE device_id = %s', (device_id,))).fetchone()
-        return row[1] if row is not None and hmac.compare_digest(row[0], secret_hash) else None
-
-    async def unpair_device(self, device_id: str, secret_hash: str) -> bool:
-        pid = await self.device_owner(device_id, secret_hash)
-        if pid is None or await self.protected(pid):
-            return False
-        await self.conn.execute('DELETE FROM device_owners WHERE device_id = %s', (device_id,))
-        return True
 
     # ---- シエル自身の出来事（diary.py。人には結び付けない） ----
 

@@ -22,33 +22,21 @@ export const PROFILE_VERSION = 2;
 const GAME = 'minecraft';
 const LABEL = 'マイクラ';
 const MAX_BODY = 64 * 1024;
-const ROUTES = JSON.parse(readFileSync(new URL('./routes.json', import.meta.url), 'utf8'));
 const PLAY = readFileSync(new URL('./play.md', import.meta.url), 'utf8');
-// 体を動かす・見る頼みの言葉（振り分けの 1 段目。会話サーバーは中身を知らずに使う）。「ついてきて」は短いので、
-// 小脳に行くと、道具を持たない小脳が「はーい」と言うだけになる。「きて」「まって」だけでは「できて」「決まって」も当たるので入れない。
-// 「ついてくるの止められないかな？」が当たらず、小脳が「『止まって』と言ってくれたら」と返した（2026-11-05）
-export const ROUTE_WORDS = 'つい(て|と)(き|来|く|こ|い)|付いて|こっち|おいで|来て|止ま|止め|とまっ|待って|ストップ|やめて|'
-  + '見え(る|て)|見て|何がある|なにがある|周り|まわり|大丈夫|体力|マイクラ|集め|取って|とって|掘って|掘る|ちょうだい|渡して|くれる|行って|降り|おり|'
-  + '作って|つくって|作れる|クラフト|ツルハシ|つるはし|整地|床|壁|埋め|取り除|'
-  // 進み具合を聞く言葉。「始めてる？」が小脳へ回り、道具も様子の続きも持たない小脳が「まだ始めていない」と答えた（2026-11-07）
-  + '始めて|始めた|はじめて|進んで|進んだ|できた？|できそう|どうなって';
-
 const json = (r) => ({ content: [{ type: 'text', text: JSON.stringify(r) }] });
-const meta = (name, role, extra = {}) => ({ 'ciel/role': role, 'ciel/triggers': ROUTES.tools[name] ?? [], ...extra });
-const ACT = (name, extra) => ({ annotations: { readOnlyHint: false }, _meta: meta(name, 'act', { 'ciel/from_comments': false, ...extra }) });
+const meta = (role, extra = {}) => ({ 'ciel/role': role, ...extra });
+const ACT = (extra) => ({ annotations: { readOnlyHint: false }, _meta: meta('act', { 'ciel/from_comments': false, ...extra }) });
 
 // 会話サーバーが読む決まり
 export function profile() {
   const reasons = Object.fromEntries(Object.keys(WHY_FAILED).map((k) => [k, shortWhy(k)]));
   return {
     profile: PROFILE_VERSION, game: GAME, label: LABEL, reference_context: true,
-    route_words: ROUTE_WORDS,
     speech_vocabulary: JSON.parse(readFileSync(new URL('./speech-vocabulary.json', import.meta.url), 'utf8')),
     link_tool: 'minecraft_link', stop_tool: 'minecraft_stop_moving',
     inference: { version: 1, bind_tool: 'minecraft_bind_core' },
     work: { version: TASK_VERSION, submit: 'minecraft_task_submit', status: 'minecraft_task_status',
       answer: 'minecraft_task_answer', cancel: 'minecraft_task_cancel', say: 'minecraft_task_say', capabilities: CAPABILITIES },
-    talker_examples: ROUTES.talker ?? [],
     reasons, quiet_reasons: QUIET_REASONS,
   };
 }
@@ -95,29 +83,29 @@ export function makeServer(hub, sessionId) {
 
   // ---- 体の技（以前の tools/minecraft.py） ----
   server.registerTool('minecraft_follow_me', { title: 'ついていく', description: 'Mindcraftの標準命令で持ち主についていく（止めるまで続く）。相手がゲーム内で認識できない場合の接近は未対応。', inputSchema: {},
-    ...ACT('minecraft_follow_me', { 'ciel/long_running': true }) }, () => body((l) => l.do('follow')));
+    ...ACT({ 'ciel/long_running': true }) }, () => body((l) => l.do('follow')));
   server.registerTool('minecraft_come_here', { title: 'そばへ行く', description: 'Mindcraftの標準命令で持ち主のそばへ行く。相手がゲーム内で認識できない場合の接近は未対応。', inputSchema: {},
-    ...ACT('minecraft_come_here', { 'ciel/long_running': true }) }, () => body((l) => l.do('come')));
+    ...ACT({ 'ciel/long_running': true }) }, () => body((l) => l.do('come')));
   server.registerTool('minecraft_go_to_place', { title: '場所へ行く', description: 'マイクラで、座標（x, z）の場所へ歩いて行く（着いたら止まる）。',
-    inputSchema: { x: z.number().int(), z: z.number().int() }, ...ACT('minecraft_go_to_place', { 'ciel/long_running': true,
+    inputSchema: { x: z.number().int(), z: z.number().int() }, ...ACT({ 'ciel/long_running': true,
       'ciel/target_binding': {kind:'axes',point:true,fields:{x:['x',0],z:['z',0]}} }) },
   ({ x, z: zz }) => body((l) => l.do('go_to', { x, z: zz })));
   server.registerTool('minecraft_find_blocks', {
     title: '探す',
     description: 'マイクラで、見える所に無いブロックのある場所を探しに行き、見つけた所で止まる。block は英語の ID か呼び名。'
       + 'how は walk（周りを歩いて見回す。木・花・砂など地面の上の物）・dig（階段状に掘り下げながら見る。石・鉱石など地中の物）・auto（体が選ぶ）。掘る探索では目的の鉱石に必要な道具を先に用意し、装備する。',
-    inputSchema: { block: z.string(), how: z.string().optional() }, ...ACT('minecraft_find_blocks', { 'ciel/long_running': true }),
+    inputSchema: { block: z.string(), how: z.string().optional() }, ...ACT({ 'ciel/long_running': true }),
   }, ({ block, how }) => body((l) => l.do('find', { block, how: ['walk', 'dig', 'auto'].includes(how) ? how : 'auto' })));
   server.registerTool('minecraft_give_item', {
     title: '渡す',
     description: 'マイクラで、持ち物を持ち主に渡す（そばへ行って投げる）。item は英語の ID（oak_log など）。count を省けば持っている分すべて。',
-    inputSchema: { item: z.string(), count: z.number().int().optional() }, ...ACT('minecraft_give_item', { 'ciel/long_running': true }),
+    inputSchema: { item: z.string(), count: z.number().int().optional() }, ...ACT({ 'ciel/long_running': true }),
   }, ({ item, count }) => body((l) => l.do('give', { item, ...(count != null ? { count } : {}) })));
   server.registerTool('minecraft_stop_moving', {
     title: '止まる',
     description: 'マイクラで、今している技（ついていく・行く・集める）をやめて、その場で待つ。',
     inputSchema: { request_id: z.string().max(160).optional() },
-    ...ACT('minecraft_stop_moving', { 'ciel/stops': true }),
+    ...ACT({ 'ciel/stops': true }),
   }, ({ request_id }) => {
     const l = mine();
     if (!l) return json({ status: 'unavailable' });
@@ -128,14 +116,14 @@ export function makeServer(hub, sessionId) {
   server.registerTool('minecraft_look_around', {
     title: '様子を見る',
     description: 'マイクラで、今の様子（体力・持ち物・時刻・近くの人と敵・していること）を見る。', inputSchema: {},
-    annotations: { readOnlyHint: true }, _meta: meta('minecraft_look_around', 'look', { 'ciel/from_comments': true }),
+    annotations: { readOnlyHint: true }, _meta: meta('look', { 'ciel/from_comments': true }),
   }, () => body((l) => ({ status: 'ok', state: l.text() })));
   server.registerTool('minecraft_look_at_view', {
     title: '景色を見る',
     description: 'マイクラで、自分の目で今の景色を見る（向いている方向の 1 枚の絵。呼んだあと、その絵が見える）。', inputSchema: {},
     annotations: { readOnlyHint: true },
     // 景色の絵は 1 枚 0.3 円ほどかかるので、コメントからは見ない
-    _meta: meta('minecraft_look_at_view', 'look', { 'ciel/from_comments': false }),
+    _meta: meta('look', { 'ciel/from_comments': false }),
   }, async () => {
     const l = mine();
     if (!l) return json({ status: hub.controller || hub.busy ? 'busy' : 'unavailable' });
@@ -147,7 +135,7 @@ export function makeServer(hub, sessionId) {
   });
 
   // ---- 知識（以前の minecraft-knowledge の窓口） ----
-  registerKnowledge(server, ROUTES.tools);
+  registerKnowledge(server);
 
   // Work contract: only the owning MCP session can submit, inspect, decide or cancel.
   const WORK = { _meta: { 'ciel/role': 'work' } };

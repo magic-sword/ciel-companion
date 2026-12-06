@@ -694,7 +694,7 @@ async def entrypoint(ctx: JobContext) -> None:
     if book is not None and hasattr(book, 'session_memory'):
         agent.owner_memory = await book.session_memory()   # 博士ひとりの帳簿：覚えていることを固定の指示へ（owner.py）
     session.userdata.preamble = agent.preamble
-    # シエルを話させる入り口は 1 つ（mouth.py）。返事・話しかけ・議事録・歌・タッチ・声の登録・あいさつが、ここを通る
+    # シエルを話させる入り口は 1 つ（mouth.py）。返事・話しかけ・議事録・歌・タッチ・あいさつが、ここを通る
     voice = session.userdata.mouth = mouth.Mouth(session)
     tap = speakers.AudioTap()
     # 返事ごとのトークン数（usage.py）。指示を短くしたときの比べる基準

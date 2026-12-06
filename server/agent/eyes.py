@@ -158,10 +158,6 @@ class Eyes:
 
     # ---- 心へ ----
 
-    def wants(self, text: str) -> bool:
-        """この返事で画像を見るか（心に回すか）"""
-        return self._pick(text) is not None
-
     def _pick(self, text: str) -> Picture | None:
         unseen = [p for p in self.pictures if not p.seen]
         if unseen:

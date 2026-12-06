@@ -2,7 +2,7 @@
 
 > 責務：博士ひとりの中核の記憶（再設計の段3・段4）。テキストの正本・SQLiteの索引・書く係の振り返り・声の扱い・PostgreSQLからの移し方。
 
-この記憶は[再設計案](../project/system-redesign-ja.md#中核の記憶)の段3で、作業ブランチ`redesign/world-api`に足し、2026-12-06にmainへ入れて本番へ配布した（以前の[人の記録](shared-memory-ja.md)は`CIEL_MEMORY_BACKEND=postgres`のときだけ使う）。会話サーバーの`CIEL_MEMORY_BACKEND=text`（このブランチの既定）で使い、`postgres`にすると以前の人の記録に戻る。
+この記憶は[再設計案](../project/system-redesign-ja.md#中核の記憶)の段3で、作業ブランチ`redesign/world-api`に足し、2026-12-06にmainへ入れて本番へ配布した（以前の[人の記録](shared-memory-ja.md)は`CIEL_MEMORY_BACKEND=postgres`のときだけ使う）。会話サーバーの`CIEL_MEMORY_BACKEND=text`（既定）で使い、`postgres`にすると以前の人の記録に戻る。
 
 ## 置き場所とファイル
 

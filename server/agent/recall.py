@@ -324,9 +324,6 @@ class Indexer:
         self._wake = asyncio.Event()
         self._task: asyncio.Task | None = None
 
-    def poke(self) -> None:
-        self._wake.set()
-
     def start(self) -> None:
         if self._task is None and self.store is not None:
             self._task = asyncio.create_task(self._run())

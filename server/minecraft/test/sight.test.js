@@ -3,9 +3,7 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { Vec3 } from 'vec3';
 
-import { blocksFor } from '../src/names.js';
-import { canSee, known, knows, notices, remember, rememberAround } from '../src/sight.js';
-import { commandBot } from '../src/body-command.js';
+import { canSee, known, notices, remember } from '../src/sight.js';
 import { planCraft } from '../src/craft-plan.js';
 import { nearbyBlocks } from '../src/state.js';
 
@@ -14,17 +12,15 @@ const registry = require('prismarine-registry')('1.21.11');
 const World = require('prismarine-world')(registry);
 const Chunk = require('prismarine-chunk')(registry);
 
-test('作業台の記憶を別の身体操作と共有し、再参加した身体へは持ち越さない',()=>{
-  const {bot,set}=world(),at=new Vec3(4,64,4);
-  set(4,64,4,'crafting_table');
-  const command=()=>({token:{cancelled:false},operations:new Set()});
-  const first=commandBot(bot,command(),{}),second=commandBot(bot,command(),{});
-  remember(first,at,'crafting_table');
-  bot.entity.position=new Vec3(0,58,0);
-  assert.equal(canSee(second,at),false);
-  assert.equal(known(second,at),true);assert.equal(known(bot,at),true);
-  bot.entity={...bot.entity};
-  assert.equal(known(commandBot(bot,command(),{}),at),false);
+test('作業台の記憶は、見えなくなっても残り、再参加した身体へは持ち越さない', () => {
+  const { bot, set } = world(), at = new Vec3(4, 64, 4);
+  set(4, 64, 4, 'crafting_table');
+  remember(bot, at, 'crafting_table');
+  bot.entity.position = new Vec3(0, 58, 0);
+  assert.equal(canSee(bot, at), false);
+  assert.equal(known(bot, at), true);
+  bot.entity = { ...bot.entity };
+  assert.equal(known(bot, at), false);
 });
 
 // 地面（y 63 まで石、上に草）。シエルは (0, 64, 0) に立つ
@@ -79,18 +75,6 @@ test('埋まった鉱石は見えない。地面の花・むき出しの鉱石�
   assert.equal(counts.iron_ore, 1);
 });
 
-test('見たブロックは覚えていて、掘った木の幹の上も知っている', () => {
-  const { bot, set } = world();
-  for (let y = 64; y <= 68; y++) set(4, y, 4, 'oak_log');
-  assert.equal(knows(bot, new Vec3(4, 64, 4)), true);
-  bot.entity.position = new Vec3(-6.5, 64, -6.5);
-  assert.equal(known(bot, new Vec3(4, 64, 4)), true);   // 離れても覚えている
-  set(4, 64, 4, 'air');                                  // 掘った
-  assert.equal(known(bot, new Vec3(4, 64, 4)), false);
-  rememberAround(bot, new Vec3(4, 64, 4), (n) => n === 'oak_log');
-  assert.equal(known(bot, new Vec3(4, 65, 4)), true);
-});
-
 test('敵は見えるか、近ければ気づく', () => {
   const { bot, set } = world();
   for (let y = 64; y <= 66; y++) for (let x = -2; x <= 2; x++) set(x, y, 3, 'stone');
@@ -98,18 +82,6 @@ test('敵は見えるか、近ければ気づく', () => {
   assert.equal(notices(bot, { position: new Vec3(7.5, 64, 0.5), height: 1.95 }), true);    // 見える
   assert.equal(notices(bot, { position: new Vec3(0.5, 60, 0.5), height: 1.95 }), true);    // 足の下でも近い
   assert.equal(notices(bot, { position: new Vec3(2.5, 52, 2.5), height: 1.95 }), false);   // 深い洞窟
-});
-
-test('呼び名から集めるブロック', () => {
-  const names = (n) => blocksFor(registry, n).map((b) => b.name);
-  assert.ok(names('flower').includes('dandelion') && names('flower').includes('poppy'));
-  assert.deepEqual(names('dirt').slice(0, 2), ['dirt', 'grass_block']);
-  assert.deepEqual(names('coal'), ['coal_ore', 'deepslate_coal_ore']);
-  assert.deepEqual(names('raw_iron'), ['iron_ore', 'deepslate_iron_ore']);
-  assert.ok(names('log').includes('oak_log') && !names('log').includes('stripped_oak_log'));
-  assert.deepEqual(names('oak_logs'), ['oak_log']);
-  assert.deepEqual(names('poppies'), ['poppy']);
-  assert.deepEqual(names('flowerz'), []);
 });
 
 test('ツルハシを作る手順：原木から板・棒・作業台を先に作り、足りなければ原木の数で返す', () => {

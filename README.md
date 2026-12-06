@@ -19,7 +19,7 @@
 |---|---|
 | 声で話す | 日本語の音声会話。声に合わせた口パクと表情、会話への割り込みに対応 |
 | 触れて反応を楽しむ | 頬をつつく・引っ張るなど、Live2Dの動きと会話の反応 |
-| 一緒に過ごす | おしゃべり度や、その場にいる人に合わせた会話。本人の同意後に名前やメモを記憶 |
+| 一緒に過ごす | おしゃべり度に合わせた会話。博士（持ち主）とのことをテキストの記憶に残し、関係やシエルの好みが育つ |
 | 一緒に遊ぶ | Minecraft Java版にシエルがプレイヤーとして参加。ついてくる・採集・制作などを頼む機能を開発中 |
 | 配信する | Windows用のCIEL Broadcast。操作画面と、OBSに取り込むシエル映像・目的カードを別ウィンドウで表示 |
 | 会議・歌を楽しむ | 仮想オーディオを使った会議参加、議事録、歌を聴いて感想を返す機能 |
@@ -71,12 +71,12 @@ SDK復元後にUnityを開く：
 
 ## 仕組みとリポジトリ
 
-Unity＋Live2Dが表示と操作を担当し、LiveKitが声と状態を中継します。会話サーバーは「聞く・考える・話す」を分けたpipeline構成で、Irodori-TTSがシエルの声を作ります。MinecraftはMineflayerの体とMCPを介して接続します。[構成図と設定の入口](docs/project/architecture-ja.md)
+Unity＋Live2Dが表示と操作を担当し、LiveKitが声と状態を中継します。会話サーバーは「聞く・考える・話す」を分けたpipeline構成で、Irodori-TTSがシエルの声を作ります。MinecraftはMineflayerの体とMCPを介して接続します（HTTPの世界APIと文字の判断ループで遊ぶ経路も選べます）。記憶は博士ひとりのためのテキストです。[構成図と設定の入口](docs/project/architecture-ja.md)
 
 | 場所 | 内容 |
 |---|---|
 | [`unity/`](unity/) | 日常版・配信版、共通Live2Dモデル、画面、音声通信 |
-| [`server/agent/`](server/agent/) | 会話、記憶、プロンプト、目的の管理、環境との接続 |
+| [`server/agent/`](server/agent/) | 会話、記憶、プロンプト、目的の管理、環境との接続、判断ループ |
 | [`server/minecraft/`](server/minecraft/) | Minecraftの体・行動・視覚・知識、MCPサーバー |
 | [`server/tts-irodori/`](server/tts-irodori/) | シエルの声の合成 |
 | [`server/singing/`](server/singing/) | 歌声の分析 |
@@ -99,4 +99,4 @@ Unity＋Live2Dが表示と操作を担当し、LiveKitが声と状態を中継�
 
 プロジェクト自身のLICENSEは未選定です。現時点ではOSSライセンスによる利用許諾は付与していません。Live2D SDKは同梱せず、別途その利用条件に従って取得・復元します。コード、キャラクター素材、外部SDKの利用条件を同一とみなさないでください。[第三者依存関係](docs/project/third-party-dependencies.md)
 
-更新：2026-11-08（リポジトリの実装・設定・検証記録に基づく）。
+更新：2026-12-06（リポジトリの実装・設定・検証記録に基づく）。

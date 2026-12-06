@@ -19,7 +19,6 @@ import re
 import time
 from datetime import datetime
 
-import openai
 from livekit.agents import llm
 
 import clock
@@ -42,8 +41,7 @@ EVENT_REPLIES = ('minutes', 'song', 'research', 'comment', 'game', 'image', 'ide
 MINUTES_ASK = re.compile(r'録|まとめ|終わ|終了|止め|ストップ|送って')
 MINUTES_MOVES = ('start_minutes', 'finish_minutes', 'summarize_past_minutes')
 # 目的の道具のうち、相手の発言で呼ぶもの（育つ例文の印）・体を動かすもの。係の知らせで心が呼ぶ道具（小さな目標・心に任せた段を
-# 終える）は除く。ゲームの道具は、ゲームの決まりの役目（act・look・know）で決める（game_env.py）。体を動かす頼みの言葉も
-# ゲームの決まり（route_words）にある。「ついてきて」は短いので、小脳に行くと、道具を持たない小脳が「はーい」と言うだけになる
+# 終える）は除く。ゲームの道具は、ゲームの決まりの役目（act・look・know）で決める（game_env.py）
 GOAL_ASKED = frozenset(GOAL_TOOLS)
 GOAL_MOVING = GOAL_ASKED - {'game_task_status'}
 GOAL_ONE = GOAL_MOVING
@@ -96,7 +94,7 @@ class Mind:
     # ---- 返事を作る契機 ----
 
     def on_say(self, why: str) -> None:
-        """口が返事を頼む直前（mouth.Mouth.before_say）。議事録・歌の知らせ・声の登録の一言は、心が作る"""
+        """口が返事を頼む直前（mouth.Mouth.before_say）。議事録・歌の知らせの一言は、心が作る"""
         self.from_comment = why == 'comment'
         self._next_origin = why
 
@@ -125,10 +123,6 @@ class Mind:
     def playing(self) -> bool:
         """体を受け持っていて、ゲームの中にいる"""
         return self.body is not None and self.body.playing()
-
-    def _game_ask(self, text: str) -> bool:
-        words = getattr(self.body, 'route_words', None) if self._body_linked() else None
-        return bool(words is not None and words.search(text))
 
     def _ids(self, *roles: str) -> frozenset:
         return self.body.tool_ids(*roles) if self.body is not None else frozenset()
@@ -385,12 +379,6 @@ def one_body_call(chunk, taken: list, moving=frozenset(), *, target=None):
     if not kept and not delta.content and getattr(chunk, 'usage', None) is None:
         return None, dropped
     return chunk.model_copy(update={'delta': delta.model_copy(update={'tool_calls': kept})}), dropped
-
-
-def latest_user_text(chat_ctx) -> str:
-    """今回の分の、最後の相手の発言"""
-    tail = _tail(list(chat_ctx.items))
-    return next((_text(i) for i in reversed(tail) if _is_user(i) and _text(i)), '')
 
 
 def _event_fact(text: str) -> str:

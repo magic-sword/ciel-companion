@@ -16,7 +16,6 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
-import openai
 
 from memory_jobs import run_memory_job
 

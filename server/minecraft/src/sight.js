@@ -80,21 +80,3 @@ export function known(bot, pos) {
   }
   return true;
 }
-
-// 掘ったブロックのまわりの、同じ種類のブロックを知っていることにする（木の幹の上のほうなど）
-export function rememberAround(bot, pos, matches) {
-  for (const f of FACES) {
-    const p = pos.plus(f);
-    const b = bot.blockAt(p);
-    if (b && matches(b.name)) remember(bot, p, b.name);
-  }
-}
-
-// 今見えるか、前に見たか。見えたら覚える
-export function knows(bot, pos) {
-  if (known(bot, pos)) return true;
-  if (!canSee(bot, pos)) return false;
-  const name = bot.blockAt(pos)?.name;
-  if (name) remember(bot, pos, name);
-  return true;
-}

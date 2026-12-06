@@ -13,7 +13,6 @@ JPEG = b'\xff\xd8\xff\xe0' + b'0' * 64
 
 PROFILE = {
     'profile': 2, 'game': 'test', 'label': 'テスト',
-    'route_words': '跳んで|拾って',
     'link_tool': 'test_link', 'stop_tool': 'test_stop',
     'work': {'version': 1, 'submit': 'test_work_submit', 'status': 'test_work_status',
              'cancel': 'test_work_cancel', 'answer': 'test_work_answer',

@@ -9,13 +9,6 @@ export const SKILL_NAME = /^[a-z][a-z0-9_]{2,39}$/;
 export const MAX_SKILL_BYTES = 16 * 1024;
 export const LIMITS = { ms: 180_000, acts: 200, logs: 40 };
 
-// 頭の行から使う場面と引数を読む
-export function skillInfo(code) {
-  const when = code.match(/^\/\/[ \t]*when:[ \t]*(.+)$/m)?.[1]?.trim() ?? '';
-  const args = (code.match(/^\/\/[ \t]*args:[ \t]*(.*)$/m)?.[1] ?? '').split(',').map(x => x.trim()).filter(Boolean);
-  return { when, args };
-}
-
 // 書くときの検査（動かさずに文法だけ見る）。問題が無ければ null
 export function lintSkill(code) {
   if (typeof code !== 'string' || !code.trim()) return 'empty';

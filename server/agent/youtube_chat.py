@@ -223,19 +223,6 @@ class Pool:
             self.recent.append(c.channel)
         return {'kind': kind, 'comments': chosen, 'reactions': len(self.reactions)}
 
-    def put_back(self, choice: dict) -> None:
-        """返しそびれたものを戻す"""
-        cs = choice['comments']
-        if choice['kind'] == 'paid':
-            self.paid.extendleft(reversed(cs))
-        elif choice['kind'] == 'talk':
-            self.talk.extend(cs)
-        else:
-            self.greetings[:0] = cs
-        for c in cs:
-            if c.channel in self.recent:
-                self.recent.remove(c.channel)
-
     def waiting(self) -> int:
         self._forget_old()
         return len(self.paid) + len(self.talk) + (1 if self.greetings else 0)

@@ -5,7 +5,6 @@ speakers.SpeakerBook と同じ名前の操作を持ち、turns.py・notes.py・r
 覚えていること・関係は中核の記憶（core_memory.TextStore）から読み、本人だと分かった最初の発言に添える。
 名前の登録・同意・人違い・端末の持ち主・声の登録は持たない（道具の一覧からも外す。agent.py）。
 """
-import asyncio
 import logging
 from datetime import datetime
 

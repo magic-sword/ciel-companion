@@ -193,26 +193,3 @@ export class BodyCommands {
     finally { this.maintenance = null; this.changed(); void this._pump(); }
   }
 }
-
-// 技が発行する非同期の体操作を数える。防御中・取消後は次の操作を発行しない。
-export function commandBot(bot, command, owner) {
-  const asyncMethods = new Set(['equip', 'dig', 'craft', 'placeBlock', 'toss', 'lookAt', 'consume', 'goto', 'collect', 'equipForBlock']);
-  const wrap = target => new Proxy(target, { get(obj, name) {
-    const value = Reflect.get(obj, name, obj);
-    if (['pathfinder', 'collectBlock', 'tool'].includes(name) && value) return wrap(value);
-    if (typeof value !== 'function') return value;
-    if (!asyncMethods.has(name)) return value.bind(obj);
-    return async (...args) => {
-      if (owner.defending) await owner.waitForDefense(command.token);
-      if (command.token.cancelled) throw new Error('cancelled');
-      const operation = Promise.resolve().then(() => {
-        if (command.token.cancelled) throw new Error('cancelled');
-        return value.apply(obj, args);
-      });
-      command.operations.add(operation);
-      try { return await operation; }
-      finally { command.operations.delete(operation); }
-    };
-  } });
-  return wrap(bot);
-}
