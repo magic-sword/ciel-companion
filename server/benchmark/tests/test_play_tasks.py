@@ -1,0 +1,105 @@
+"""Exercise the play probes against an in-memory arena, without a server."""
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+from server.benchmark.mindcraft_tasks import progress
+from server.benchmark.navigation import task_items
+from server.benchmark.run import bind_fixture, evaluate, load_tasks
+from server.benchmark.world import World, achieved
+
+
+class PlayTasks(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        self.wall = tasks['play_repair_wall']
+        self.craft = tasks['play_craft_sign']
+        self.blocks = {}
+        self.world = World(None)
+        self.world.lease = 'test'
+        self.world.guard = Mock()
+        self.world._write = self.write
+        self.world.scalar = self.scalar
+
+    def write(self, cmd):
+        if cmd.startswith('setblock '):
+            _, x, y, z, name = cmd.split()
+            self.blocks[int(x), int(y), int(z)] = name
+
+    def scalar(self, cmd, **kwargs):
+        if cmd.startswith('execute if block'):
+            _, _, _, x, y, z, name = cmd.split()
+            return self.blocks.get((int(x), int(y), int(z)), 'minecraft:air') == name
+        if cmd.endswith(' Health 1000'):
+            return 20000
+        return int(cmd == 'execute if entity Ciel_Debug')
+
+    def test_wall_partial_complete_and_damage(self):
+        items = task_items(self.wall)
+        fixture = self.world.reset(self.wall, 11)
+        wall = fixture['wall']
+        initial = self.world.snapshot(items)
+        self.assertEqual(initial['goal_blocks'], [False, False])
+        self.assertEqual(len(self.blocks), 6)
+        for index, cell in enumerate(wall['holes'], 1):
+            self.blocks[cell] = 'minecraft:stone_bricks'
+            state = self.world.snapshot(items)
+            self.assertEqual(progress(self.wall, set(), initial, state)['target'], index / 2)
+            self.assertEqual(achieved(self.wall, initial, state), index == 2)
+        self.blocks[wall['passage'][2]] = 'minecraft:stone_bricks'
+        blocked = self.world.snapshot(items)
+        self.assertFalse(achieved(self.wall, initial, blocked))
+        self.assertFalse(progress(self.wall, set(), initial, blocked)['passage_clear'])
+        del self.blocks[wall['passage'][2]]
+        del self.blocks[wall['original'][0]]
+        damaged = self.world.snapshot(items)
+        self.assertFalse(achieved(self.wall, initial, damaged))
+        self.assertFalse(damaged['wall_intact'])
+        self.world.reset(self.craft, 11)
+        self.assertNotIn('goal_blocks', self.world.snapshot(task_items(self.craft)))
+
+    def test_seed_specific_request_does_not_mutate_template(self):
+        prompts = set()
+        for seed in range(5):
+            self.blocks.clear()
+            fixture = self.world.reset(self.wall, seed)
+            prompt = bind_fixture(self.wall, fixture)['prompt']
+            for cell in fixture['wall']['holes']:
+                self.assertIn(str(cell), prompt)
+            prompts.add(prompt)
+        self.assertGreater(len(prompts), 1)
+        self.assertIn('{holes}', self.wall['prompt'])
+
+    async def test_repair_must_survive_the_report_window(self):
+        wall = self.world.reset(self.wall, 11)['wall']
+        initial = self.world.snapshot(task_items(self.wall))
+        for cell in wall['holes']:
+            self.blocks[cell] = 'minecraft:stone_bricks'
+        driver = SimpleNamespace(submit=AsyncMock(), events=lambda: [], goal_state={})
+        trace = Mock()
+        trace.execution.return_value = []
+        for damage in (False, True):
+            now = 0
+
+            async def advance(seconds):
+                nonlocal now
+                now += seconds
+                if damage:
+                    self.blocks.pop(wall['original'][0], None)
+
+            result = await evaluate(self.wall, self.world, driver, trace, initial, seconds=3,
+                                    max_llm=30, max_calls=80, report_grace=1, clock=lambda: now, sleep=advance)
+            self.assertEqual(result['reason'], 'time_budget' if damage else 'repair_verified')
+            self.assertEqual(result['objective_achieved'], not damage)
+
+    def test_missing_wall_fails_setup(self):
+        self.world._write = Mock()
+        with self.assertRaisesRegex(RuntimeError, 'wall placement'):
+            self.world.reset(self.wall, 11)
+
+    def test_sign_requires_three_new_items(self):
+        initial = {'inventory': self.craft['inventory']}
+        for count in range(4):
+            final = {'inventory': {'oak_sign': count}}
+            self.assertEqual(achieved(self.craft, initial, final), count == 3)
+            self.assertEqual(progress(self.craft, set(), initial, final)['target'], round(count / 3, 3))

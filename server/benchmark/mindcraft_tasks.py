@@ -65,6 +65,10 @@ def progress(task, observed, initial, final):
     """Partial progress beside the binary result. Milestones are a lower bound: a short-lived
     intermediate can be crafted and consumed between two snapshots, so achieving the target
     credits every milestone."""
+    if task.get('repair_wall'):
+        repaired = sum(final['goal_blocks'])
+        return {'target': repaired / 2, 'holes_filled': repaired, 'passage_clear': final['passage_clear'],
+                'wall_intact': final['wall_intact'], 'milestones': None, 'milestones_reached': 0, 'milestones_total': 0}
     if task.get('farm') or task.get('house'):
         target = farm_progress(final.get('goal_blocks'))
     else:

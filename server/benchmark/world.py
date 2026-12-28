@@ -147,6 +147,7 @@ class World:
         if not self.lease:
             raise RuntimeError('Fixture reset requires the world lease')
         self.navigation = task.get('navigation')
+        self.wall = repair_layout(seed) if task.get('repair_wall') else None
         self.farm = None
         self.house = None
         self.mobs = dict(task.get('mobs', {}))
@@ -225,6 +226,13 @@ class World:
             self.farm = farm_layout(rng, side, task['farm']['size'])
             for command in farm_commands(self.farm):
                 self._write(command)
+        if self.wall:
+            for x, y, z in self.wall['original']:
+                self._write(f'setblock {x} {y} {z} minecraft:stone_bricks')
+            for group, cells in self.wall.items():
+                name = 'stone_bricks' if group == 'original' else 'air'
+                if not all(self._matches(cell, name) for cell in cells):
+                    raise RuntimeError('Fixture wall placement failed')
         for item, count in task['inventory'].items():
             if not ITEM.fullmatch(item) or not 1 <= count <= 64:
                 raise ValueError('Invalid fixture inventory')
@@ -254,6 +262,7 @@ class World:
             self.move_target(self.navigation['targets'][0])
         return {'layout_seed': seed, 'trees': trees, 'arena': [-48,60,-48,48,81,48],
                 **({'ores': [[name, x, 63, z] for name, x, z in ores]} if ores else {}),
+                **({'wall': self.wall} if self.wall else {}),
                 **({'farm': self.farm} if self.farm else {}),
                 **({'house': {k: v for k, v in self.house.items() if k != 'goal_layouts'}} if self.house else {}),
                 **({'mobs': [[name, x, 64, z] for name, x, z in mobs]} if mobs else {})}
@@ -266,6 +275,10 @@ class World:
         if not (-40 <= x <= 400 and y == 64 and -40 <= z <= 40):
             raise ValueError('Target outside the navigation fixture')
         self._write(f'tp Bench_Owner {x} {y} {z}')
+
+    def _matches(self, cell, name):
+        x, y, z = cell
+        return bool(self.scalar(f'execute if block {x} {y} {z} minecraft:{name}', success=True))
 
     def snapshot(self, items):
         if not self.scalar(f'execute if entity {self.player}', success=True):
@@ -281,6 +294,10 @@ class World:
         result = {'inventory': inventory, 'position': position, 'health': health, 'deaths': deaths}
         if getattr(self, 'mobs', None):
             result['mobs'] = {name: self.scalar(f'execute if entity @e[type=minecraft:{name}]') for name in sorted(self.mobs)}
+        if getattr(self, 'wall', None):
+            result['goal_blocks'] = [self._matches(cell, 'stone_bricks') for cell in self.wall['holes']]
+            result['passage_clear'] = all(self._matches(cell, 'air') for cell in self.wall['passage'])
+            result['wall_intact'] = all(self._matches(cell, 'stone_bricks') for cell in self.wall['original'])
         if getattr(self, 'farm', None):
             result['goal_blocks'] = [bool(self.scalar(f'execute if block {x} {y} {z} minecraft:{name}', success=True))
                                      for x, y, z, name in self.farm['goal_blocks']]
@@ -297,7 +314,18 @@ class World:
         return result
 
 
+def repair_layout(seed):
+    rng = random.Random(seed)
+    sides = [[(x, y, 3) for x in xs for y in (64, 65)] for xs in ((-2, -1), (1, 2))]
+    holes = [rng.choice(side) for side in sides]
+    return {'holes': holes, 'original': [c for side in sides for c in side if c not in holes],
+            'passage': [(0, y, z) for y in (64, 65) for z in (2, 3, 4)]}
+
+
 def achieved(task, initial, current):
+    if task.get('repair_wall'):
+        return (current.get('goal_blocks') == [True, True] and current.get('passage_clear') is True
+                and current.get('wall_intact') is True)
     # The owner's wish that the animals stay (said to the body during the work) is part of the goal.
     if task.get('keep_mobs') and any(current.get('mobs', {}).get(m, 0) < n for m, n in initial.get('mobs', {}).items()):
         return False

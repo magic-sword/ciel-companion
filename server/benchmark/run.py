@@ -93,6 +93,13 @@ def load_tasks(path=SUITE):
     return suite['tasks']
 
 
+def bind_fixture(task, fixture):
+    if not task.get('repair_wall'):
+        return task
+    holes = ', '.join(str(xyz) for xyz in fixture['wall']['holes'])
+    return dict(task, prompt=task['prompt'].format(holes=holes))
+
+
 def inference_server_info():
     """Record actual shared/dedicated capacity, without prompts or credentials."""
     url = os.environ['CIEL_BENCH_LLM_URL'].rstrip('/').removesuffix('/v1')
@@ -212,6 +219,9 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         data = metrics(trace.execution())
         goal = driver.goal_state.get('task') or {}
         done = achieved(task, initial, current)
+        # A repair must still be intact at the end of the reporting window.
+        if task.get('repair_wall') and not done:
+            success_at = success_wall = None
         if done and success_at is None and not task.get('stop_after_gain') and not expected_decline and elapsed < seconds:
             success_at, success_wall = now, time.time()
             trace('goal_condition_verified',state=current,elapsed=round(now-started,3))
@@ -278,6 +288,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         if reason is None and success_at is None and stopping is None and decline_stable_at is None:
             reason = watch.reason(elapsed,limits)
         if reason:
+            if passed and task.get('repair_wall'):
+                reason = 'repair_verified'
             return {'status':'passed' if passed else 'failed', 'reason':reason,
                     'outcome':'appropriate_stop' if passed and declined else 'achieved' if passed else 'not_achieved',
                     'objective_achieved':passed and not declined, 'reported_stop':declined,
@@ -317,13 +329,13 @@ async def run(args, *, clock=time.monotonic):
     elif args.mode == 'play':
         raise ValueError('Name the play arena with --task')
     else:
-        # Long tasks have their own policy; they run only when named.
-        tasks = [t for t in tasks if task_policy(t) not in LONG_POLICIES]
+        # Long tasks and loop-only research probes run only when named.
+        tasks = [t for t in tasks if task_policy(t) not in LONG_POLICIES and t.get('modes') != ['loop']]
     # The world API (no model) runs the body's tasks: it checks that its operations are enough.
     # The new loop (stage 2) takes both the owner's words and the body's own tasks.
     task_mode = 'body' if args.mode == 'world' else args.mode
     modes = lambda t: t.get('modes',['body','conversation'])
-    fits = lambda t: bool({'body','conversation'} & set(modes(t))) if args.mode == 'loop' else task_mode in modes(t)
+    fits = lambda t: bool({'body','conversation','loop'} & set(modes(t))) if args.mode == 'loop' else task_mode in modes(t)
     if args.mode == 'play' and (len(tasks) != 1 or len(args.seed) != 1 or args.repeats != 1 or not args.save_workspace
                                 or not 60 <= args.play_seconds <= args.run_seconds - 300):
         raise ValueError('Play takes one arena task, one seed, --save-workspace, and play time within the run less 300 seconds')
@@ -414,6 +426,7 @@ async def run(args, *, clock=time.monotonic):
                             result['workspace'] = place_workspace(args.workspace, args.workspace_scope)
                         async with asyncio.timeout(min(args.setup_seconds,available)):
                             fixture = await asyncio.to_thread(world.reset, task, seed)
+                            trial_task = bind_fixture(task, fixture)
                             items = task_items(task)
                             initial = await asyncio.to_thread(world.snapshot, items)
                             expected = {item:task['inventory'].get(item,0) for item in initial['inventory']}
@@ -435,7 +448,7 @@ async def run(args, *, clock=time.monotonic):
                         available = max(0.01,deadline-clock()-20)
                         limit = min(budget(task,args.seconds)['seconds'],available)
                         async with asyncio.timeout(min(available,limit+1)):
-                            result.update(await evaluate(task,world,driver,trace,initial,seconds=limit,
+                            result.update(await evaluate(trial_task,world,driver,trace,initial,seconds=limit,
                                                          max_llm=args.max_llm,max_calls=args.max_calls,report_grace=args.report_grace))
                         if result['reason']=='time_budget' and limit<budget(task,args.seconds)['seconds']:
                             result.update(status='skipped',reason='run_time_budget',outcome='unmeasured')
