@@ -11,6 +11,15 @@ sys.path.insert(0, str(ROOT / 'agent'))
 from benchmark import play  # noqa: E402
 
 
+class ActionSets(unittest.TestCase):
+    def test_assisted_only_restores_recipe_query(self):
+        excluded = set(play.ACTION_SETS['assisted'])
+        self.assertNotIn('getCraftingPlan', excluded)
+        self.assertEqual(excluded | {'getCraftingPlan'}, set(play.ACTION_SETS['basic']))
+        self.assertTrue({'obtainItem', 'buildHouse', 'buildStructure', 'buildFarm'} <= excluded)
+        self.assertEqual(play.ACTION_SETS['all'], [])
+
+
 class WorkspaceCopies(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

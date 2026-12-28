@@ -505,7 +505,7 @@ def parser():
     ap.add_argument('--play-seconds',type=float,default=1800,help='Play mode: how long to play')
     ap.add_argument('--save-workspace',help='Play mode: save the written workspace under this name')
     ap.add_argument('--actions',choices=sorted(ACTION_SETS),default='all',
-                    help='loop/play: basic leaves out the body planners (obtainItem, building), so skills have room to matter')
+                    help='loop/play: basic excludes planners and builders; assisted restores crafting plan queries')
     ap.add_argument('--world-url',default='http://127.0.0.1:8776',help='World API of the benchmark body (--mode world)')
     ap.add_argument('--backend',choices=['local','openai'],default='local')
     ap.add_argument('--model-id',help='Exact checkpoint / model label; must match agent CIEL_BENCH_MODEL_ID')

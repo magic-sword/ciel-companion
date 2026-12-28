@@ -261,3 +261,28 @@ test('a caller can leave actions out for its session, and skills cannot use them
     assert.equal((await w.call('POST', '/join', { exclude: ['bad name'] })).status, 400);
   } finally { w.close(); }
 });
+
+test('assisted sessions expose recipe plans without advertising or running excluded actions', async () => {
+  const w = await setup();
+  try {
+    w.runner.agent = { bot: { ...fakeBot(), inventory: { slots: [] }, findBlocks: () => [] }, blocked_actions: [] };
+    const exclude = ['obtainItem', 'buildHouse', 'buildStructure'];
+    w.setToken((await w.call('POST', '/join', { exclude })).json.token);
+    const plan = (await w.call('POST', '/act', { action: 'getCraftingPlan', args: ['stick', 4] })).json;
+    assert.match(plan.output, /planks/);
+    assert.doesNotMatch(plan.output, /obtainItem/);
+    assert.deepEqual(w.runner.agent.blocked_actions, []);
+    for (const action of exclude)
+      assert.equal((await w.call('POST', '/act', { action })).json.error, 'unknown_action');
+    const content = `async function main() {
+      const plan = await act('getCraftingPlan', 'stick', 4);
+      const item = await act('obtainItem', 'stick', 4);
+      const house = await act('buildHouse', 'dirt_shelter');
+      return { plan: plan.output, item: item.error, house: house.error };
+    }`;
+    await w.call('PUT', '/workspace/game/skills/probe.js', { content, base_version: null });
+    await w.call('POST', '/run', { skill: 'probe' });
+    const [done] = await events(w, 'skill_done');
+    assert.deepEqual(done.result, { plan: plan.output, item: 'unknown_action', house: 'unknown_action' });
+  } finally { w.close(); }
+});

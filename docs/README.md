@@ -118,6 +118,8 @@
 
 ## Minecraft
 
+自由遊びの研究を再開するときは、[段4の研究計画と進捗](project/system-redesign-ja.md#段4の研究計画と進捗)で次の作業と保留理由を確認する。
+
 | 資料 | このファイルが所有する内容 |
 |---|---|
 | [games/minecraft/minecraft-design-ja.md](games/minecraft/minecraft-design-ja.md) | Minecraft固有の体・計画・知識・視覚と接続先・変更入口。 |

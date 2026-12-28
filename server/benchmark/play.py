@@ -26,6 +26,9 @@ ACTION_SETS = {'all': [], 'basic': ['obtainItem', 'chooseOption', 'getCraftingPl
                                     'buildHouse', 'buildStructure', 'checkBlueprintLevel', 'checkBlueprint',
                                     'getBlueprint', 'getBlueprintLevel']}
 
+# Keep the recipe plan, including quantities and missing ingredients, but never execute it.
+ACTION_SETS['assisted'] = [a for a in ACTION_SETS['basic'] if a != 'getCraftingPlan']
+
 
 def digest(root: Path) -> str | None:
     if not root.exists():

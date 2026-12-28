@@ -121,7 +121,11 @@ export function createWorldApi(deps) {
     if (cmd.error) return [400, cmd];
     if (!deps.bot()?.entity || !runner.agent) return [409, { error: 'not_spawned' }];
     if (cmd.query) {
-      const output = await executeCommand(runner.agent, cmd.text);
+      // The recipe query advertises obtainItem unless blocked. Keep the filter local to this session.
+      const agent = body.action === 'getCraftingPlan' && s.excluded.length
+        ? Object.assign(Object.create(runner.agent), { blocked_actions: [...runner.agent.blocked_actions, ...s.excluded] })
+        : runner.agent;
+      const output = await executeCommand(agent, cmd.text);
       return [200, { status: 'done', query: true, output: typeof output === 'string' ? output.slice(0, 8000) : output ?? '' }];
     }
     const id = ++s.nextId;

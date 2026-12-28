@@ -201,7 +201,7 @@ if __name__ == '__main__':
     ap.add_argument('--workspace',help='loop/play: saved workspace name under benchmark/data/workspaces, or empty')
     ap.add_argument('--workspace-scope',choices=['all','game'],default='all')
     ap.add_argument('--play-seconds',type=int,default=1800)
-    ap.add_argument('--actions',choices=['all','basic'],default='all',help='loop/play: basic leaves out the body planners')
+    ap.add_argument('--actions',choices=['all','basic','assisted'],default='all',help='loop/play: assisted adds crafting plans to basic')
     ap.add_argument('--save-workspace',help='play: name to save the written workspace as')
     ap.add_argument('--task',choices=[t['id'] for t in load_tasks()],action='append',help='May repeat; default gather_logs')
     ap.add_argument('--run',action='append',default=[],help='Pull only this result directory name; may repeat')
