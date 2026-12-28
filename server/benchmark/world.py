@@ -182,7 +182,7 @@ class World:
             self._write(f'fill -48 {y} -48 48 {y} 48 minecraft:{block}')
         study = task.get('id', '').startswith('lab_')
         if study:
-            check_isolation(self)
+            self.restored_air = check_isolation(self)
         # Contain exploration, so changes outside the arena cannot affect later trials.
         for x1, z1, x2, z2 in [(-48,-48,48,-48),(-48,48,48,48),(-48,-48,-48,48),(48,-48,48,48)]:
             self._write(f'fill {x1} 60 {z1} {x2} 81 {z2} minecraft:bedrock')
@@ -288,7 +288,8 @@ class World:
             self.move_target(self.navigation['targets'][0])
         return {'layout_seed': seed, 'trees': trees, 'arena': [-48,60,-48,48,81,48],
                 **({'ores': [[name, x, 63, z] for name, x, z in ores]} if ores else {}),
-                **({'underground_checked': [-63, 59], 'workshop': bool(task.get('workshop'))} if study else {}),
+                **({'underground_checked': [-63, 59], 'workshop': self.workshop,
+                    'restored_air': self.restored_air} if study else {}),
                 **({'play_tables': PLAY_TABLES} if task.get('play_tables') else {}),
                 **({'wall': self.wall} if self.wall else {}),
                 **({'farm': self.farm} if self.farm else {}),

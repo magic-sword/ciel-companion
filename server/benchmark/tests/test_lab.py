@@ -26,7 +26,18 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         world.scalar.side_effect = [True, False]
         with self.assertRaises(RuntimeError):
             check_isolation(world)
+        world.scalar.side_effect = [True]
         world._matches.return_value = False
+        with self.assertRaises(RuntimeError):
+            check_isolation(world)
+
+    def test_restore_air_then_verify_again(self):
+        world = Mock()
+        world.scalar.side_effect = [False, 1] + [True] * 42
+        self.assertEqual(check_isolation(world), 1)
+        self.assertEqual(world.scalar.call_args_list[1].args,
+                         ('fill -48 59 -48 48 59 48 minecraft:stone replace minecraft:air',))
+        world.scalar.side_effect = [False, 0, False]
         with self.assertRaises(RuntimeError):
             check_isolation(world)
 

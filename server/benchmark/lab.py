@@ -46,6 +46,11 @@ def validate_lab(args, tasks):
 
 def check_isolation(world):
     # Y61 was just filled with stone. Compare before adding arena walls or ores.
+    # Air can appear below the bedrock after mining. Restore only missing
+    # stone, never hide a foreign block. Record repair in the fixture.
+    restored = 0
+    if not world.scalar('execute if blocks -48 61 -48 48 61 48 -48 59 -48 all', success=True):
+        restored = world.scalar('fill -48 59 -48 48 59 48 minecraft:stone replace minecraft:air')
     if not world._matches((5, 59, 7), 'stone'):
         raise RuntimeError('Unexpected block at the old underground workbench')
     # Bootstrap a 3-layer reference below bedrock (3 * 97² < 32768).
@@ -54,6 +59,7 @@ def check_isolation(world):
     for low, high, y in checks:
         if not world.scalar(f'execute if blocks -48 {low} -48 48 {high} 48 -48 {y} -48 all', success=True):
             raise RuntimeError(f'Unexpected underground layer at Y={y}')
+    return restored
 
 
 WALL = [(x, y, 3) for x in (-2, -1, 1, 2) for y in (64, 65)]
