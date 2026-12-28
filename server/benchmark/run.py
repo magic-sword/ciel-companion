@@ -22,6 +22,7 @@ from .policy import VERSION as POLICY_VERSION, POLICIES, LONG_POLICIES, PROGRESS
 from .navigation import evaluate_navigation, validate_navigation, task_items, prepare_navigation
 from .distractors import configuration as distractor_configuration
 from .mindcraft_tasks import expand as expand_mindcraft, progress as inventory_progress
+from .lab import validate_lab, study_tasks
 from .farm import validate as validate_farm
 from .house import validate as validate_house
 from .play import ACTION_SETS, place_workspace, run_play, save_workspace
@@ -61,6 +62,8 @@ def load_tasks(path=SUITE):
     if suite['version'] != 1 or len({t['id'] for t in suite['tasks']}) != len(suite['tasks']):
         raise ValueError('Invalid task suite version or duplicate ids')
     suite['tasks'] = [expand_mindcraft(t) for t in suite['tasks']]
+    if path == SUITE:
+        suite['tasks'].extend(study_tasks(suite['tasks']))
     for task in suite['tasks']:
         budget(task)
         if task.get('navigation'):
@@ -349,6 +352,7 @@ async def run(args, *, clock=time.monotonic):
     if args.task and not all(fits(task) for task in tasks):
         raise ValueError('Selected task does not support this mode')
     tasks = [t for t in tasks if fits(t)]
+    validate_lab(args, tasks)
     if args.agent != 'ciel-task-bench':
         raise ValueError('Use the dedicated ciel-task-bench agent')
     if args.url != 'http://127.0.0.1:8773/mcp':
@@ -484,6 +488,8 @@ async def run(args, *, clock=time.monotonic):
                     result['distractor_calls'] = len(dummy_calls)
                     if dummy_calls and result['status'] not in ('infrastructure_error', 'skipped'):
                         result.update(status='failed', reason='distractor_selected', outcome='failed')
+                    if args.save_workspace and args.mode == 'loop' and result['status'] in ('passed', 'failed'):
+                        result['saved'] = save_workspace(args.save_workspace)
                     rows.append(result)
                     (trial/'result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
                     write_reports(directory,manifest,rows)
@@ -524,7 +530,7 @@ def parser():
     ap.add_argument('--workspace-scope',choices=['all','game'],default='all',help='game: leave out the world folders, as in another world')
     ap.add_argument('--record-view', action='store_true', help='play: sample the dedicated bot camera once per second')
     ap.add_argument('--play-seconds',type=float,default=1800,help='Play mode: how long to play')
-    ap.add_argument('--save-workspace',help='Play mode: save the written workspace under this name')
+    ap.add_argument('--save-workspace',help='Play or one lab loop task: save the resulting workspace under a new name')
     ap.add_argument('--actions',choices=sorted(ACTION_SETS),default='all',
                     help='loop/play: basic excludes planners and builders; assisted restores crafting plan queries')
     ap.add_argument('--world-url',default='http://127.0.0.1:8776',help='World API of the benchmark body (--mode world)')

@@ -203,6 +203,11 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
     time_args = "'--seconds',"+repr(str(seconds))+"," if seconds is not None else ''
     selected_tasks = [task_id] if isinstance(task_id, str) else task_id
     task_args = '' if all_tasks else ''.join("'--task',"+repr(name)+',' for name in selected_tasks)
+    lab = [name.startswith('lab_') for name in selected_tasks]
+    if any(lab):
+        if not all(lab) or all_tasks or mode not in ('play', 'loop'):
+            raise ValueError('Use only named lab tasks in one run')
+        code = code.replace("os.environ.update(", "os.environ.update(CIEL_BENCH_LEVEL='ciel-research-v1', CIEL_BENCH_STRUCTURES='false', ")
     code=code.replace('EXTRA_ARGS',''.join(repr(str(a))+',' for a in extra))
     code=code.replace('SEED_ARGS',''.join(f"'--seed','{int(seed)}'," for seed in seeds))
     code=code.replace('BLOCKED_VALUE',','.join(blocked))
@@ -345,6 +350,10 @@ subprocess.run(['docker','compose','--env-file','.env.benchmark','-f','compose.b
             if args.action not in ('loop','play'):
                 ap.error('--actions is for loop or play')
             extra += ['--actions',args.actions]
+        if args.action == 'loop' and args.save_workspace:
+            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.save_workspace):
+                ap.error('Invalid trial snapshot name')
+            extra += ['--save-workspace', args.save_workspace]
         if args.action == 'play':
             if not args.save_workspace or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',args.save_workspace) or not args.task:
                 ap.error('play needs --task (the arena) and --save-workspace')

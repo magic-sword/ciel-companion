@@ -11,6 +11,7 @@ import struct
 import time
 import uuid
 
+from .lab import check_isolation, build_workshop, workshop_state
 from .farm import layout as farm_layout, commands as farm_commands, checks as farm_checks
 from .house import layout as house_layout, commands as house_commands, checks as house_checks, mob_spot as pasture_spot, LAND as PASTURE_LAND, far_ore_spots
 
@@ -179,6 +180,9 @@ class World:
         for y in range(60, 82):
             block = 'bedrock' if y == 60 else 'stone' if y < 63 else task.get('surface','grass_block') if y == 63 else 'air'
             self._write(f'fill -48 {y} -48 48 {y} 48 minecraft:{block}')
+        study = task.get('id', '').startswith('lab_')
+        if study:
+            check_isolation(self)
         # Contain exploration, so changes outside the arena cannot affect later trials.
         for x1, z1, x2, z2 in [(-48,-48,48,-48),(-48,48,48,48),(-48,-48,-48,48),(48,-48,48,48)]:
             self._write(f'fill {x1} 60 {z1} {x2} 81 {z2} minecraft:bedrock')
@@ -233,6 +237,9 @@ class World:
             self.farm = farm_layout(rng, side, task['farm']['size'])
             for command in farm_commands(self.farm):
                 self._write(command)
+        self.workshop = task.get('workshop', False)
+        if self.workshop:
+            build_workshop(self)
         if task.get('play_tables'):
             for cell in PLAY_TABLES:
                 x, y, z = cell
@@ -256,6 +263,12 @@ class World:
                         f'spawnpoint {self.player} 0 64 0', f'tp {self.player} 0.5 64 0.5 0 0',
                         f'gamemode survival {self.player}']:
             self._write(command)
+        if study:
+            supplies = task['inventory']
+            if (self.scalar(f'data get entity {self.player} Inventory') != len(supplies)
+                    or any(self.scalar(f'clear {self.player} minecraft:{item} 0') != n
+                           for item, n in supplies.items())):
+                raise RuntimeError('Unexpected inventory after reset')
         for x, z in trees:
             if not self.scalar(f'execute if block {x} 64 {z} minecraft:oak_log', success=True):
                 raise RuntimeError('Fixture resource placement failed')
@@ -275,6 +288,7 @@ class World:
             self.move_target(self.navigation['targets'][0])
         return {'layout_seed': seed, 'trees': trees, 'arena': [-48,60,-48,48,81,48],
                 **({'ores': [[name, x, 63, z] for name, x, z in ores]} if ores else {}),
+                **({'underground_checked': [-63, 59], 'workshop': bool(task.get('workshop'))} if study else {}),
                 **({'play_tables': PLAY_TABLES} if task.get('play_tables') else {}),
                 **({'wall': self.wall} if self.wall else {}),
                 **({'farm': self.farm} if self.farm else {}),
@@ -306,6 +320,8 @@ class World:
         health = self.scalar(f'data get entity {self.player} Health 1000') / 1000
         deaths = self.scalar(f'scoreboard players get {self.player} cieldeaths')
         result = {'inventory': inventory, 'position': position, 'health': health, 'deaths': deaths}
+        if getattr(self, 'workshop', False):
+            result['workshop'] = workshop_state(self)
         if getattr(self, 'mobs', None):
             result['mobs'] = {name: self.scalar(f'execute if entity @e[type=minecraft:{name}]') for name in sorted(self.mobs)}
         if getattr(self, 'wall', None):

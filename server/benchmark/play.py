@@ -187,6 +187,7 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
         'downgraded_verified': sum((r['reflection'] or {}).get('downgraded', 0) for r in rounds),
         'memories': len(driver.memories), 'initial': initial, 'final': final, 'rounds_detail': rounds,
         'round_inventories': [f['inventory'] for f in finals],
+        **({'round_workshops': [f['workshop'] for f in finals]} if task.get('workshop') else {}),
         'workspace': summary(LIVE)})
     (directory / 'memories.json').write_text(json.dumps(driver.memories, ensure_ascii=False, indent=1), encoding='utf-8')
     return rounds

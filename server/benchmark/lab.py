@@ -1,0 +1,82 @@
+"""Opt-in controlled studies on the dedicated flat research level."""
+import re
+
+from .play import SNAPSHOTS
+
+
+def study_tasks(tasks):
+    base = {task['id']: task for task in tasks}
+    meadow = dict(base['play_meadow'], id='lab_meadow')
+    workshop = dict(meadow, id='lab_workshop', workshop=True,
+                    inventory={'stone_bricks': 4, 'oak_planks': 6, 'wooden_pickaxe': 1})
+    result = [meadow, workshop]
+    result.extend(dict(task, id='lab_' + name) for name, task in base.items()
+                  if name.startswith('transfer_'))
+    for label, skill, item in [('01', 'craft_wooden_pickaxe', 'wooden_pickaxe'),
+                               ('03', 'make_wooden_pickaxe', 'wooden_pickaxe'),
+                               ('axe', 'make_wooden_axe', 'wooden_axe')]:
+        common = dict(modes=['loop'], play_tables=True, forest='near', inventory={},
+                      milestones=['oak_log', 'oak_planks', 'stick', item], item=item, count=1)
+        result.append(dict(common, id='lab_replay_' + label, replay=skill, prompt='',
+                           budget={'seconds': 120}))
+        prompt = (f'作業場に関連する技があれば中身を読み、使える部分を利用してください。木の斧を作る技 {skill} を書いて、その技で木の斧を1本作ってください。'
+                  if label == 'axe' else
+                  f'技 {skill} を使って木のつるはしを1本作ってください。失敗したら技の中身を読んで同じ名前で修正し、もう一度その技を使ってください。')
+        result.append(dict(common, id='lab_adapt_axe' if label == 'axe' else 'lab_fix_' + label,
+                           policy='long-horizon-v1', prompt=prompt,
+                           budget={'seconds': 300, 'first_action': 120, 'no_progress': 90}))
+    return result
+
+
+def validate_lab(args, tasks):
+    lab = [task['id'].startswith('lab_') for task in tasks]
+    if any(lab):
+        if not all(lab) or args.mode not in ('play', 'loop') or args.workspace_scope != 'game':
+            raise ValueError('Lab trials require a separate run with game scope')
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.workspace or ''):
+            raise ValueError('Choose an initial workspace or empty')
+        if args.workspace == 'empty' and any(task.get('replay') for task in tasks):
+            raise ValueError('Replay needs a saved workspace')
+    if args.save_workspace and args.mode != 'play':
+        if (args.mode != 'loop' or lab != [True] or len(args.seed) != 1 or args.repeats != 1
+                or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.save_workspace)
+                or args.save_workspace == 'empty' or (SNAPSHOTS / args.save_workspace).exists()):
+            raise ValueError('Save a single lab loop trial under a fresh name')
+
+
+def check_isolation(world):
+    # Y61 was just filled with stone. Compare before adding arena walls or ores.
+    if not world._matches((5, 59, 7), 'stone'):
+        raise RuntimeError('Unexpected block at the old underground workbench')
+    # Bootstrap a 3-layer reference below bedrock (3 * 97² < 32768).
+    checks = [(61, 62, 58), (61, 61, 57)]
+    checks.extend((57, 59, y) for y in range(-63, 57, 3))
+    for low, high, y in checks:
+        if not world.scalar(f'execute if blocks -48 {low} -48 48 {high} 48 -48 {y} -48 all', success=True):
+            raise RuntimeError(f'Unexpected underground layer at Y={y}')
+
+
+WALL = [(x, y, 3) for x in (-2, -1, 1, 2) for y in (64, 65)]
+GAPS = [(-1, 65, 3), (2, 65, 3)]
+FLOOR = [(-3, 63, z) for z in (-1, 0, 1)] + [(-2, 63, 0)]
+
+
+def build_workshop(world):
+    for cell in WALL + FLOOR:
+        block = 'stone_bricks' if cell in WALL else 'oak_planks'
+        if cell in GAPS:
+            block = 'air'
+        else:
+            world._write('setblock %d %d %d minecraft:%s' % (*cell, block))
+        if not world._matches(cell, block):
+            raise RuntimeError(f'Workshop mismatch at {cell}')
+
+
+def workshop_state(world):
+    return {
+        'filled': sum(world._matches(cell, 'stone_bricks') for cell in GAPS),
+        'passage_clear': all(world._matches((0, y, 3), 'air') for y in (64, 65)),
+        'wall_intact': all(world._matches(cell, 'stone_bricks') for cell in WALL if cell not in GAPS),
+        'floor_intact': all(world._matches(cell, 'oak_planks') for cell in FLOOR),
+        'floor_extended': sum(world._matches((-2, 63, z), 'oak_planks') for z in (-1, 1)),
+    }

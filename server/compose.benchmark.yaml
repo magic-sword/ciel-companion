@@ -40,7 +40,8 @@ services:
       PAPER_BUILD: '132'
       CIEL_POINTING_OWNER: Bench_Owner
       VERSION: 1.21.11
-      LEVEL: ciel-benchmark
+      LEVEL: ${CIEL_BENCH_LEVEL:-ciel-benchmark}
+      GENERATE_STRUCTURES: ${CIEL_BENCH_STRUCTURES:-true}
       LEVEL_TYPE: FLAT
       GENERATOR_SETTINGS: '{"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:stone","height":126},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains","features":false,"lakes":false,"structure_overrides":[]}'
       SEED: '771023'

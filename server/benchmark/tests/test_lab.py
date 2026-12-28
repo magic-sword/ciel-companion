@@ -1,0 +1,69 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, AsyncMock
+
+from server.benchmark.drivers import LoopDriver
+from server.benchmark.lab import check_isolation, build_workshop, workshop_state, GAPS, validate_lab
+from server.benchmark.run import load_tasks
+
+
+class Lab(unittest.IsolatedAsyncioTestCase):
+    def test_every_layer_checked(self):
+        world = Mock()
+        validated = {61, 62}
+
+        def compare(command, success):
+            parts = command.split()
+            lo, hi, y = (int(parts[i]) for i in (4, 7, 10))
+            self.assertTrue(success)
+            self.assertTrue(set(range(lo, hi + 1)) <= validated)
+            validated.update(range(y, y + hi - lo + 1))
+            return True
+
+        world.scalar.side_effect = compare
+        check_isolation(world)
+        self.assertEqual(validated, set(range(-63, 60)) | {61, 62})
+        world.scalar.side_effect = [True, False]
+        with self.assertRaises(RuntimeError):
+            check_isolation(world)
+        world._matches.return_value = False
+        with self.assertRaises(RuntimeError):
+            check_isolation(world)
+
+    def test_workshop(self):
+        cells = {}
+        world = Mock()
+        def put(command):
+            _, x, y, z, name = command.split()
+            cells[int(x), int(y), int(z)] = name.split(":")[1]
+        world._write.side_effect = put
+        world._matches.side_effect = lambda cell, name: cells.get(cell, "air") == name
+        build_workshop(world)
+        self.assertEqual(workshop_state(world), dict(filled=0, floor_extended=0,
+                         wall_intact=True, passage_clear=True, floor_intact=True))
+        cells[GAPS[0]] = cells[0, 64, 3] = "stone_bricks"
+        self.assertEqual(workshop_state(world)["filled"], 1)
+        self.assertFalse(workshop_state(world)["passage_clear"])
+
+    def test_workspace_scope(self):
+        args = SimpleNamespace(workspace="empty", workspace_scope="game", mode="loop",
+                               seed=[11], repeats=1, save_workspace=None)
+        tasks = {t["id"]: t for t in load_tasks()}
+        with self.assertRaises(ValueError):
+            validate_lab(args, [tasks["lab_replay_01"]])
+        with self.assertRaises(ValueError):
+            validate_lab(args, [tasks["lab_adapt_axe"], tasks["transfer_axe"]])
+        args.save_workspace = "../old"
+        with self.assertRaises(ValueError):
+            validate_lab(args, [tasks["lab_adapt_axe"]])
+        args.save_workspace = "fresh"
+        validate_lab(args, [tasks["lab_adapt_axe"]])
+        args.seed.append(12)
+        with self.assertRaises(ValueError):
+            validate_lab(args, [tasks["lab_adapt_axe"]])
+
+    async def test_replay_bypasses_decisions(self):
+        driver = SimpleNamespace(loop=SimpleNamespace(_skill=AsyncMock()))
+        await LoopDriver.submit(driver, {"replay": "craft_wooden_pickaxe"})
+        await driver.task
+        driver.loop._skill.assert_awaited_once_with("craft_wooden_pickaxe", {"wood": "oak"})

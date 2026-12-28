@@ -571,6 +571,9 @@ class LoopDriver:
             self.followup.clear()
 
     async def submit(self, task):
+        if task.get('replay'):
+            self.task = asyncio.create_task(self.loop._skill(task['replay'], {'wood': 'oak'}))
+            return
         self.followup = asyncio.Event()
         self.loop.hear(task['prompt'])
         self.task = asyncio.create_task(self._run())
