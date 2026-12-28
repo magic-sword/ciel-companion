@@ -48,7 +48,9 @@ def render(run, observations, output):
             for line, raw in enumerate(log, 1):
                 event = json.loads(raw)
                 kind = event['kind']
-                if kind not in {'play', 'decision', 'skill_written', 'reflect', 'reflect_timeout', 'fixture'}:
+                if kind == 'world_event' and event['event']['kind'] == 'skill_done':
+                    kind = 'skill_done'
+                if kind not in {'play', 'decision', 'skill_written', 'skill_done', 'reflect', 'reflect_timeout', 'fixture'}:
                     continue
                 choice = event.get('do', {})
                 t = round(event['t'] * 1000)
