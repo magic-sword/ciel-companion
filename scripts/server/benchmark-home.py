@@ -12,11 +12,12 @@ import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'server'))
-from benchmark.run import provenance, load_tasks
+from benchmark.run import provenance, source_hashes, load_tasks
 
 
 def ssh_args():
@@ -90,18 +91,34 @@ print('Benchmark staged separately; home-server consent reused, credentials link
 '''
 
 
-def stage():
+def committed_stage():
+    # Materialize just the selected Git tree. The SSH settings stay local.
+    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp)
+        with subprocess.Popen(['git', 'archive', '--format=tar', commit, 'server'],
+                              cwd=ROOT, stdout=subprocess.PIPE) as proc:
+            with tarfile.open(fileobj=proc.stdout, mode='r|') as archive:
+                archive.extractall(source, filter='data')
+            proc.stdout.read()
+            if proc.wait():
+                raise RuntimeError('Failed to export benchmark sources')
+        metadata = dict(source_hashes(source), git_commit=commit, git_dirty=False)
+        stage(source, metadata)
+
+
+def stage(source=ROOT, metadata=None):
     command = 'mkdir -p ~/work/ciel-companion-benchmark/server && tar -xf - -C ~/work/ciel-companion-benchmark/server'
     process = subprocess.Popen(ssh_args()+[command],stdin=subprocess.PIPE)
     try:
         with tarfile.open(fileobj=process.stdin,mode='w|') as archive:
-            for path in sorted((ROOT/'server').rglob('*')):
-                relative = path.relative_to(ROOT/'server')
+            for path in sorted((source/'server').rglob('*')):
+                relative = path.relative_to(source/'server')
                 if any(part in ('data','node_modules','__pycache__','.venv') for part in relative.parts):
                     continue
                 if path.is_file() and not path.is_symlink() and not (path.name.startswith('.env') and not path.name.endswith('.example')):
                     archive.add(path,arcname=relative.as_posix(),recursive=False)
-            payload=json.dumps(provenance()).encode()
+            payload=json.dumps(metadata or provenance()).encode()
             info=tarfile.TarInfo('benchmark/staged-provenance.json')
             info.size=len(payload)
             info.mtime=time.time()  # Avoid stale BuildKit metadata cache for equal-size updates.
@@ -200,6 +217,8 @@ if __name__ == '__main__':
     ap.add_argument('action',choices=['inspect','stage','body','conversation','world','loop','play','logs','status','pull','recover','stop'])
     ap.add_argument('--workspace',help='loop/play: saved workspace name under benchmark/data/workspaces, or empty')
     ap.add_argument('--workspace-scope',choices=['all','game'],default='all')
+    ap.add_argument('--committed',action='store_true',help='stage: send only the server files from HEAD')
+    ap.add_argument('--view',help='pull: include the recorded view folder from the play manifest')
     ap.add_argument('--record-view', action='store_true', help='play: sample the dedicated bot camera once per second')
     ap.add_argument('--play-seconds',type=int,default=1800)
     ap.add_argument('--actions',choices=['all','basic','assisted'],default='all',help='loop/play: assisted adds crafting plans to basic')
@@ -219,6 +238,12 @@ if __name__ == '__main__':
                     help='Reuse the Ciel GPU API, explicitly start the isolated CPU model, or use the model trial-llm.py serves on 8098')
     ap.add_argument('--service',choices=['minecraft-bench','body-bench','owner-bench','agent-bench','llm-bench'],default='minecraft-bench')
     args=ap.parse_args()
+    if args.committed and args.action != 'stage':
+        ap.error('--committed is for stage')
+    if args.record_view and args.action != 'play':
+        ap.error('--record-view is for play')
+    if args.view is not None and (args.action != 'pull' or not args.run or not re.fullmatch(r'view-[0-9]{13}', args.view)):
+        ap.error('--view requires pull --run and a view-<milliseconds> folder')
     if args.distractors and args.action != 'conversation':
         ap.error('--distractors requires conversation')
     if any(not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,150}',name) for name in args.run):
@@ -236,7 +261,10 @@ if __name__ == '__main__':
     if args.action=='inspect':
         remote(INSPECT)
     elif args.action=='stage':
-        stage()
+        if args.committed:
+            committed_stage()
+        else:
+            stage()
     elif args.action=='logs':
         subprocess.run(ssh_args()+[f'docker logs --tail 60 ciel-minecraft-benchmark-{args.service}-1'],check=True)
     elif args.action=='status':
@@ -268,6 +296,8 @@ if reports:
         destination.mkdir(parents=True)
         import shlex
         selected=['results/'+name for name in args.run] if args.run else ['results']
+        if args.view:
+            selected.append('observations/'+args.view)
         command='tar -cf - -C ~/work/ciel-companion-benchmark/server/benchmark/data '+ ' '.join(shlex.quote(name) for name in selected)
         process=subprocess.Popen(ssh_args()+[command],stdout=subprocess.PIPE)
         with tarfile.open(fileobj=process.stdout,mode='r|') as archive:

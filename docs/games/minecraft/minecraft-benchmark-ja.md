@@ -156,6 +156,10 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 [再設計](../../project/system-redesign-ja.md)の段4の採用条件を測る。判断ループ（`loop`）が自分から遊んで書いた[作業場](../world-api-ja.md#作業場振り返り自分から遊ぶ段4)を固定し、遊びで与えていない課題で、空の作業場と比べる。
 
+**専用視点の記録**　`play --record-view` で専用ボットの一人称カメラだけを1秒間隔で呼ぶ。撮影中の次の要求は飛ばす。画像は `benchmark/data/observations/view-<終了時刻ミリ秒>/`、撮影完了時刻はJPEGのファイル名に残る。端末画面や音声は収録しない。描画の負荷があるため比較する遊びの間で条件を揃える。開始直後や最後の振り返りなど、画像がない区間はログで扱う。
+
+`report.json` の `manifest.view.folder` を指定し、`benchmark-home.py pull --run <試行名> --view <フォルダ名>` で対象の結果と画像を取得する。取得先を起点に、[確認用の動画変換](../../../scripts/server/benchmark-view.py)へ `results/<試行名> observations <新規の出力.mp4>` を渡す（PyAV・Pillow）。同名のCSVは先頭画像を0秒とした決定・振り返りと、直前の画像の時刻・経過ミリ秒を示す。範囲外の画像欄は空。映像は次の画像まで静止し、行動の瞬間や成功を保証しない。
+
 段4の予備課題は `loop` で `--task` を明示したときだけ実行する。既定の一括評価には含めない。専用環境で最初は各1回、`--actions assisted --workspace empty --workspace-scope game` で試す。遊びと比較の順序は[段4の研究計画](../../project/system-redesign-ja.md#段4の研究計画と進捗)を参照。
 
 | 課題 | 初期条件と期限 | サーバーでの判定 |
@@ -166,7 +170,7 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 修理の `progress.target` は塞いだ穴の割合だけを表す。1でも通路（`passage_clear`）か既存の壁（`wall_intact`）の条件を欠けば失敗。指定範囲外の破損や通路を実際に歩けるかは採点しない。金の旧試行とこれらの予備課題は未提示課題の本比較に含めない。
 
 - **判断補助（`--actions assisted`）。** 遊びと比較の両方に指定する。`basic` から `getCraftingPlan` だけを戻し、材料・不足数に加えて製作手順も参照できる。直接操作と技のどちらからも一括取得・一括建築は使えない。manifest の `actions` で条件と除外一覧を照合する。
-- **遊ぶ（`play`）。** 遊びの場の課題（`modes: ["play"]`、今は`play_meadow`：森・鉄3・石炭3・金2・羊2、依頼文なし）を1回だけ初期化し、`--play-seconds`の間、ループが自分から遊ぶ。12決定ごと（またはループが`end`したとき）に振り返って作業場へ書き、文脈を捨てて作業場から始め直す。終わったら作業場を`benchmark/data/workspaces/<--save-workspace>`へ保存する（同じ名前は上書きしない）。manifestの`play`に、回数・決定の数・1時間あたりの決定・振り返りごとの書いた数・`verified`から下げた数・最後の持ち物を残す。採点する課題は無い。
+- **遊ぶ（`play`）。** 遊びの場の課題（`modes: ["play"]`、今は`play_meadow`：森・鉄3・石炭3・金2・羊2、依頼文なし）を各回の開始時に配置seed＋回番号（0始まり）で初期化し、`--play-seconds`の間、ループが自分から遊ぶ。12決定ごと（またはループが`end`したとき）に振り返って作業場へ書き、文脈を捨てて作業場から始め直す。終わったら作業場を`benchmark/data/workspaces/<--save-workspace>`へ保存する（同じ名前は上書きしない）。manifestの`play`に、回数・決定の数・1時間あたりの決定・振り返りごとの書いた数・`verified`から下げた数・最後の持ち物を残す。採点する課題は無い。
 - **比べる（`loop --workspace`）。** 各試行の前に、体の作業場を保存した写し（`empty`なら空）に置き換える。試行の間は読むだけで、振り返らない（試行どうしで学ばない）。`--workspace-scope game`はワールドのフォルダ（場所・ワールドの出来事）を外し、別のワールドへ移ったときを模す。manifestと各試行の`workspace`に名前・範囲・SHA-256を残す。
 - 遊びの場と課題の場は同じワールドの同じアリーナを作り直すので、`world/places.json`の場所は課題の配置では外れていることがある。
 - **操作の組（`--actions`）。** `all`（既定）は体の操作をすべて使う。`basic`は体の計画・建築の操作（`obtainItem`・`chooseOption`・`getCraftingPlan`・`buildFarm`・`sowFarmland`・`buildHouse`・`buildStructure`と設計図の調べる操作）を受け持ちから外す（`/join`の`exclude`。一覧は`benchmark/play.py`の`ACTION_SETS`）。`obtainItem`は長い課題のほとんどを一つで解くので、`all`では作業場が効く余地が小さい。技の効き目は`basic`で、遊びと比べる課題を同じ組にして測る。manifestの`actions`に組と外した操作を残す。
@@ -219,6 +223,8 @@ runnerのmanifestと会話側ログに個数、公開面、定義版、定義SHA
 .\.venv\Scripts\python.exe scripts/server/benchmark-home.py pull
 .\.venv\Scripts\python.exe scripts/server/benchmark-home.py stop
 ```
+
+コミットを固定して測る場合は `benchmark-home.py stage --committed` を使う。現在のHEADの `server` をGitから一時展開し、その内容から版情報を作る。SSH設定は手元から読み込む。指定なしの `stage` は未コミット・未追跡の対象ファイルも送る。どちらも転送先にだけある旧ファイルは消さないため、混在の疑いがあれば実行前に照合する。転送元全体とrunnerイメージ内では収録範囲が異なるため、ハッシュは同じ範囲同士で照合する。
 
 接続先は既存の `scripts/server/.env.local` または `CIEL_SERVER_HOST`・`CIEL_SSH_KEY`。`inspect` は状態確認、`stage` はコードを `~/work/ciel-companion-benchmark/server` へ配置する。本番・開発用の会話サーバーは再起動しない。
 

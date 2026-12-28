@@ -120,6 +120,24 @@ def inference_server_info():
     return info
 
 
+def source_hashes(root):
+    digest = hashlib.sha256()
+    files = list((root/'server'/'agent').glob('*.py'))
+    for base in ['agent/config','minecraft/src','minecraft-pointing','benchmark','local-llm']:
+        files += [p for p in (root/'server'/base).rglob('*') if p.is_file() and
+                  (p.suffix in ('.py','.js','.md','.json','.toml','.java','.xml','.yml') or p.name=='Dockerfile') and 'data' not in p.relative_to(root/'server'/base).parts
+                  and p.name != 'staged-provenance.json'
+                  and '__pycache__' not in p.parts]
+    files += list((root/'server').glob('compose*.yaml'))
+    files += [root/'server'/'agent'/'requirements.txt', root/'server'/'minecraft'/'package-lock.json']
+    for path in sorted(set(files)):
+        if path.is_file():
+            digest.update(path.relative_to(root).as_posix().encode())
+            digest.update(path.read_bytes())
+    return {'source_sha256': digest.hexdigest(),
+            'suite_sha256': hashlib.sha256((root/'server'/'benchmark'/'tasks.json').read_bytes()).hexdigest()}
+
+
 def provenance():
     try:
         result = subprocess.run(['git','-c',f'safe.directory={ROOT.as_posix()}','-C',str(ROOT),'rev-parse','HEAD'],
@@ -128,24 +146,11 @@ def provenance():
                                 capture_output=True,text=True)
     except FileNotFoundError:
         result = status = subprocess.CompletedProcess('git',1,stdout='')
-    digest = hashlib.sha256()
-    files = list((ROOT/'server'/'agent').glob('*.py'))
-    for base in ['agent/config','minecraft/src','minecraft-pointing','benchmark','local-llm']:
-        files += [p for p in (ROOT/'server'/base).rglob('*') if p.is_file() and
-                  (p.suffix in ('.py','.js','.md','.json','.toml','.java','.xml','.yml') or p.name=='Dockerfile') and 'data' not in p.relative_to(ROOT/'server'/base).parts
-                  and p.name != 'staged-provenance.json'
-                  and '__pycache__' not in p.parts]
-    files += list((ROOT/'server').glob('compose*.yaml'))
-    files += [ROOT/'server'/'agent'/'requirements.txt', ROOT/'server'/'minecraft'/'package-lock.json']
-    for path in sorted(set(files)):
-        if path.is_file():
-            digest.update(path.relative_to(ROOT).as_posix().encode())
-            digest.update(path.read_bytes())
     staged_path = Path(__file__).with_name('staged-provenance.json')
     staged = json.loads(staged_path.read_text()) if staged_path.exists() else {}
     return {'git_commit':result.stdout.strip() if result.returncode == 0 else staged.get('git_commit'),
             'git_dirty':bool(status.stdout.strip()) if status.returncode == 0 else staged.get('git_dirty'),
-            'source_sha256':digest.hexdigest(), 'suite_sha256':hashlib.sha256(SUITE.read_bytes()).hexdigest()}
+            **source_hashes(ROOT)}
 
 
 def stop_ack(driver, events):
