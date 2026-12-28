@@ -133,6 +133,8 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     initial = await asyncio.to_thread(world.snapshot, items)
     trace('fixture', fixture=fixture, initial=initial)
     driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')])
+    marker = LIVE.parent / "view-until"
+    recording = getattr(args, "record_view", False)
     finals = []
     rounds = []
     try:
@@ -141,6 +143,11 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
         trace.started_at = time.time()
         started = clock()
         end = started + args.play_seconds
+        if recording:
+            until = int((trace.started_at + args.play_seconds) * 1000)
+            manifest['view'] = {'folder': f'view-{until}', 'start': trace.started_at, 'interval_ms': 1000}
+            marker.write_text(str(until), encoding='ascii')
+            trace('view_start', **manifest['view'])
         while clock() < end - 5:
             if rounds:
                 # A new day: the arena is built again, with the next layout.
@@ -167,6 +174,8 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
             print('play round', len(rounds), outcome, rounds[-1]['decisions'], flush=True)
         elapsed = clock() - started
     finally:
+        if recording:
+            marker.unlink(missing_ok=True)
         trace.phase = 'cleanup'
         await asyncio.wait_for(driver.close(), 10)
     final = await asyncio.to_thread(world.snapshot, items)

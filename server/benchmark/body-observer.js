@@ -1,11 +1,34 @@
 // Read-only instrumentation of the real Runner; no alternate movement logic.
 import { writeFileSync, renameSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { MindcraftRunner as Runner } from '../src/mindcraft/runtime.js';
+// Only the dedicated play runner requests captures. Use the bot's existing
+// first-person camera, never the host desktop. Skip ticks while it is busy.
+let capturing = false;
+async function sampleView(eye) {
+  if (capturing || !eye) return;
+  capturing = true;
+  try {
+    const until = Number(await readFile('/app/benchmark-data/view-until', 'utf8'));
+    if (!Number.isSafeInteger(until) || until <= Date.now() || until > Date.now() + 3600000) return;
+    const folder = `/app/benchmark-data/view-${until}`;
+    await mkdir(folder, { recursive: true });
+    const frame = await eye.look();
+    if (frame.jpeg && Date.now() <= until)
+      await writeFile(`${folder}/${Date.now()}.jpg`, frame.jpeg, { flag: 'wx' });
+    else if (frame.error) console.warn('benchmark camera:', frame.error);
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.warn('benchmark camera:', e.code);
+  } finally { capturing = false; }
+}
+
 const attach = Runner.prototype.attach;
 Runner.prototype.attach = function (bot) {
   attach.call(this, bot);
   clearInterval(this.benchmarkObserver);
+  clearInterval(this.benchmarkCamera);
   if (!bot) return;
+  this.benchmarkCamera = setInterval(() => sampleView(this.eye), 1000);
   this.benchmarkObserver = setInterval(() => {
     if (!bot.entity) return;
     const target = bot.players.Bench_Owner?.entity;

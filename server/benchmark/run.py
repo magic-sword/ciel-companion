@@ -392,6 +392,8 @@ async def run(args, *, clock=time.monotonic):
     try:
         if (args.mode in ('body','loop') or args.backend == 'local') and os.environ.get('CIEL_BENCH_LLM_SERVICE'):
             manifest['inference_server'] = await asyncio.to_thread(inference_server_info)
+            if args.mode in ('loop', 'play'):
+                manifest['model_id'] = manifest['inference_server']['model']
         rcon = Rcon(password)
         world = World(rcon)
         world.acquire()
@@ -515,6 +517,7 @@ def parser():
     ap.add_argument('--mode',choices=['body','conversation','world','loop','play'],default='body')
     ap.add_argument('--workspace',help='Saved workspace (data/workspaces/<name>) or "empty", copied fresh before each trial')
     ap.add_argument('--workspace-scope',choices=['all','game'],default='all',help='game: leave out the world folders, as in another world')
+    ap.add_argument('--record-view', action='store_true', help='play: sample the dedicated bot camera once per second')
     ap.add_argument('--play-seconds',type=float,default=1800,help='Play mode: how long to play')
     ap.add_argument('--save-workspace',help='Play mode: save the written workspace under this name')
     ap.add_argument('--actions',choices=sorted(ACTION_SETS),default='all',

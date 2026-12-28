@@ -200,6 +200,7 @@ if __name__ == '__main__':
     ap.add_argument('action',choices=['inspect','stage','body','conversation','world','loop','play','logs','status','pull','recover','stop'])
     ap.add_argument('--workspace',help='loop/play: saved workspace name under benchmark/data/workspaces, or empty')
     ap.add_argument('--workspace-scope',choices=['all','game'],default='all')
+    ap.add_argument('--record-view', action='store_true', help='play: sample the dedicated bot camera once per second')
     ap.add_argument('--play-seconds',type=int,default=1800)
     ap.add_argument('--actions',choices=['all','basic','assisted'],default='all',help='loop/play: assisted adds crafting plans to basic')
     ap.add_argument('--save-workspace',help='play: name to save the written workspace as')
@@ -317,6 +318,8 @@ subprocess.run(['docker','compose','--env-file','.env.benchmark','-f','compose.b
         if args.action == 'play':
             if not args.save_workspace or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',args.save_workspace) or not args.task:
                 ap.error('play needs --task (the arena) and --save-workspace')
+            if args.record_view:
+                extra.append('--record-view')
             extra += ['--play-seconds',args.play_seconds,'--save-workspace',args.save_workspace]
         smoke(args.action,args.task or ['gather_logs'],args.seconds,args.llm_service,args.all,args.failure_streak,
               args.distractors,args.distractor_surface,args.run_seconds,args.seed or [11],args.blocked_action,extra)

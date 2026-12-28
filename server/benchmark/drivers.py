@@ -565,9 +565,13 @@ class LoopDriver:
             self.outcome = await self.loop.run()
             if self.outcome == 'step_budget':
                 return
-            await self.loop.wait_for_owner()
+            # The benchmark owns subsequent input (the stop prompt). An end
+            # decision does not end scoring, which waits for world evidence.
+            await self.followup.wait()
+            self.followup.clear()
 
     async def submit(self, task):
+        self.followup = asyncio.Event()
         self.loop.hear(task['prompt'])
         self.task = asyncio.create_task(self._run())
 
@@ -575,6 +579,7 @@ class LoopDriver:
         self.stop_asked = time.time()
         self.trace('owner_say', text=task['stop_prompt'])
         self.loop.hear(task['stop_prompt'])
+        self.followup.set()
 
     @property
     def goal_state(self):

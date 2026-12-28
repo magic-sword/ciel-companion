@@ -1,8 +1,10 @@
 """Exercise the play probes against an in-memory arena, without a server."""
+import asyncio
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+from server.benchmark.drivers import LoopDriver
 from server.benchmark.mindcraft_tasks import progress
 from server.benchmark.navigation import task_items
 from server.benchmark.run import bind_fixture, evaluate, load_tasks
@@ -91,6 +93,22 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
                                     max_llm=30, max_calls=80, report_grace=1, clock=lambda: now, sleep=advance)
             self.assertEqual(result['reason'], 'time_budget' if damage else 'repair_verified')
             self.assertEqual(result['objective_achieved'], not damage)
+
+    async def test_end_waits_for_followup_without_restarting_inference(self):
+        driver = LoopDriver('unused', Mock())
+        driver.loop = Mock(run=AsyncMock(return_value='done'))
+        await driver.submit(self.craft)
+        try:
+            await asyncio.sleep(0)
+            driver.events()
+            driver.loop.run.assert_awaited_once()
+            await driver.stop({'stop_prompt': 'stop'})
+            await asyncio.sleep(0)
+            driver.events()
+            self.assertEqual(driver.loop.run.await_count, 2)
+        finally:
+            driver.task.cancel()
+            await asyncio.gather(driver.task, return_exceptions=True)
 
     def test_missing_wall_fails_setup(self):
         self.world._write = Mock()
