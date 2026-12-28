@@ -234,6 +234,10 @@ runnerのmanifestと会話側ログに個数、公開面、定義版、定義SHA
 .\.venv\Scripts\python.exe scripts/server/benchmark-home.py stop
 ```
 
+専用サーバーでは転送時と試行中（ビルドから採点終了まで）に同じ排他ロックを取得し、先行runnerがいる場合も開始を拒否する。終了を待ってから転送・実行する。
+
+`lab_` 課題は専用の `ciel-research-v1`（構造物なし）に切り替える。通常課題の起動時は元の `ciel-benchmark` に戻る。実験区画のX・Z各−48〜48、Y−63〜59が石であること、初期の持ち物の種類・数を毎回照合する。研究区画では `--workspace-scope game` と復元元（空は `--workspace empty`）を指定する。loopの保存は1課題・1配置・1回に限り、失敗時も別名で残す。[条件・実行順](../../project/system-redesign-ja.md#独立区画での研究の実行順)を参照。
+
 コミットを固定して測る場合は `benchmark-home.py stage --committed` を使う。現在のHEADの `server` をGitから一時展開し、その内容から版情報を作る。SSH設定は手元から読み込む。指定なしの `stage` は未コミット・未追跡の対象ファイルも送る。どちらも転送先にだけある旧ファイルは消さないため、混在の疑いがあれば実行前に照合する。転送元全体とrunnerイメージ内では収録範囲が異なるため、ハッシュは同じ範囲同士で照合する。
 
 接続先は既存の `scripts/server/.env.local` または `CIEL_SERVER_HOST`・`CIEL_SSH_KEY`。`inspect` は状態確認、`stage` はコードを `~/work/ciel-companion-benchmark/server` へ配置する。本番・開発用の会話サーバーは再起動しない。

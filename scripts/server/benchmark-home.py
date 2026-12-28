@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -36,8 +37,23 @@ def ssh_args():
     return args+[target]
 
 
-def remote(code):
-    result = subprocess.run(ssh_args()+['python3 -'],input=code,text=True)
+def exclusive(command):
+    # Hold the same server-side lock across builds, restarts and scoring, or
+    # through source extraction. Older runners may predate the lock.
+    guard = """set -eu
+running=$(docker ps --filter label=com.docker.compose.project=ciel-minecraft-benchmark --filter label=com.docker.compose.service=benchmark-runner --format '{{.ID}}')
+if [ -n "$running" ]; then echo 'Benchmark runner active' >&2; exit 1; fi
+"""
+    return ('mkdir -p ~/work/ciel-companion-benchmark && '
+            'flock -n -E 75 ~/work/ciel-companion-benchmark/.run.lock sh -c '
+            + shlex.quote(guard + command))
+
+
+def remote(code, *, locked=False):
+    command = exclusive('python3 -') if locked else 'python3 -'
+    result = subprocess.run(ssh_args()+[command],input=code,text=True)
+    if locked and result.returncode == 75:
+        raise SystemExit('Dedicated benchmark is busy')
     if result.returncode:
         raise SystemExit(result.returncode)
 
@@ -109,7 +125,7 @@ def committed_stage():
 
 def stage(source=ROOT, metadata=None):
     command = 'mkdir -p ~/work/ciel-companion-benchmark/server && tar -xf - -C ~/work/ciel-companion-benchmark/server'
-    process = subprocess.Popen(ssh_args()+[command],stdin=subprocess.PIPE)
+    process = subprocess.Popen(ssh_args()+[exclusive(command)],stdin=subprocess.PIPE)
     try:
         with tarfile.open(fileobj=process.stdin,mode='w|') as archive:
             for path in sorted((source/'server').rglob('*')):
@@ -214,7 +230,7 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
     if blocked: code=code.replace('/smoke-MODE_VALUE-', '/smoke-MODE_VALUE-blocked-')
     code=code.replace('TASK_ARGS',task_args).replace('FAILURE_STREAK',str(failure_streak)).replace('RUN_SECONDS',str(run_seconds))
     if all_tasks: code=code.replace('smoke-MODE_VALUE-', 'suite-MODE_VALUE-')
-    remote(code.replace('MODE_VALUE',mode).replace('TIME_ARGS',time_args))
+    remote(code.replace('MODE_VALUE',mode).replace('TIME_ARGS',time_args), locked=True)
 
 
 if __name__ == '__main__':
@@ -299,7 +315,6 @@ if reports:
         import time
         destination=ROOT/'server/benchmark/data'/('home-import-'+str(time.time_ns()))
         destination.mkdir(parents=True)
-        import shlex
         selected=['results/'+name for name in args.run] if args.run else ['results']
         if args.view:
             selected.append('observations/'+args.view)
