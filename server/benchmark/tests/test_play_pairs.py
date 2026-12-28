@@ -1,0 +1,64 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from server.benchmark.play_pairs import compare
+
+
+class PairedStudy(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.play, self.b, self.c = (root / n for n in ('play', 'B', 'C'))
+        base = dict(git_commit='abc', git_dirty=False, source_sha256='src', suite_sha256='suite',
+                    backend='local', model_id='model', inference_server={'mode': 'gpu'},
+                    minecraft_version='v', actions={'set': 'assisted'}, body_blocked_actions=['!obtainItem'],
+                    completion='complete')
+        self.play.mkdir()
+        (self.play / 'trace.jsonl').write_text(json.dumps({'phase': 'execution', 'kind': 'world_event',
+            'event': {'kind': 'action_done', 'output': 'Found crafting_table at (5, 59, 7).'}}), encoding='utf8')
+        self.save(self.play, {'manifest': dict(base, mode='play', workspace={
+            'name': 'empty', 'saved': {'name': 'played', 'sha256': 'full'}})})
+        for root, name, elapsed in [(self.b, 'empty', 10), (self.c, 'played', 9)]:
+            folder = root / 'task-s1-r0'
+            folder.mkdir(parents=True)
+            events = [{'phase': 'execution', 'kind': 'world_event', 'event': {'kind': 'action_done'}}]
+            if root == self.c:
+                events *= 2
+            (folder / 'trace.jsonl').write_text('\n'.join(map(json.dumps, events)), encoding='utf8')
+            manifest = dict(base, mode='loop', policy='practical-v1', planned_trials=1,
+                            workspace={'name': name, 'scope': 'game', 'learn': False})
+            trial = dict(task='task', seed=1, repeat=0, status='passed', reason='verified',
+                         time_to_goal_seconds=elapsed, progress={'target': 1}, fixture_sha256='task',
+                         fixture={'trees': []}, initial={'inventory': {}}, budget={'seconds': 90},
+                         workspace={'name': name, 'scope': 'game', 'sha256': name})
+            self.right = {'manifest': manifest, 'trials': [trial]}
+            self.save(root, self.right)
+
+    def save(self, root, value):
+        (root / 'report.json').write_text(json.dumps(value), encoding='utf8')
+
+    def test_time_and_action_count_can_move_in_opposite_directions(self):
+        report = compare([self.b], [self.c], self.play)
+        self.assertEqual(report['warnings'], ['underground'])
+        stats = report['summary']
+        self.assertEqual(stats['median_seconds_change'], -1)
+        self.assertEqual(stats['median_actions_change'], 1)
+
+    def test_failure_is_paired_but_not_timed(self):
+        self.right['trials'][0].update(status='failed', time_to_goal_seconds=None)
+        self.save(self.c, self.right)
+        stats = compare([self.b], [self.c], self.play)['summary']
+        self.assertEqual(stats['outcomes'], {'B': 1})
+        self.assertIsNone(stats['median_seconds_change'])
+
+    def test_rejects_bad_pairs(self):
+        trial = self.right['trials'][0]
+        for field, value in [('fixture', {'trees': [1]}), ('initial', {}), ('status', 'skipped'),
+                             ('seed', 2), ('budget', {'seconds': 120})]:
+            with self.subTest(field=field):
+                self.save(self.c, dict(self.right, trials=[dict(trial, **{field: value})]))
+                with self.assertRaises(ValueError):
+                    compare([self.b], [self.c], self.play)
