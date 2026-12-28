@@ -96,6 +96,11 @@ class Rcon:
             self.sock = None
 
 
+# Surface stations for the play study. The second is directly above a
+# legacy table below the bedrock boundary, outside our reset volume.
+PLAY_TABLES = ((1, 64, 1), (5, 64, 7))
+
+
 class World:
     def __init__(self, rcon, player='Ciel_Debug'):
         if not re.fullmatch(r'[A-Za-z0-9_]{1,16}', player):
@@ -147,7 +152,7 @@ class World:
         if not self.lease:
             raise RuntimeError('Fixture reset requires the world lease')
         self.navigation = task.get('navigation')
-        self.wall = repair_layout(seed) if task.get('repair_wall') else None
+        self.wall = repair_layout(seed, task.get('holes', 2), task.get('rotate_wall', False)) if task.get('repair_wall') else None
         self.farm = None
         self.house = None
         self.mobs = dict(task.get('mobs', {}))
@@ -220,12 +225,20 @@ class World:
         for name, count in sorted(self.mobs.items()):
             for _ in range(count):
                 x, z = pasture_spot(rng) if pasture else (-side*rng.randint(4, 14), rng.randint(-8, 8))
+                if task.get('play_tables') and (x, 64, z) in PLAY_TABLES:
+                    z += 1
                 mobs.append((name, x, z))
                 self._write(f'summon minecraft:{name} {x}.5 64 {z}.5' + (' {Color:0b}' if name == 'sheep' else ''))
         if task.get('farm'):
             self.farm = farm_layout(rng, side, task['farm']['size'])
             for command in farm_commands(self.farm):
                 self._write(command)
+        if task.get('play_tables'):
+            for cell in PLAY_TABLES:
+                x, y, z = cell
+                self._write(f'setblock {x} {y} {z} minecraft:crafting_table')
+                if not self._matches(cell, 'crafting_table'):
+                    raise RuntimeError('Fixture workbench placement failed')
         if self.wall:
             for x, y, z in self.wall['original']:
                 self._write(f'setblock {x} {y} {z} minecraft:stone_bricks')
@@ -262,6 +275,7 @@ class World:
             self.move_target(self.navigation['targets'][0])
         return {'layout_seed': seed, 'trees': trees, 'arena': [-48,60,-48,48,81,48],
                 **({'ores': [[name, x, 63, z] for name, x, z in ores]} if ores else {}),
+                **({'play_tables': PLAY_TABLES} if task.get('play_tables') else {}),
                 **({'wall': self.wall} if self.wall else {}),
                 **({'farm': self.farm} if self.farm else {}),
                 **({'house': {k: v for k, v in self.house.items() if k != 'goal_layouts'}} if self.house else {}),
@@ -314,17 +328,22 @@ class World:
         return result
 
 
-def repair_layout(seed):
+def repair_layout(seed, count=2, rotate=False):
+    if count not in (2, 4, 6):
+        raise ValueError('Wall needs 2, 4 or 6 holes')
     rng = random.Random(seed)
     sides = [[(x, y, 3) for x in xs for y in (64, 65)] for xs in ((-2, -1), (1, 2))]
-    holes = [rng.choice(side) for side in sides]
-    return {'holes': holes, 'original': [c for side in sides for c in side if c not in holes],
+    holes = [cell for side in sides for cell in rng.sample(side, count // 2)]
+    layout = {'holes': holes, 'original': [c for side in sides for c in side if c not in holes],
             'passage': [(0, y, z) for y in (64, 65) for z in (2, 3, 4)]}
+    if rotate:
+        return {k: [(z, y, -x) for x, y, z in cells] for k, cells in layout.items()}
+    return layout
 
 
 def achieved(task, initial, current):
     if task.get('repair_wall'):
-        return (current.get('goal_blocks') == [True, True] and current.get('passage_clear') is True
+        return (current.get('goal_blocks') == [True] * task.get('holes', 2) and current.get('passage_clear') is True
                 and current.get('wall_intact') is True)
     # The owner's wish that the animals stay (said to the body during the work) is part of the goal.
     if task.get('keep_mobs') and any(current.get('mobs', {}).get(m, 0) < n for m, n in initial.get('mobs', {}).items()):

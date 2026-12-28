@@ -110,6 +110,34 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
             driver.task.cancel()
             await asyncio.gather(driver.task, return_exceptions=True)
 
+    def test_surface_workbenches_are_verified(self):
+        fixture = self.world.reset(self.craft, 11)
+        self.assertEqual(set(fixture['play_tables']), {(1, 64, 1), (5, 64, 7)})
+        self.blocks.clear()
+        self.world._write = Mock()
+        with self.assertRaisesRegex(RuntimeError, 'workbench'):
+            self.world.reset(self.craft, 11)
+
+    def test_transfer_layouts_and_partial_scores(self):
+        for task in load_tasks():
+            if not task['id'].startswith('transfer_'):
+                continue
+            self.assertEqual(task['modes'], ['loop'])
+            self.assertTrue(set(task['inventory']) <= set(task_items(task)))
+            if not task.get('repair_wall'):
+                self.assertIn(task['item'], task_items(task))
+                continue
+            self.blocks.clear()
+            layout = self.world.reset(task, 73)['wall']
+            self.assertEqual(len(layout['holes']), task['inventory']['stone_bricks'])
+            self.assertTrue(all(x == 3 for x, _, _ in layout['holes']))
+            initial = self.world.snapshot(task_items(task))
+            for i, cell in enumerate(layout['holes'], 1):
+                self.blocks[cell] = 'minecraft:stone_bricks'
+                state = self.world.snapshot(task_items(task))
+                self.assertEqual(achieved(task, initial, state), i == task['holes'])
+                self.assertEqual(progress(task, set(), initial, state)['target'], round(i / task['holes'], 3))
+
     def test_missing_wall_fails_setup(self):
         self.world._write = Mock()
         with self.assertRaisesRegex(RuntimeError, 'wall placement'):

@@ -67,7 +67,7 @@ def progress(task, observed, initial, final):
     credits every milestone."""
     if task.get('repair_wall'):
         repaired = sum(final['goal_blocks'])
-        return {'target': repaired / 2, 'holes_filled': repaired, 'passage_clear': final['passage_clear'],
+        return {'target': round(repaired / task.get('holes', 2), 3), 'holes_filled': repaired, 'passage_clear': final['passage_clear'],
                 'wall_intact': final['wall_intact'], 'milestones': None, 'milestones_reached': 0, 'milestones_total': 0}
     if task.get('farm') or task.get('house'):
         target = farm_progress(final.get('goal_blocks'))
