@@ -55,6 +55,20 @@ class WorkspaceCopies(unittest.TestCase):
 
 
 class SkillStats(unittest.TestCase):
+    def test_item_changes_are_independent_of_script_exit_and_reset_at_rounds(self):
+        from benchmark.skill_stats import trace_stats
+        def run(change, acts=1):
+            return {'kind': 'world_event', 'event': {'kind': 'skill_done', 'skill': 'make', 'ok': True,
+                    'acts': acts, 'trail': [{'changed': change}]}}
+        rewrite = {'kind': 'skill_written', 'name': 'make', 'rewrite': True, 'ok': True}
+        stats = trace_stats([run({}), rewrite, run({'tool': 1}), run({}), {'kind': 'play'}, rewrite,
+                             run({'tool': 1}), run({'tool': 1}, 13)], skill='make', item='tool')
+        self.assertEqual(stats['ok'], 5)
+        self.assertEqual(stats['item_gain'], 2)
+        self.assertEqual(stats['no_item_gain'], 2)
+        self.assertEqual(stats['unknown_delta'], 1)
+        self.assertEqual(stats['gain_after_rewrite'], 1)
+
     def test_a_failed_skill_rewritten_and_run_ok_counts_as_fixed(self):
         from benchmark.skill_stats import trace_stats
         done = lambda ok, **kw: {'kind': 'world_event', 'event': {'kind': 'skill_done', 'skill': 'get_logs', 'ok': ok, **kw}}
