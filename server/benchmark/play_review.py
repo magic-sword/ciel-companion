@@ -18,14 +18,25 @@ def review(trace: Path):
             kind = e["kind"]
             if kind == "model_request" and e.get("purpose") != "reflect" and rounds:
                 rounds[-1]["requests"] += 1
-            if kind not in {"play", "decision", "skill", "skill_written", "world_refused",
+            if kind == "world_event":
+                result = e.get("event") or {}
+                if result.get("kind") != "action_done" or not isinstance(result.get("collection"), dict):
+                    continue
+                kind = "collection"
+            elif kind not in {"play", "decision", "skill", "skill_written", "world_refused",
                             "reflect", "reflect_timeout", "reflect_unreadable"}:
                 continue
             if kind == "play" or not rounds:
                 rounds.append({"opening": [], "choices": Counter(), "events": [], "requests": 0})
             row = rounds[-1]
             event = {"line": line, "seconds": round(e["t"] - start, 3), "kind": kind}
-            if kind == "decision":
+            if kind == "collection":
+                fields = ("block", "requested", "reported", "status", "reason", "tool")
+                event.update({key: result["collection"][key] for key in fields if key in result["collection"]})
+                event.update(action_id=result["action_id"], changed=result.get("changed"))
+                if "in_skill" in result:
+                    event["in_skill"] = result["in_skill"]
+            elif kind == "decision":
                 choice = e["do"]
                 label = choice.get("action") or choice["kind"]
                 if choice["kind"] == "skill":

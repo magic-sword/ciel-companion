@@ -12,6 +12,20 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_collection_evidence_does_not_count_as_a_choice_or_include_raw_output(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        result = dict(kind="action_done", action_id=7, in_skill=2, output="private", summary="private",
+                      collection=dict(block="gold_ore", requested=3, reported=1, status="partial", log="private"),
+                      changed={"raw_gold": 1})
+        events = [dict(kind="play", t=100), dict(kind="world_event", t=105, event=result)]
+        (self.root / "trace.jsonl").write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+        index = export(self.root)
+        self.assertEqual(index["direct_choices"]["decisions"], 0)
+        self.assertEqual(index["rounds"][0]["events"][-1],
+                         dict(kind="collection", line=2, seconds=5, action_id=7, in_skill=2,
+                              block="gold_ore", requested=3, reported=1, status="partial", changed={"raw_gold": 1}))
+        self.assertNotIn("private", json.dumps(index))
+
     def test_play_requests_are_not_choices(self):
         manifest = {"mode": "play", "play_conditions": {"keep_arena": True}, "play": {"rounds": 2, "decisions": 3}}
         (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))
