@@ -48,9 +48,12 @@ class WorldVoice:
         self.world = world or WorldClient(url, join_key=join_key)
         self.mouth = mouth
         self.view = view   # world_view.WorldView（アプリへ今の様子を送る。無ければ送らない）
-        self.loop = WorldLoop(self.world, instructions, client=client, on_say=self._said, trace=self._trace,
-                              play_style=play_style, play_instructions=play_instructions,
-                              learn=learn, reflect_note=reflect_note, play_note=play_note, on_memory=on_memory)
+        self._loop_options = dict(instructions=instructions, client=client, on_say=self._said, trace=self._trace,
+                                  play_style=play_style, play_instructions=play_instructions,
+                                  learn=learn, reflect_note=reflect_note, play_note=play_note, on_memory=on_memory)
+        self.loop = WorldLoop(self.world, **self._loop_options)
+        self._changing = asyncio.Lock()
+        self._resting = False
         self.play_on, self.play_idle, self.play_limit = play if play is not None else play_settings()
         self.played: dict[str, int] = {}   # 日付 → 遊びの決定の数
         self.ready = False
@@ -65,6 +68,11 @@ class WorldVoice:
             await self.loop.open()
         except Exception as e:
             log.warning('世界に入れない：%s', type(e).__name__)
+            if getattr(self.world, 'token', None):
+                try:
+                    await self.world.leave()
+                except Exception:
+                    log.warning('参加に失敗した世界の退出を確認できない')
             await self.world.close()
             if self.view is not None:
                 self.view.failed()
@@ -114,6 +122,8 @@ class WorldVoice:
 
     async def handle(self, item, messages=(), tools=(), note: str = '') -> str | None:
         """博士の言葉を判断ループへ渡し、最初の決定の話す言葉を返す（話すことがなければ空）"""
+        if not self.ready:
+            return None
         if item.id in self._items:
             return self._items[item.id]
         text = (item.text_content or '').strip()
@@ -196,10 +206,13 @@ class WorldVoice:
             return None
         self.loop.heard.clear()
         if not self.loop.inbox:
+            self._resting = True
             try:
                 await asyncio.wait_for(self.loop.heard.wait(), self.play_idle)
             except TimeoutError:
                 pass
+            finally:
+                self._resting = False
         if self.loop.inbox:
             return await self.loop.run()
         outcome = await self.loop.play()
@@ -214,7 +227,7 @@ class WorldVoice:
 
     def on_transcribed(self, event, owner=True):
         """「止まって」だけの言葉は、推論を待たずに体を止める（その言葉は、そのあと判断ループにも届く）"""
-        if not owner or not getattr(event, 'is_final', False):
+        if not self.ready or not owner or not getattr(event, 'is_final', False):
             return
         if STOP.fullmatch((event.transcript or '').strip()):
             self._spawn(self._stop_now())
@@ -229,16 +242,49 @@ class WorldVoice:
     def on_user_state(self, event):
         pass
 
-    async def close(self):
-        if self.view is not None:
-            self.view.left()
-        for t in list(self._tasks):
-            t.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
-        if self.ready:
+    async def _cancel_tasks(self):
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self._runner = None
+
+    async def switch_world(self, url: str, *, join_key=None) -> bool:
+        """Trusted host only. Switch between activities, never during an owner request."""
+        async with self._changing:
+            if (not self.ready or self._reply or self.loop.inbox or
+                    (self._runner and not self._runner.done() and not self._resting) or
+                    (self.loop.last_end and self.loop.last_end[1] == 'waiting_owner')):
+                return False
+            self.ready = False
+            await self._cancel_tasks()
             try:
-                await self.loop.close()
-            except Exception as e:
-                log.info('世界から出られない：%s', type(e).__name__)
-        else:
+                status, state = await self.world.stop()
+                if status != 200 or state.get('stopped') is not True or state.get('blocked'):
+                    raise RuntimeError('world stop unconfirmed')
+                await self.world.leave()
+            except Exception as exc:
+                log.warning('世界の切替を保留：%s', type(exc).__name__)
+                self.ready = True
+                return False
+            if self.view is not None:
+                self.view.left()
             await self.world.close()
+            self._items.clear()
+            self.world = WorldClient(url, join_key=join_key)
+            self.loop = WorldLoop(self.world, **self._loop_options)
+            return await self.start()
+
+    async def close(self):
+        async with self._changing:
+            joined, self.ready = self.ready, False
+            if self.view is not None:
+                self.view.left()
+            await self._cancel_tasks()
+            if joined:
+                try:
+                    await self.loop.close()
+                except Exception as e:
+                    log.info('世界から出られない：%s', type(e).__name__)
+            else:
+                await self.world.close()

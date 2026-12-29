@@ -267,6 +267,57 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await allowed()
 
+    async def test_unconfirmed_stop_keeps_active_action(self):
+        world = FakeWorld()
+        world.stop = AsyncMock(return_value=(200, {'stopped': False}))
+        loop = await started(world_loop.WorldLoop(world, 'test', client=FakeModel([])))
+        loop.running = 3
+        await loop._do({'kind': 'stop'})
+        self.assertEqual(loop.running, 3)
+
+    async def test_legacy_table_without_workspace_is_probed_once(self):
+        from persona import load_persona
+        persona = load_persona()
+        for meta, expected in [({}, []), ({'checks': ['can_defeat']}, ['can_defeat'])]:
+            client = world_loop.WorldClient('http://example.invalid')
+            self.addAsyncCleanup(client.close)
+            client._call = AsyncMock(side_effect=[
+                (200, dict(token='seat')), (200, 'board rules'),
+                (200, dict(actions=[dict(name='pass')], **meta)), (404, {}),
+            ])
+            loop = world_loop.WorldLoop(client, persona.world_loop_instructions, play_note=persona.world_play_note)
+            await loop.open()
+            await loop.reflect()
+            self.assertEqual(client._call.await_count, 4)
+            self.assertNotIn('write_skill', loop.system)
+            self.assertNotIn('作業場', loop.play_note)
+            self.assertEqual(client.predicates, expected)
+
+    async def test_capabilities_are_scoped_and_validated(self):
+        client = world_loop.WorldClient('http://example.invalid')
+        self.addAsyncCleanup(client.close)
+        client._call = AsyncMock(side_effect=[
+            (200, dict(actions=[], capabilities=['workspace'])),
+            (200, dict(actions=[])),
+            (200, dict(actions=[], capabilities=['skills'])),
+            (200, dict(actions=[], capabilities='invalid')),
+            (200, dict(ok=False)),
+            (409, {}),
+        ])
+        await client.actions()
+        self.assertEqual(client.capabilities, {'workspace'})
+        self.assertEqual(client.predicates, [])
+        await client.actions()
+        self.assertIsNone(client.capabilities)
+        for _ in range(2):
+            with self.assertRaises(ValueError):
+                await client.actions()
+        client.token = 'active'
+        for _ in range(2):
+            with self.assertRaises(RuntimeError):
+                await client.leave()
+            self.assertEqual(client.token, 'active')
+
     def test_world_summary_and_battle_events(self):
         self.assertEqual(world_loop.describe({'summary': '卓の様子'}), '卓の様子')
         self.assertEqual(world_loop.describe({'connected': False, 'summary': '古い卓'}),

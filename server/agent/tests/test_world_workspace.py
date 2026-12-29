@@ -188,6 +188,22 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(world.stops, 1)
         self.assertNotIn('next_think_after', str(loop.schema))
 
+    async def test_wait_for_collection_preserves_command_and_wakes_on_completion(self):
+        collect = act('collectBlocks', 'oak_log', 4)
+        collect['do']['next_think_after'] = 1
+        wait = {'do': {'kind': 'wait', 'seconds': 60}, 'say': ''}
+        world, model, loop = self.autonomous('optional', [collect, wait, end('done')])
+        await loop.open()
+        task = asyncio.create_task(loop.play())
+        async with asyncio.timeout(5):
+            while len(model.seen) < 2:
+                await asyncio.sleep(.01)
+            world.push('action_done', action_id=1, ok=True, output='collected 4')
+            self.assertEqual(await task, 'done')
+        self.assertIn('collected 4', model.seen[2])
+        self.assertEqual(world.acts, [('collectBlocks', ['oak_log', 4])])
+        self.assertEqual(world.stops, 0)
+
     async def test_play_is_interrupted_before_timer_and_owner_keeps_normal_schema(self):
         follow = act('followPlayer', 'Hakase', 2)
         follow['do']['next_think_after'] = 60

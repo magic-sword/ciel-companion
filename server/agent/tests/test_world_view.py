@@ -18,6 +18,14 @@ class Clock:
 
 
 class WorldViewTests(unittest.TestCase):
+    def test_new_world_resets_previous_activity(self):
+        self.view.on_trace('world_joined', {'world': 'first'})
+        self.view.heard()
+        self.view.on_trace('decision', {'do': {'kind': 'act', 'action': 'collectBlocks'}})
+        self.view.left()
+        self.view.on_trace('world_joined', {'world': 'next'})
+        self.assertEqual((self.view.world, self.view.action, self.view.purpose, self.view.step), ('next', '', '', 0))
+
     def setUp(self):
         self.sent, self.clock = [], Clock()
         self.view = world_view.WorldView(self.sent.append, clock=self.clock)

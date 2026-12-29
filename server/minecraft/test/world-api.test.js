@@ -62,7 +62,9 @@ test('docs and health need no token; everything else does', async () => {
   try {
     assert.equal((await w.call('GET', '/docs')).text, '# docs');
     assert.equal((await w.call('GET', '/health')).json.joined, false);
-    const actions = (await w.call('GET', '/actions')).json.actions;
+    const { actions, checks, capabilities } = (await w.call('GET', '/actions')).json;
+    assert.ok(checks.includes('inventory_at_least'));
+    assert.deepEqual(capabilities, ['workspace', 'skills']);
     assert.deepEqual(actions.find(a => a.name === 'collectBlocks'), { name: 'collectBlocks', query: false, params: [{ name: 'type', type: 'BlockName' }, { name: 'num', type: 'int' }] });
     assert.equal(actions.find(a => a.name === 'inventory').query, true);
     assert.equal(actions.some(a => a.name === 'newAction'), false);
@@ -266,6 +268,24 @@ test('a rejected command or inventory check preserves a running skill until a va
     assert.equal((await w.call('POST', '/act', { action: 'collectBlocks', args: ['oak_log', 1] })).status, 202);
     assert.equal((await events(w, 'skill_done'))[0].cancelled, true);
   } finally { w.close(); }
+});
+
+test('same collection survives a rejected direct wait only in the single-wait session', async () => {
+  for (const single of [false, true]) {
+    const w = await setup({ run: c => new Promise(resolve =>
+      c.token.signal.addEventListener('abort', () => resolve({ ok: false }))) });
+    try {
+      const joined = await w.call('POST', '/join', { exclude_direct: single ? ['wait'] : [] });
+      w.setToken(joined.json.token);
+      const collect = await w.call('POST', '/act', { action: 'collectBlocks', args: ['oak_log', 4] });
+      assert.equal(collect.json.status, 'running');
+      const wait = await w.call('POST', '/act', { command: '!wait(5)' });
+      assert.equal(wait.status, single ? 400 : 202);
+      assert.equal((await w.call('POST', '/stop')).json.stopped, true);
+      const done = (await events(w, 'action_done')).find(e => e.action_id === collect.json.action_id);
+      assert.equal(done.reason, single ? 'stopped' : 'replaced');
+    } finally { w.close(); }
+  }
 });
 
 test('direct exclusions keep wait available inside skills only', async () => {

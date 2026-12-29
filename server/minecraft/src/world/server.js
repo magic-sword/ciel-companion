@@ -6,7 +6,7 @@ import http from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/agent/commands/index.js';
 import { EventLog } from './events.js';
-import { check } from './checks.js';
+import { check, PREDICATES } from './checks.js';
 import { allowedCommands } from './docs.js';
 import { lintSkill, runSkill, SKILL_NAME } from './skills.js';
 
@@ -256,7 +256,9 @@ export function createWorldApi(deps) {
     const mine = session && sameToken(bearer, session.token) ? session : null;
     if (m === 'GET' && (p === '/docs' || p === '/api.md')) return [200, deps.docs(exclusions(mine)), 'text/markdown; charset=utf-8'];
     // 操作の一覧をデータで（呼ぶ側が決定の形を閉じた選択肢にできるように）。説明は /docs
-    if (m === 'GET' && p === '/actions') return [200, { actions: allowed(mine).map(c => ({ name: c.name.slice(1), query: c.query,
+    if (m === 'GET' && p === '/actions') return [200, {
+      checks: Object.keys(PREDICATES), capabilities: deps.workspace?.available ? ['workspace', 'skills'] : [],
+      actions: allowed(mine).map(c => ({ name: c.name.slice(1), query: c.query,
       params: Object.entries(c.params ?? {}).map(([name, q]) => ({ name, type: q.type })) })) }];
     if (m === 'POST' && p === '/join') {
       if (joinKey && !sameToken(bearer, joinKey)) return [401, { error: 'unauthorized' }];

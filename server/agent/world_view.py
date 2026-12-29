@@ -43,7 +43,8 @@ class WorldView:
     def on_trace(self, kind: str, data: dict) -> None:
         if kind == 'world_joined':
             self.world = str(data.get('world') or '')
-            self._set('idle')
+            self.purpose, self.step = '', 0
+            self._set('idle', kind='', action='')
         elif kind == 'model_request':
             self._set('reflecting' if data.get('purpose') == 'reflect' else 'deciding', action='')
         elif kind == 'decision':

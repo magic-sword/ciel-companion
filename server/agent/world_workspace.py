@@ -111,7 +111,7 @@ def skill_name_ok(name: str, actions: set[str]) -> bool:
     return bool(SKILL_NAME.match(name or '')) and name not in actions and name not in {a.lower() for a in actions}
 
 
-async def load(world) -> Workbook:
+async def load(world, *, skills=True) -> Workbook:
     """作業場を読む。世界に作業場が無ければ空（available=False）"""
     book = Workbook()
     status, listing = await world.workspace_list()
@@ -132,6 +132,8 @@ async def load(world) -> Workbook:
         book.places = places if isinstance(places, dict) else {}
     except ValueError:
         book.places = {}
+    if not skills:
+        return book
     for path in sorted(p for p in files if p.startswith(SKILLS + '/') and p.endswith('.js'))[:MAX_SKILLS]:
         name = path[len(SKILLS) + 1:-3]
         if not SKILL_NAME.match(name):

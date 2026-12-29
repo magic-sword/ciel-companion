@@ -39,13 +39,27 @@
 - 体を動かせるのは1つだけ。世界API・MCP・WebSocketの会話の誰かが受け持っていれば、`/join`は`409 busy`。
 - 世界APIが受け持つ間、体のLLM（Mindcraftの会話ループ）は使わない（`runner.direct`）。操作は[体の命令](body-command-lifecycle-ja.md)の1件として走り、所有権・置換・停止確認は今の`BodyCommands`のまま。モードが操作を中断して体のLLMへ問い直す所は、`body_message`の出来事として呼ぶ側へ渡す。
 
+## 接続先の機能と切替
+
+`GET /actions` の `capabilities` は文字列の配列。Minecraftの体は使えるときだけ `workspace` と `skills` を返し、確認可能な述語を `checks` に列挙する。新しいゲームの最小例は次の形。
+
+```json
+{"actions":[{"name":"pass","query":false,"params":[]}],"capabilities":[],"checks":[]}
+```
+
+- 空配列なら作業場ファイルの読み書き・技・振り返り用の推論を行わない。`workspace` だけなら知識と場所を使い、技を読み込まない。`skills` は `workspace` を必要とする。現行の技はJavaScript形式に限る。
+- `capabilities` を省略した旧接続先では従来通り作業場を探す。旧形式で作業場が404なら接続中は再照会せず、技を外す。確認項目を省略した場合にMinecraftの既定一覧を使うのは、作業場が404でない旧形式だけ。
+- `world_loop.md` と `world_play.md` の行頭の `[world:skills]`、`[world:workspace]`、`[world:checks]`、`[world:full]` は対応する機能があるときに使う行。full は3つすべて、先頭の ! は逆の条件。説明書を挿入する前に行を選び、印を外す。
+- `WorldVoice.switch_world(url, join_key=...)` は信頼するホストから明示的に呼ぶ。会話モデルに接続先を指定させない。処理中・博士への確認待ちは切り替えを保留する。手が空いている場合も旧世界の `/stop` で停止と非閉塞を、`/leave` で退出成功（HTTP 200で `{"ok":true}` または旧形式の `{}`）を確認してから新しいクライアントと判断ループを作る。失敗時に2つの世界を同時に操作しない。旧世界から退出後に新世界へ参加できなければゲームなしの会話に戻る。
+- 会話側の人格と遊びの1日上限を引き継ぎ、接続鍵・説明書・語彙・作業場の内容・操作ID・イベントの読取位置は接続先ごとに分ける。アプリからの動的な切替は未接続。起動時の接続先は従来通り `CIEL_WORLD_URL` で選ぶ。
+
 ## 窓口
 
 トークンは`/join`が返す。`/health`・`/docs`以外は`Authorization: Bearer <token>`が要る。`WORLD_JOIN_KEY`を設定すると、`/join`にもその鍵が要る。
 
-世界ごとの観測と出来事は `server/agent/world_facts.py` が判断用の文に変換する。接続中の `/observe` に空白以外の文字列 `summary` があればそれを使い、省略時はMinecraftの観測項目を読む。明示的に `connected: false` の場合は切断を優先する。ワタリテの `turn_started`、`log`、`signal`、`battle_ended` を扱い、勝敗は `Won` と `Lost` だけを確定とする。
+世界ごとの観測と出来事は `server/agent/world_facts.py` が判断用の文に変換する。接続中の `/observe` に空白以外の文字列 `summary` があればそれを使い、省略時はMinecraftの観測項目を読む。明示的に `connected: false` の場合は切断を優先する。出来事にも空白以外の `summary` があれば説明文に使う。完了の判定には引き続き種類とIDが必要。ワタリテの `turn_started`、`log`、`signal`、`battle_ended` を扱い、勝敗は `Won` と `Lost` だけを確定とする。
 
-`/actions` の任意項目 `checks` は、その世界で使える確認操作名の配列。省略時はMinecraftの既定の一覧を使い、空配列の場合は判断の選択肢から `check` を外す。重複は最初の順でまとめ、配列以外や空の名前は接続時にエラーにする。
+`/actions` の任意項目 `checks` は、その世界で使える確認操作名の配列。空配列の場合は判断の選択肢から `check` を外す。重複は最初の順でまとめ、配列以外や空の名前は接続時にエラーにする。
 
 | 窓口 | 内容 |
 |---|---|

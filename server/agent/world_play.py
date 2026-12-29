@@ -15,13 +15,15 @@ class PlayPolicy:
         parts = instructions.strip().split('\n\n')
         if self.timed and len(parts) != 4:
             raise ValueError('Expected four play instruction sections')
-        self.note = '\n'.join(parts[:STYLES.index(style)])
+        self.parts = parts[:STYLES.index(style)]
+        self.note = '\n'.join(self.parts)
         self.recent = deque(maxlen=12)
 
-    def cue(self):
+    def cue(self, *, learn=True):
+        note = self.note if learn else '\n'.join(self.parts[:1] + self.parts[3:])
         if self.style != 'context':
-            return self.note
-        return self.note.format(recent='、'.join(self.recent) or 'なし', distinct=len(set(self.recent)))
+            return note
+        return note.format(recent='、'.join(self.recent) or 'なし', distinct=len(set(self.recent)))
 
     def extend(self, schema, learn):
         options = schema['properties']['do']['anyOf']

@@ -135,6 +135,20 @@ def command_text(d):
     return f"{d['action']}({', '.join(json.dumps(a, ensure_ascii=False) for a in d['args'])})"
 
 
+def world_instructions(text, features):
+    """Select local prompt lines before inserting game-provided docs and observations."""
+    lines = []
+    for line in text.split('\n'):
+        if line.startswith('[world:'):
+            flag, _, line = line[7:].partition('] ')
+            if flag.removeprefix('!') not in features:
+                raise ValueError('Unknown world prompt feature')
+            if features[flag.removeprefix('!')] == flag.startswith('!'):
+                continue
+        lines.append(line)
+    return '\n'.join(lines)
+
+
 class WorldClient:
     """世界APIの呼び手。ゲームによらず同じ。"""
 
@@ -145,6 +159,7 @@ class WorldClient:
         self.token = None
         self.predicates = None
         self.speech_terms = ()
+        self.capabilities = None
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(40, connect=5), trust_env=False)
 
     async def _call(self, method, path, body=None, timeout=None):
@@ -174,11 +189,14 @@ class WorldClient:
         return r
 
     async def leave(self):
-        self.predicates = None
-        self.speech_terms = ()
         if self.token:
-            await self._call('POST', '/leave')
+            status, result = await self._call('POST', '/leave')
+            # Legacy table adapters acknowledge a successful leave with HTTP 200 and {}.
+            if status != 200 or not isinstance(result, dict) or (result and result.get('ok') is not True):
+                raise RuntimeError('world leave unconfirmed')
             self.token = None
+        self.predicates = self.capabilities = None
+        self.speech_terms = ()
 
     async def observe(self):
         return (await self._call('GET', '/observe'))[1]
@@ -186,9 +204,18 @@ class WorldClient:
     async def actions(self):
         self.predicates = None
         self.speech_terms = ()
+        self.capabilities = None
         status, r = await self._call('GET', '/actions')
         if status != 200:
             raise RuntimeError('world actions unavailable')
+        if 'capabilities' in r:
+            caps = r['capabilities']
+            if not isinstance(caps, list) or not all(isinstance(c, str) and c.strip() for c in caps):
+                raise ValueError('Invalid world capabilities')
+            if 'skills' in caps and 'workspace' not in caps:
+                raise ValueError('Skills require a workspace')
+            self.capabilities = frozenset(caps)
+            self.predicates = []
         # Omitted checks preserve compatibility with the Minecraft API.
         # An explicit empty list means this world offers no check operation.
         if 'checks' in r:
@@ -218,7 +245,13 @@ class WorldClient:
         return r
 
     async def workspace_list(self):
-        return await self._call('GET', '/workspace')
+        status, result = await self._call('GET', '/workspace')
+        if self.capabilities is None and status == 404:
+            # Older adapters omit capability metadata. Probe an absent endpoint only once.
+            self.capabilities = frozenset()
+            if self.predicates is None:
+                self.predicates = []
+        return status, result
 
     async def workspace_read(self, path):
         status, r = await self._call('GET', '/workspace/' + path)
@@ -271,7 +304,7 @@ class WorldLoop:
         self.steps = 0
         self.learn = learn
         self.reflect_note = reflect_note
-        self.play_note = play_note
+        self.play_note = self.original_play_note = play_note
         self.policy = PlayPolicy(play_style, play_instructions)
         self.playing = False
         self.reflect_requested = True
@@ -301,20 +334,32 @@ class WorldLoop:
 
     async def _load_workspace(self):
         """作業場を読み、固定の指示と決定の形を組み直す（会話の始めと、振り返りのあと）"""
+        caps = getattr(self.world, 'capabilities', None)
+        has_skills = caps is None or 'skills' in caps
         try:
-            self.book = await world_workspace.load(self.world)
+            if caps is None or 'workspace' in caps:
+                self.book = await world_workspace.load(self.world, skills=has_skills)
+            else:
+                self.book = world_workspace.Workbook()
         except Exception as e:
             self.trace('workspace_unreadable', error=type(e).__name__)
             self.book = world_workspace.Workbook()
         names = {a['name'] for a in self.actions}
         self.book.skills = [s for s in self.book.skills if world_workspace.skill_name_ok(s.name, names)]
         text = world_workspace.render(self.book)
-        system =self.instructions.replace('{docs}', self.docs)
+        self.has_skills = has_skills and self.book.available
+        features = {
+            'skills': self.has_skills, 'workspace': self.book.available,
+            'checks': getattr(self.world, 'predicates', None) != [],
+        }
+        features['full'] = all(features.values())
+        self.play_note = world_instructions(self.original_play_note, features)
+        system = world_instructions(self.instructions, features).replace('{docs}', self.docs)
         self.system = system.replace('{workspace}', text) if '{workspace}' in system else system
         self._reschema()
 
     def _reschema(self):
-        self.schema = make_schema(self.actions, [s.name for s in self.book.skills], self.coding and self.book.available,
+        self.schema = make_schema(self.actions, [s.name for s in self.book.skills], self.coding and self.has_skills,
                                   getattr(self.world, 'predicates', None))
         if self.playing:
             self.policy.extend(self.schema, self.learn and self.book.available)
@@ -492,11 +537,12 @@ class WorldLoop:
                                   f"見えたこと：{json.dumps(r.get('observed'), ensure_ascii=False)}")
         elif kind == 'stop':
             status, r = await self.world.stop()
-            stopped = status == 200 and r.get('stopped')
+            stopped = status == 200 and r.get('stopped') is True and not r.get('blocked')
             self.last_stop = (time.time(), bool(stopped))
             self.trace('world_stop', result=r)
-            self.running = None
-            self.running_skill = None
+            if stopped:
+                self.running = None
+                self.running_skill = None
             await self._drain()
             self.notes.append('体は止まった。' if stopped else '体を止められなかった。')
         elif kind == 'wait':
@@ -635,7 +681,7 @@ class WorldLoop:
             return await self.run(max_steps)
         self.playing = True
         self.reflect_requested = not self.policy.optional
-        self.notes.append(self.policy.cue())
+        self.notes.append(self.policy.cue(learn=self.learn and self.book.available))
         self._reschema()
         try:
             result = await self.run(max_steps)

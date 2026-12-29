@@ -42,6 +42,9 @@ def describe_spatial_observation(seen):
 
 
 def event_fact(e, owner):
+    summary = e.get('summary')
+    if isinstance(summary, str) and summary.strip():
+        return summary
     kind = e.get('kind')
     if kind == 'action_done':
         out = e.get('output') or ''
