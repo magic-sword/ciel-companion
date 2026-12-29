@@ -42,7 +42,34 @@ class Variants(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(-48 <= x <= u <= 48 and -48 <= z <= w <= 48 and 60 <= y <= v <= 81)
             self.assertTrue(y >= 66 or w < -16 or z > 16)
 
+    def test_long_observation_only_for_unrecorded_retained_valley(self):
+        args = dict(keep_arena=True, record_view=False, task=['lab_valley'])
+        limit = play_variants.run_limit
+        self.assertEqual(limit(SimpleNamespace(**args), 'play'), 11100)
+        self.assertEqual(limit(SimpleNamespace(**args), 'loop'), 3600)
+        for invalid in [dict(keep_arena=False), dict(record_view=True), dict(task=['lab_meadow']), dict(all=True)]:
+            self.assertEqual(limit(SimpleNamespace(**(args | invalid)), 'play'), 3600)
+
+    def test_valley_layout(self):
+        blocks = {}
+        def fill(cmd):
+            _, x, y, z, a, b, c, name, *mode = cmd.split()
+            for i in range(int(x), int(a)+1):
+                for j in range(int(y), int(b)+1):
+                    for k in range(int(z), int(c)+1):
+                        if not mode or (i,j,k) not in blocks:
+                            blocks[i,j,k] = name.split(':')[1].split('[')[0]
+        arena = SimpleNamespace(_write=fill, _matches=lambda cell, name: blocks.get(cell) == name)
+        features = play_variants.build_valley(arena, [(6, 0)])
+        for (x, y, z), (a, b, c), _ in features:
+            self.assertTrue(-48 < x <= a < 48 and 61 <= y <= b <= 81 and -48 < z <= c < 48)
+        self.assertFalse(any(abs(x) <= 14 and 10 <= abs(z) <= 16 and y == 63 for x,y,z in blocks))
+        self.assertEqual(blocks[0, 64, -19], 'air')
+        self.assertEqual(blocks[0, 62, 24], 'sandstone')
+
     async def test_rounds(self):
+        import httpx
+        from openai import APITimeoutError
         for keep in (True, False):
             args = SimpleNamespace(seed=[11], world_url='', play_seconds=60, keep_arena=keep)
             arena, trace, manifest = Mock(), Mock(), {}
@@ -52,6 +79,8 @@ class Variants(unittest.IsolatedAsyncioTestCase):
             async def action(max_steps):
                 nonlocal now
                 now += 30
+                if keep and now == 30:
+                    raise APITimeoutError(request=httpx.Request('POST', 'http://example.invalid'))
                 return 'end'
 
             with tempfile.TemporaryDirectory() as tmp, patch.object(play, 'PlayDriver') as factory, \
@@ -60,9 +89,10 @@ class Variants(unittest.IsolatedAsyncioTestCase):
                                        play_note='test', reflect=AsyncMock(return_value=None))
                 factory.return_value = SimpleNamespace(open=AsyncMock(), close=AsyncMock(), loop=loop,
                                                        decisions=0, reflections=0, memories=[])
-                await play.run_play(args, {}, arena, trace, Path(tmp), manifest, clock=lambda: now)
+                await play.run_play(args, {'id': 'lab_valley'}, arena, trace, Path(tmp), manifest, clock=lambda: now)
             self.assertEqual([call.args[1] for call in arena.reset.call_args_list], [11] if keep else [11, 12])
             self.assertEqual(arena.snapshot.call_count, 3)
+            self.assertEqual(manifest['play']['rounds_detail'][0]['model_timeouts'], ['play'] if keep else [])
             self.assertEqual(loop.reflect.await_count, 2)
             self.assertEqual(manifest['play_conditions']['keep_arena'], keep)
             self.assertEqual(len(manifest['play']['round_inventories']), 2)

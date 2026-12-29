@@ -11,7 +11,7 @@ import struct
 import time
 import uuid
 
-from .play_variants import build_grove
+from .play_variants import build_grove, build_valley
 from .lab import check_isolation, build_workshop, workshop_state
 from .farm import layout as farm_layout, commands as farm_commands, checks as farm_checks
 from .house import layout as house_layout, commands as house_commands, checks as house_checks, mob_spot as pasture_spot, LAND as PASTURE_LAND, far_ore_spots
@@ -205,6 +205,8 @@ class World:
             raise ValueError('Unknown fixture forest')
         for x, z in trees:
             self._write(f'fill {x} 64 {z} {x} 67 {z} minecraft:oak_log[axis=y]')
+        if task.get('valley'):
+            valley = build_valley(self, trees)
         if task.get('grove'):
             grove = build_grove(self, trees)
         # Ore blocks set into the ground surface, away from the trees and the spawn point.
@@ -290,6 +292,7 @@ class World:
         if self.navigation:
             self.move_target(self.navigation['targets'][0])
         return {'layout_seed': seed, 'trees': trees, 'arena': [-48,60,-48,48,81,48],
+                **({'valley': valley} if task.get('valley') else {}),
                 **({'grove': grove} if task.get('grove') else {}),
                 **({'ores': [[name, x, 63, z] for name, x, z in ores]} if ores else {}),
                 **({'underground_checked': [-63, 59], 'workshop': self.workshop,

@@ -132,6 +132,7 @@ class PlayDriver:
 
 async def run_play(args, task, world, trace, directory, manifest, *, clock=time.monotonic):
     """One play session. Returns the report rows (one per round)."""
+    from openai import APITimeoutError
     items = task.get('milestones', [])
     fixture = await asyncio.to_thread(world.reset, task, args.seed[0])
     initial = await asyncio.to_thread(world.snapshot, items)
@@ -144,6 +145,7 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     recording = getattr(args, "record_view", False)
     finals = []
     rounds = []
+    previous_timeout = False
     try:
         await driver.open()
         manifest['play_conditions']['cue_sha256'] = hashlib.sha256(driver.loop.play_note.encode()).hexdigest()
@@ -167,18 +169,31 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
                     trace('fixture', fixture=fixture, round=len(rounds) + 1)
             before = driver.decisions
             outcome = 'time'
+            missed = []
             try:
                 async with asyncio.timeout(end - clock()):
                     outcome = await driver.loop.play(max_steps=PLAY_STEPS)
+            except APITimeoutError:
+                if not task.get('id', '').startswith('lab_') or previous_timeout:
+                    raise
+                outcome = 'model_timeout'
+                missed.append('play')
+                trace('play_model_timeout')
             except TimeoutError:
                 pass
             applied = None
             try:
                 applied = await asyncio.wait_for(driver.loop.reflect(), 240)
+            except APITimeoutError:
+                if not task.get('id', '').startswith('lab_') or previous_timeout or missed:
+                    raise
+                missed.append('reflect')
+                trace('reflect_model_timeout')
             except TimeoutError:
                 trace('reflect_timeout')
+            previous_timeout = bool(missed)
             rounds.append({'round': len(rounds) + 1, 'outcome': outcome, 'decisions': driver.decisions - before,
-                           'seconds': round(clock() - started, 1),
+                           'seconds': round(clock() - started, 1), 'model_timeouts': missed,
                            'reflection': None if applied is None else {
                                k: getattr(applied, k) for k in ('added', 'changed', 'downgraded', 'places', 'conflicts')}})
             print('play round', len(rounds), outcome, rounds[-1]['decisions'], flush=True)

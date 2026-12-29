@@ -34,12 +34,16 @@ def play_cue(note, omit_examples):
     return '。'.join(sentences)
 
 
-def grove_features(trees):
+def canopies(trees):
     """Add landmarks outside the shared ore, mob and workbench footprints."""
     for x, z in trees:
         # Start above head height. Leaves only replace air, never the trunk.
         for y, radius in ((66, 2), (67, 2), (68, 1)):
             yield (x-radius, y, z-radius), (x+radius, y, z+radius), 'oak_leaves[persistent=true]'
+
+
+def grove_features(trees):
+    yield from canopies(trees)
     for step in range(4):
         yield (-13+step, 64+step, -31+step), (8-step, 64+step, -19-step), 'grass_block'
     # Shallow pool, one block deep, with a rim and a solid floor.
@@ -47,14 +51,68 @@ def grove_features(trees):
     yield (-6, 63, 20), (6, 63, 27), 'water'
 
 
-def build_grove(world, trees):
-    features = list(grove_features(trees))
+def place_features(world, features):
     for start, end, block in features:
         coords = ' '.join(map(str, (*start, *end)))
         mode = ' replace minecraft:air' if block.startswith('oak_leaves') else ''
         world._write(f'fill {coords} minecraft:{block}{mode}')
+
+
+def build_grove(world, trees):
+    features = list(grove_features(trees))
+    place_features(world, features)
     checks = [((0, 67, -25), 'grass_block'), ((0, 63, 23), 'water'),
               ((0, 62, 23), 'sandstone'), *[((x, 68, z), 'oak_leaves') for x, z in trees]]
     if not all(world._matches(cell, block) for cell, block in checks):
         raise RuntimeError('Grove fixture missing a landmark')
+    return features
+
+
+def run_limit(args, mode):
+    """Allow long, unrecorded observation only in one retained research arena."""
+    if (mode == 'play' and args.keep_arena and not args.record_view
+            and args.task == ['lab_valley'] and not getattr(args, 'all', False)):
+        return 3 * 3600 + 300
+    return 3600
+
+
+def valley_features():
+    # A winding, one-block deep stream. The bed and banks contain the water.
+    for x, z in [(-36, 19), (-24, 21), (-12, 23), (0, 23), (12, 21), (24, 19)]:
+        yield (x, 62, z-1), (x+11, 63, z+5), 'sandstone'
+        yield (x, 63, z), (x+11, 63, z+4), 'water'
+    # Grass-covered hill with a walk-in stone cave facing the starting point.
+    for h in range(7):
+        lo, hi = -13+h, 14-h
+        yield (lo, 64+h, -38+h), (hi, 64+h, -19-h), 'grass_block'
+        if h:
+            yield (lo, 63+h, -38+h), (hi, 63+h, -19-h), 'stone'
+    yield (-2, 64, -30), (2, 66, -19), 'air'
+    yield (-4, 64, -32), (4, 67, -27), 'air'
+    # An empty hut, without utilities or loot.
+    yield (18, 63, 11), (24, 63, 17), 'oak_planks'
+    yield (18, 64, 11), (24, 66, 17), 'stone_bricks'
+    yield (19, 64, 12), (23, 66, 16), 'air'
+    yield (18, 64, 14), (18, 65, 14), 'air'
+    yield (20, 65, 11), (22, 65, 11), 'air'
+    yield (17, 67, 10), (25, 67, 18), 'oak_planks'
+
+
+VALLEY_TREES = [(-29, -11), (-25, -16), (-32, -18), (-20, -13),
+                (-30, 6), (-23, 12), (-17, 14), (25, -12), (29, -18), (32, -9)]
+
+
+def build_valley(world, trees):
+    features = list(valley_features())
+    for x, z in VALLEY_TREES:
+        features.append(((x, 64, z), (x, 67, z), 'oak_log'))
+    features.extend(canopies(trees + VALLEY_TREES))
+    place_features(world, features)
+    checks = [((0, 63, 24), 'water'), ((0, 70, -26), 'grass_block'),
+              ((0, 65, -30), 'air'), ((0, 68, -30), 'stone'),
+              ((21, 67, 14), 'oak_planks'), ((18, 65, 14), 'air'),
+              *(((x, 64, z), 'oak_log') for x, z in VALLEY_TREES),
+              *(((x, 68, z), 'oak_leaves') for x, z in trees + VALLEY_TREES)]
+    if not all(world._matches(cell, block) for cell, block in checks):
+        raise RuntimeError('Valley fixture missing a landmark')
     return features

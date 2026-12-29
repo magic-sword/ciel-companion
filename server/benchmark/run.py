@@ -412,7 +412,8 @@ async def run(args, *, clock=time.monotonic):
             manifest['workspace'] = {**place_workspace(args.workspace or 'empty', args.workspace_scope), 'learn':True}
             trace = Trace(directory/'trace.jsonl')
             # Play rounds go in the manifest; there are no scored trials.
-            await run_play(args, tasks[0], world, trace, directory, manifest, clock=clock)
+            async with asyncio.timeout(max(0, deadline - clock() - 20)):
+                await run_play(args, tasks[0], world, trace, directory, manifest, clock=clock)
             manifest['workspace']['saved'] = save_workspace(args.save_workspace)
             manifest['completion'] = 'complete'
             return 0
@@ -545,7 +546,7 @@ def parser():
     ap.add_argument('--seed',action='append',type=int)
     ap.add_argument('--repeats',type=int,default=1)
     ap.add_argument('--seconds',type=float,help='Optional stricter cap; never extends a task deadline')
-    ap.add_argument('--run-seconds',type=float,default=600,help='Whole-run wall budget, including setup and cleanup (max 3600)')
+    ap.add_argument('--run-seconds',type=float,default=600,help='Whole-run wall budget, including setup and cleanup (max 3600, or 11100 for retained lab_valley play without recording)')
     ap.add_argument('--setup-seconds',type=float,default=45)
     ap.add_argument('--failure-streak',type=int,default=3,help='Stop after consecutive failures; 0 disables this guard')
     ap.add_argument('--max-llm',type=int,help='Default from the task policy (30 practical, 80 long-horizon)')
@@ -563,7 +564,7 @@ def main(*, native_exit=False):
     play_variants.selected(args, args.mode, ap)
     import math
     values = [args.run_seconds,args.setup_seconds,args.report_grace]+([args.seconds] if args.seconds is not None else [])
-    if any(not math.isfinite(v) for v in values) or min(args.repeats,args.run_seconds,args.setup_seconds) <= 0 or (args.max_calls is not None and args.max_calls <= 0) or (args.seconds is not None and args.seconds<=0) or args.run_seconds>3600 or min(args.report_grace,args.failure_streak) < 0 or (args.max_llm is not None and args.max_llm < 0) or len(set(args.seed)) != len(args.seed):
+    if any(not math.isfinite(v) for v in values) or min(args.repeats,args.run_seconds,args.setup_seconds) <= 0 or (args.max_calls is not None and args.max_calls <= 0) or (args.seconds is not None and args.seconds<=0) or args.run_seconds > play_variants.run_limit(args, args.mode) or min(args.report_grace,args.failure_streak) < 0 or (args.max_llm is not None and args.max_llm < 0) or len(set(args.seed)) != len(args.seed):
         ap.error('Budgets and repeats must be positive, max-llm nonnegative, and seeds unique')
     try:
         code = asyncio.run(run(args))

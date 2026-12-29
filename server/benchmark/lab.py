@@ -9,7 +9,7 @@ def study_tasks(tasks):
     meadow = dict(base['play_meadow'], id='lab_meadow')
     workshop = dict(meadow, id='lab_workshop', workshop=True,
                     inventory={'stone_bricks': 4, 'oak_planks': 6, 'wooden_pickaxe': 1})
-    result = [meadow, workshop]
+    result = [meadow, workshop, dict(meadow, id='lab_valley', valley=True)]
     result.extend(dict(task, id='lab_' + name) for name, task in base.items()
                   if name.startswith('transfer_'))
     for label, skill, item in [('01', 'craft_wooden_pickaxe', 'wooden_pickaxe'),

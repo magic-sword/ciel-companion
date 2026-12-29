@@ -249,7 +249,7 @@ if __name__ == '__main__':
     ap.add_argument('--task',choices=[t['id'] for t in load_tasks()],action='append',help='May repeat; default gather_logs')
     ap.add_argument('--run',action='append',default=[],help='Pull only this result directory name; may repeat')
     ap.add_argument('--all',action='store_true',help='Measure every supported task once, seed 11, whole-run budget 600s')
-    ap.add_argument('--run-seconds',type=int,default=600,help='Prospective whole-suite budget (1..3600); task deadlines remain unchanged')
+    ap.add_argument('--run-seconds',type=int,default=600,help='Whole-run budget (max 3600, or 11100 for retained lab_valley play without recording)')
     ap.add_argument('--failure-streak',type=int,default=3,help='Consecutive task failure guard; 0 explicitly measures all failures')
     ap.add_argument('--seconds',type=int,help='Optional stricter cap on the practical task budget')
     ap.add_argument('--seed',type=int,action='append',help='Arena layout seed; may repeat (default 11)')
@@ -278,8 +278,9 @@ if __name__ == '__main__':
         ap.error('--seed values must be unique and nonnegative')
     if args.failure_streak < 0:
         ap.error('--failure-streak must be nonnegative')
-    if not 1 <= args.run_seconds <= 3600:
-        ap.error('--run-seconds must be between 1 and 3600')
+    limit = play_variants.run_limit(args, args.action)
+    if not 1 <= args.run_seconds <= limit:
+        ap.error(f'--run-seconds must be between 1 and {limit}')
     if args.seconds is not None and not 1 <= args.seconds <= 3600:
         ap.error('--seconds must be between 1 and 3600')
     if args.action=='inspect':
