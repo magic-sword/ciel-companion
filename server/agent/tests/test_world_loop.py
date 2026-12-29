@@ -2,6 +2,7 @@ import asyncio
 import json
 import sys
 import unittest
+from unittest.mock import AsyncMock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -243,6 +244,40 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('博士（Hakase）は x=20 y=64 z=0、ここから 20 ブロック。', world_loop.describe(seen))
         seen['owner_seen'] = {'name': 'Hakase', 'visible': False}
         self.assertIn('博士（Hakase）は見える所にいない。', world_loop.describe(seen))
+
+    async def test_checks_are_scoped_to_world_actions(self):
+        client = world_loop.WorldClient('http://example.invalid')
+        self.addAsyncCleanup(client.close)
+        client._call = AsyncMock(side_effect=[
+            (200, dict(actions=[], checks=['can_defeat', 'incoming_damage', 'can_defeat'])),
+            (200, dict(actions=[], checks=[])),
+            (200, dict(actions=[])),
+            (200, dict(actions=[], checks='invalid')),
+        ])
+
+        async def allowed():
+            actions = await client.actions()
+            schema = world_loop.make_schema(actions, predicates=client.predicates)
+            options = schema['properties']['do']['anyOf']
+            return [o['properties']['predicate']['enum'] for o in options if 'predicate' in o['properties']]
+
+        self.assertEqual(await allowed(), [['can_defeat', 'incoming_damage']])
+        self.assertEqual(await allowed(), [])
+        self.assertEqual(await allowed(), [world_loop.PREDICATES])
+        with self.assertRaises(ValueError):
+            await allowed()
+
+    def test_world_summary_and_battle_events(self):
+        self.assertEqual(world_loop.describe({'summary': '卓の様子'}), '卓の様子')
+        self.assertEqual(world_loop.describe({'connected': False, 'summary': '古い卓'}),
+                         world_loop.describe({'connected': False}))
+        fact = world_loop.event_fact
+        self.assertEqual(fact(dict(kind='log', lines=['a', 1, 'b']), None), 'a\nb')
+        self.assertIn('3', fact(dict(kind='turn_started', turn=3), None))
+        self.assertIn('リオ', fact(dict(kind='signal', name='リオ', target='敵', signal='攻撃'), None))
+        self.assertIn('勝った', fact(dict(kind='battle_ended', outcome='Won'), None))
+        self.assertIn('負けた', fact(dict(kind='battle_ended', outcome='Lost'), None))
+        self.assertIsNone(fact(dict(kind='battle_ended', outcome='None'), None))
 
     def test_the_wire_schema_is_strict_and_decoding_validates(self):
         schema = world_loop.make_schema([{'name': 'collectBlocks'}])

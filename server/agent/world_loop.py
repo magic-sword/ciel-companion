@@ -18,6 +18,7 @@ import jsonschema
 import models
 import speech_vocabulary
 import world_workspace
+from world_facts import describe, event_fact
 
 ROLE = 'mind'
 PREDICATES = ['inventory_at_least', 'near_position', 'near_player', 'block_at', 'height_at_least', 'health_at_least']
@@ -29,10 +30,16 @@ MAX_HISTORY = 40
 ARG = {'anyOf': [{'type': 'string'}, {'type': 'number'}, {'type': 'boolean'}]}
 
 
-def make_schema(actions, skills=(), coding=True):
+def make_schema(actions, skills=(), coding=True, predicates=None):
     """決定の形。動く・調べる操作の名前は、世界が出す一覧（/actions）から閉じた選択肢にする。
     作業場に技があれば、技を動かす `skill`・中身を読む `read_skill` を足す。coding なら技を書く `write_skill` も。"""
     names = sorted({a['name'] for a in actions}) or ['none']
+    checks = PREDICATES if predicates is None else predicates
+    check = [{
+        'type': 'object', 'properties': {'kind': {'const': 'check'}, 'predicate': {'enum': checks},
+                                        'args': {'type': 'string'}},
+        'required': ['kind', 'predicate', 'args'], 'additionalProperties': False,
+    }] if checks else []
     known = sorted(set(skills))
     skill = ([{'type': 'object', 'properties': {'kind': {'const': 'skill'}, 'name': {'enum': known},
                                                 'args': {'type': 'string'}},
@@ -51,9 +58,7 @@ def make_schema(actions, skills=(), coding=True):
                 {'type': 'object', 'properties': {'kind': {'const': 'act'}, 'action': {'enum': names},
                                                   'args': {'type': 'array', 'items': ARG}},
                  'required': ['kind', 'action', 'args'], 'additionalProperties': False},
-                {'type': 'object', 'properties': {'kind': {'const': 'check'}, 'predicate': {'enum': PREDICATES},
-                                                  'args': {'type': 'string'}},
-                 'required': ['kind', 'predicate', 'args'], 'additionalProperties': False},
+                *check,
                 {'type': 'object', 'properties': {'kind': {'const': 'stop'}},
                  'required': ['kind'], 'additionalProperties': False},
                 {'type': 'object', 'properties': {'kind': {'const': 'wait'}, 'seconds': {'type': 'integer'}},
@@ -136,6 +141,7 @@ class WorldClient:
         self.url = url.rstrip('/')
         self.join_key = join_key
         self.token = None
+        self.predicates = None
         self.speech_terms = ()
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(40, connect=5), trust_env=False)
 
@@ -163,6 +169,7 @@ class WorldClient:
         return r
 
     async def leave(self):
+        self.predicates = None
         self.speech_terms = ()
         if self.token:
             await self._call('POST', '/leave')
@@ -172,10 +179,18 @@ class WorldClient:
         return (await self._call('GET', '/observe'))[1]
 
     async def actions(self):
+        self.predicates = None
         self.speech_terms = ()
         status, r = await self._call('GET', '/actions')
         if status != 200:
             raise RuntimeError('world actions unavailable')
+        # Omitted checks preserve compatibility with the Minecraft API.
+        # An explicit empty list means this world offers no check operation.
+        if 'checks' in r:
+            checks = r['checks']
+            if not isinstance(checks, list) or any(not isinstance(n, str) or not n.strip() for n in checks):
+                raise ValueError('Invalid world checks')
+            self.predicates = list(dict.fromkeys(checks))
         self.speech_terms = speech_vocabulary.terms(r.get('speech_vocabulary')) if self.token else ()
         return r['actions']
 
@@ -214,83 +229,6 @@ class WorldClient:
 
     async def close(self):
         await self.http.aclose()
-
-
-def describe(seen):
-    """観測を短い事実の文にする（JSONの記録のまま渡さない）。"""
-    if not isinstance(seen, dict) or not seen.get('connected'):
-        return '体はまだゲームに入っていない。'
-    p = seen.get('pos') or {}
-    lines = [f"体は x={p.get('x')} y={p.get('y')} z={p.get('z')} にいる。体力 {seen.get('health')}/20、満腹 {seen.get('food')}/20。"]
-    inv = seen.get('inventory') or {}
-    lines.append('持ち物：' + ('、'.join(f'{k} {v}' for k, v in inv.items()) if inv else 'なし') + '。')
-    if seen.get('held'):
-        lines.append(f"手に {seen['held']} を持っている。")
-    owner = seen.get('owner_seen') or {}
-    if owner.get('visible'):
-        q = owner['pos']
-        lines.append(f"博士（{owner['name']}）は x={q['x']} y={q['y']} z={q['z']}、ここから {owner['distance']} ブロック。")
-    elif owner.get('name'):
-        lines.append(f"博士（{owner['name']}）は見える所にいない。")
-    players = seen.get('players') or []
-    if players:
-        lines.append('近くのプレイヤー：' + '、'.join(f"{x['name']}（{x['distance']}ブロック）" for x in players) + '。')
-    hostiles = seen.get('hostiles') or []
-    if hostiles:
-        lines.append('近くの敵：' + '、'.join(f"{x['name']}（{x['distance']}ブロック）" for x in hostiles) + '。')
-    blocks = seen.get('blocks') or {}
-    if blocks:
-        names = list(blocks)[:20] if isinstance(blocks, dict) else list(blocks)[:20]
-        lines.append('近くのブロック：' + '、'.join(map(str, names)) + '。')
-    if seen.get('night'):
-        lines.append('今は夜。')
-    return '\n'.join(lines)
-
-
-def event_fact(e, owner):
-    kind = e.get('kind')
-    if kind == 'action_done':
-        out = e.get('output') or ''
-        state = '終わった' if e.get('ok') else f"止まった（{e.get('reason') or '失敗'}）"
-        return f"操作 #{e['action_id']} が{state}。結果：{out}".strip()
-    if kind == 'skill_done':
-        return skill_fact(e)
-    if kind == 'chat':
-        who = '博士' if e.get('owner') else e.get('who')
-        return f"ゲームのチャットで {who} が言った：{e.get('text')}"
-    if kind == 'hurt':
-        return f"ダメージを受けた（{e.get('amount')}、残り {e.get('health')}）。"
-    if kind == 'died':
-        return '体が倒れた。'
-    if kind == 'owner_died':
-        return '博士が倒れた。'
-    if kind == 'body_message':
-        return f"体の自動の動きが操作を中断した：{e.get('text')}"
-    if kind in ('night', 'day'):
-        return '夜になった。' if kind == 'night' else '朝になった。'
-    if kind in ('player_joined', 'player_left'):
-        return f"{e.get('name')} が{'来た' if kind == 'player_joined' else '去った'}。"
-    return None
-
-
-def skill_fact(e):
-    """技の終わりを、次の決定へ渡す文にする（結果・誤りの行・ログ）"""
-    name = e.get('skill')
-    if e.get('ok'):
-        head = f"技「{name}」が終わった（操作{e.get('acts', 0)}回、{e.get('seconds')}秒）。戻り値：{json.dumps(e.get('result'), ensure_ascii=False)}"
-    elif e.get('cancelled'):
-        head = f"技「{name}」を途中で止めた（{e.get('error')}）。"
-    else:
-        at = f"{e['line']}行目、" if e.get('line') else ''
-        head = f"技「{name}」が失敗した（{at}{e.get('error')}。操作{e.get('acts', 0)}回）。"
-    logs = e.get('logs') or []
-    trail = e.get('trail') or []
-    steps = [f"- {t.get('action')}({', '.join(json.dumps(a, ensure_ascii=False) for a in t.get('args') or [])})："
-             f"{t.get('output') or t.get('error') or ''}{'' if t.get('ok', True) else '（失敗）'}"
-             f"{'（持ち物 ' + json.dumps(t['changed'], ensure_ascii=False) + '）' if t.get('changed') else '（持ち物の増減なし）' if 'changed' in t else ''}"
-             for t in trail]
-    return (head + ('\n技の中の操作と結果：\n' + '\n'.join(steps) if steps else '')
-            + ('\nログ：\n' + '\n'.join(logs[-10:]) if logs else ''))
 
 
 class WorldLoop:
@@ -366,7 +304,8 @@ class WorldLoop:
         self._reschema()
 
     def _reschema(self):
-        self.schema = make_schema(self.actions, [s.name for s in self.book.skills], self.coding and self.book.available)
+        self.schema = make_schema(self.actions, [s.name for s in self.book.skills], self.coding and self.book.available,
+                                  getattr(self.world, 'predicates', None))
         self.format = response_format(self.schema)
 
     async def prepare(self):

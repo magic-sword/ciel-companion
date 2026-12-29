@@ -38,6 +38,10 @@
 
 トークンは`/join`が返す。`/health`・`/docs`以外は`Authorization: Bearer <token>`が要る。`WORLD_JOIN_KEY`を設定すると、`/join`にもその鍵が要る。
 
+世界ごとの観測と出来事は `server/agent/world_facts.py` が判断用の文に変換する。接続中の `/observe` に空白以外の文字列 `summary` があればそれを使い、省略時はMinecraftの観測項目を読む。明示的に `connected: false` の場合は切断を優先する。ワタリテの `turn_started`、`log`、`signal`、`battle_ended` を扱い、勝敗は `Won` と `Lost` だけを確定とする。
+
+`/actions` の任意項目 `checks` は、その世界で使える確認操作名の配列。省略時はMinecraftの既定の一覧を使い、空配列の場合は判断の選択肢から `check` を外す。重複は最初の順でまとめ、配列以外や空の名前は接続時にエラーにする。
+
 | 窓口 | 内容 |
 |---|---|
 | `GET /health` | 受け持ちの有無、ゲームに入っているか |
