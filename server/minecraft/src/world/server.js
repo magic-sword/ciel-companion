@@ -98,7 +98,8 @@ export function createWorldApi(deps) {
   const { runner, log = () => {}, idleMs = 120_000, joinKey = null } = deps;
   let session = null;
 
-  const allowed = (s = null) => allowedCommands([...(deps.blocked ?? []), ...(s?.excluded ?? [])]);
+  const exclusions = (s, inSkill = false) => inSkill ? s.excluded : (s?.directExcluded ?? []);
+  const allowed = (s, inSkill) => allowedCommands([...(deps.blocked ?? []), ...exclusions(s, inSkill)]);
 
   function release(reason) {
     const s = session;
@@ -116,8 +117,7 @@ export function createWorldApi(deps) {
   idle.unref?.();
 
   async function act(s, body, { inSkill = null } = {}) {
-    if (!inSkill) stopSkill(s, '次の操作で止めた');
-    const cmd = commandText(body, allowed(s));
+    const cmd = commandText(body, allowed(s, inSkill));
     if (cmd.error) return [400, cmd];
     if (!deps.bot()?.entity || !runner.agent) return [409, { error: 'not_spawned' }];
     if (cmd.query) {
@@ -128,6 +128,7 @@ export function createWorldApi(deps) {
       const output = await executeCommand(agent, cmd.text);
       return [200, { status: 'done', query: true, output: typeof output === 'string' ? output.slice(0, 8000) : output ?? '' }];
     }
+    if (!inSkill) stopSkill(s, '次の操作で止めた');
     const id = ++s.nextId;
     if (inSkill) s.skillActs.set(id, inSkill);
     const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, scope: s.bodyScope });
@@ -253,19 +254,23 @@ export function createWorldApi(deps) {
     const bearer = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
     // 受け持っている呼び手には、その受け持ちで使える操作だけを見せる
     const mine = session && sameToken(bearer, session.token) ? session : null;
-    if (m === 'GET' && (p === '/docs' || p === '/api.md')) return [200, deps.docs(mine?.excluded ?? []), 'text/markdown; charset=utf-8'];
+    if (m === 'GET' && (p === '/docs' || p === '/api.md')) return [200, deps.docs(exclusions(mine)), 'text/markdown; charset=utf-8'];
     // 操作の一覧をデータで（呼ぶ側が決定の形を閉じた選択肢にできるように）。説明は /docs
     if (m === 'GET' && p === '/actions') return [200, { actions: allowed(mine).map(c => ({ name: c.name.slice(1), query: c.query,
       params: Object.entries(c.params ?? {}).map(([name, q]) => ({ name, type: q.type })) })) }];
     if (m === 'POST' && p === '/join') {
       if (joinKey && !sameToken(bearer, joinKey)) return [401, { error: 'unauthorized' }];
       const exclude = body?.exclude ?? [];
-      if (!Array.isArray(exclude) || exclude.length > 40 || !exclude.every(x => typeof x === 'string' && /^[A-Za-z]{1,40}$/.test(x))) {
+      const direct = body?.exclude_direct ?? [];
+      const valid = names => Array.isArray(names) && names.length <= 40 &&
+        names.every(x => typeof x === 'string' && /^[A-Za-z]{1,40}$/.test(x));
+      if (!valid(exclude) || !valid(direct)) {
         return [400, { error: 'bad_exclude' }];
       }
       if (session) return [409, { error: 'busy' }];
       const s = new WorldSession();
       s.excluded = exclude.map(x => `!${x}`);
+      s.directExcluded = [...s.excluded, ...direct.map(x => `!${x}`)];
       if (!deps.claim(s)) return [409, { error: 'busy' }];
       session = s;
       log('世界APIが体を受け持った');

@@ -138,7 +138,8 @@ def command_text(d):
 class WorldClient:
     """世界APIの呼び手。ゲームによらず同じ。"""
 
-    def __init__(self, url, *, join_key=None):
+    def __init__(self, url, *, join_key=None, exclude_direct=()):
+        self.exclude_direct = tuple(exclude_direct)
         self.url = url.rstrip('/')
         self.join_key = join_key
         self.token = None
@@ -163,7 +164,10 @@ class WorldClient:
         return text
 
     async def join(self, exclude=()):
-        status, r = await self._call('POST', '/join', {'exclude': list(exclude)} if exclude else None)
+        options = {'exclude': list(exclude)} if exclude else {}
+        if self.exclude_direct:
+            options['exclude_direct'] = list(self.exclude_direct)
+        status, r = await self._call('POST', '/join', options or None)
         if status != 200:
             return None
         self.token = r['token']

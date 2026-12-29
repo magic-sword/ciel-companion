@@ -87,7 +87,8 @@ def summary(root: Path) -> dict:
 class PlayDriver:
     """The loop with learning on, playing by itself. Counts decisions and reflections."""
 
-    def __init__(self, world_url, trace, exclude=(), *, omit_examples=False, style='baseline'):
+    def __init__(self, world_url, trace, exclude=(), *, omit_examples=False, style='baseline', single_wait=False):
+        self.single_wait = single_wait
         self.style = style
         self.omit_examples = omit_examples
         self.url, self.trace = world_url, trace
@@ -111,7 +112,8 @@ class PlayDriver:
             raise RuntimeError('Play requires the shared local model')
         persona = load_persona()
         instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
-        self.loop = world_loop.WorldLoop(world_loop.WorldClient(self.url), instructions, trace=self.record, learn=True,
+        client = world_loop.WorldClient(self.url, exclude_direct=['wait'] if self.single_wait else [])
+        self.loop = world_loop.WorldLoop(client, instructions, trace=self.record, learn=True,
                                          play_style=self.style, play_instructions=persona.world_autonomy,
                                          reflect_note=persona.world_reflect_note,
                                          play_note=play_cue(persona.world_play_note, self.omit_examples),
@@ -119,6 +121,8 @@ class PlayDriver:
         for _ in range(20):
             try:
                 await self.loop.open()
+                if self.single_wait and any(a['name'] == 'wait' for a in self.loop.actions):
+                    raise RuntimeError('World still exposes body wait')
                 await self.loop.prepare()
                 return
             except RuntimeError as exc:
@@ -142,9 +146,11 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     keep = getattr(args, 'keep_arena', False)
     omit = getattr(args, 'no_play_examples', False)
     style = getattr(args, 'play_style', 'baseline')
+    single_wait = getattr(args, 'single_wait', False)
     driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')],
-                        omit_examples=omit, style=style)
-    manifest['play_conditions'] = {'keep_arena': keep, 'omit_examples': omit, 'steps': PLAY_STEPS, 'style': style}
+                        omit_examples=omit, style=style, single_wait=single_wait)
+    manifest['play_conditions'] = {'keep_arena': keep, 'omit_examples': omit, 'steps': PLAY_STEPS, 'style': style,
+                                   'single_wait': single_wait}
     marker = LIVE.parent / "view-until"
     recording = getattr(args, "record_view", False)
     finals = []

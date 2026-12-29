@@ -2,6 +2,7 @@
 import hashlib
 
 FLAGS = {
+    'single_wait': 'reserve body wait for skill scripts during play',
     'keep_arena': 'retain the world and inventory across reflections',
     'no_play_examples': 'omit the activity examples from the cue',
 }
@@ -15,7 +16,7 @@ def add_options(parser):
 
 
 def selected(args, mode, parser):
-    flags = ['--' + name.replace('_', '-') for name in FLAGS if getattr(args, name)]
+    flags = ['--' + name.replace('_', '-') for name in FLAGS if getattr(args, name, False)]
     style = getattr(args, 'play_style', 'baseline')
     if style != 'baseline':
         flags.extend(['--play-style', style])

@@ -245,6 +245,44 @@ test('a failing skill reports its line, and stop ends a running skill', async ()
   } finally { w.close(); }
 });
 
+test('a rejected command or inventory check preserves a running skill until a valid replacement', async () => {
+  const w = await setup();
+  try {
+    await w.join();
+    const bot = fakeBot();
+    bot.game = { gameMode: 'survival' };
+    bot.inventory.slots = [];
+    w.runner.agent = { bot, blocked_actions: [] };
+    const content = 'async function main() { while (true) await sleep(100); }';
+    await w.call('PUT', '/workspace/game/skills/active.js', { content, base_version: null });
+    await w.call('POST', '/run', { skill: 'active' });
+    const running = async () => (await w.call('GET', '/observe')).json.skill_running;
+    assert.equal(await running(), 'active');
+    assert.equal((await w.call('POST', '/act', { action: 'collectBlocks', args: [] })).status, 400);
+    assert.equal(await running(), 'active');
+    const check = await w.call('POST', '/act', { action: 'inventory' });
+    assert.match(check.json.output, /INVENTORY/);
+    assert.equal(await running(), 'active');
+    assert.equal((await w.call('POST', '/act', { action: 'collectBlocks', args: ['oak_log', 1] })).status, 202);
+    assert.equal((await events(w, 'skill_done'))[0].cancelled, true);
+  } finally { w.close(); }
+});
+
+test('direct exclusions keep wait available inside skills only', async () => {
+  const w = await setup();
+  try {
+    assert.equal((await w.call('POST', '/join', { exclude_direct: 'wait' })).status, 400);
+    const joined = await w.call('POST', '/join', { exclude_direct: ['wait'] });
+    w.setToken(joined.json.token);
+    assert.equal((await w.call('GET', '/actions')).json.actions.some(a => a.name === 'wait'), false);
+    assert.equal((await w.call('POST', '/act', { action: 'wait', args: [1] })).status, 400);
+    const content = 'async function main() { return (await act("wait", 1)).ok; }';
+    await w.call('PUT', '/workspace/game/skills/pause.js', { content, base_version: null });
+    await w.call('POST', '/run', { skill: 'pause' });
+    assert.equal((await events(w, 'skill_done'))[0].result, true);
+  } finally { w.close(); }
+});
+
 test('a caller can leave actions out for its session, and skills cannot use them either', async () => {
   const w = await setup();
   try {
