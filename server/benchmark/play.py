@@ -3,7 +3,7 @@
 - `place_workspace`: before a trial, the body's workspace (data/observations/workspace) becomes a copy of a saved
   snapshot (data/workspaces/<name>), or empty. With scope 'game' the world folders are left out, as if the body
   had moved to another world. Every trial starts from the same copy, so trials do not learn from each other.
-- `run_play`: the loop plays by itself until the play time is over. Each round starts on a freshly built arena of the
+- `run_play`: the loop plays by itself until the play time is over. By default each round starts on a freshly built arena of the
   play task (modes ["play"]), layout seed + round, like a new day; the arena is small and its trees run out within a
   round. After each round it reflects. The workspace it wrote is saved as a new snapshot.
 """
@@ -15,6 +15,8 @@ import os
 from pathlib import Path
 import shutil
 import time
+
+from .play_variants import play_cue
 
 DATA = Path(__file__).parent / 'data'
 LIVE = DATA / 'observations' / 'workspace'
@@ -85,7 +87,8 @@ def summary(root: Path) -> dict:
 class PlayDriver:
     """The loop with learning on, playing by itself. Counts decisions and reflections."""
 
-    def __init__(self, world_url, trace, exclude=()):
+    def __init__(self, world_url, trace, exclude=(), *, omit_examples=False):
+        self.omit_examples = omit_examples
         self.url, self.trace = world_url, trace
         self.exclude = list(exclude)
         self.loop = None
@@ -108,7 +111,8 @@ class PlayDriver:
         persona = load_persona()
         instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
         self.loop = world_loop.WorldLoop(world_loop.WorldClient(self.url), instructions, trace=self.record, learn=True,
-                                         reflect_note=persona.world_reflect_note, play_note=persona.world_play_note,
+                                         reflect_note=persona.world_reflect_note,
+                                         play_note=play_cue(persona.world_play_note, self.omit_examples),
                                          on_memory=self.memories.append, exclude=self.exclude)
         for _ in range(20):
             try:
@@ -132,13 +136,17 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     fixture = await asyncio.to_thread(world.reset, task, args.seed[0])
     initial = await asyncio.to_thread(world.snapshot, items)
     trace('fixture', fixture=fixture, initial=initial)
-    driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')])
+    keep = getattr(args, 'keep_arena', False)
+    omit = getattr(args, 'no_play_examples', False)
+    driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')], omit_examples=omit)
+    manifest['play_conditions'] = {'keep_arena': keep, 'omit_examples': omit, 'steps': PLAY_STEPS}
     marker = LIVE.parent / "view-until"
     recording = getattr(args, "record_view", False)
     finals = []
     rounds = []
     try:
         await driver.open()
+        manifest['play_conditions']['cue_sha256'] = hashlib.sha256(driver.loop.play_note.encode()).hexdigest()
         trace.phase = 'execution'
         trace.started_at = time.time()
         started = clock()
@@ -150,11 +158,13 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
             trace('view_start', **manifest['view'])
         while clock() < end - 5:
             if rounds:
-                # A new day: the arena is built again, with the next layout.
                 finals.append(await asyncio.to_thread(world.snapshot, items))
                 await driver.loop.world.stop()
-                fixture = await asyncio.to_thread(world.reset, task, args.seed[0] + len(rounds))
-                trace('fixture', fixture=fixture, round=len(rounds) + 1)
+                if keep:
+                    trace('arena_retained', round=len(rounds) + 1, state=finals[-1])
+                else:
+                    fixture = await asyncio.to_thread(world.reset, task, args.seed[0] + len(rounds))
+                    trace('fixture', fixture=fixture, round=len(rounds) + 1)
             before = driver.decisions
             outcome = 'time'
             try:

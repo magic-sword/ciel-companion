@@ -22,6 +22,7 @@ from .policy import VERSION as POLICY_VERSION, POLICIES, LONG_POLICIES, PROGRESS
 from .navigation import evaluate_navigation, validate_navigation, task_items, prepare_navigation
 from .distractors import configuration as distractor_configuration
 from .mindcraft_tasks import expand as expand_mindcraft, progress as inventory_progress
+from . import play_variants
 from .lab import validate_lab, study_tasks
 from .farm import validate as validate_farm
 from .house import validate as validate_house
@@ -530,6 +531,7 @@ def parser():
     ap.add_argument('--workspace-scope',choices=['all','game'],default='all',help='game: leave out the world folders, as in another world')
     ap.add_argument('--record-view', action='store_true', help='play: sample the dedicated bot camera once per second')
     ap.add_argument('--play-seconds',type=float,default=1800,help='Play mode: how long to play')
+    play_variants.add_options(ap)
     ap.add_argument('--save-workspace',help='Play or one lab loop task: save the resulting workspace under a new name')
     ap.add_argument('--actions',choices=sorted(ACTION_SETS),default='all',
                     help='loop/play: basic excludes planners and builders; assisted restores crafting plan queries')
@@ -558,6 +560,7 @@ def main(*, native_exit=False):
     ap = parser()
     args = ap.parse_args()
     args.seed = args.seed or [11]
+    play_variants.selected(args, args.mode, ap)
     import math
     values = [args.run_seconds,args.setup_seconds,args.report_grace]+([args.seconds] if args.seconds is not None else [])
     if any(not math.isfinite(v) for v in values) or min(args.repeats,args.run_seconds,args.setup_seconds) <= 0 or (args.max_calls is not None and args.max_calls <= 0) or (args.seconds is not None and args.seconds<=0) or args.run_seconds>3600 or min(args.report_grace,args.failure_streak) < 0 or (args.max_llm is not None and args.max_llm < 0) or len(set(args.seed)) != len(args.seed):

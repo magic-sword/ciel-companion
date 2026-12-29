@@ -18,6 +18,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'server'))
+from benchmark import play_variants
 from benchmark.run import provenance, source_hashes, load_tasks
 
 
@@ -242,8 +243,9 @@ if __name__ == '__main__':
     ap.add_argument('--view',help='pull: include the recorded view folder from the play manifest')
     ap.add_argument('--record-view', action='store_true', help='play: sample the dedicated bot camera once per second')
     ap.add_argument('--play-seconds',type=int,default=1800)
+    play_variants.add_options(ap)
     ap.add_argument('--actions',choices=['all','basic','assisted'],default='all',help='loop/play: assisted adds crafting plans to basic')
-    ap.add_argument('--save-workspace',help='play: name to save the written workspace as')
+    ap.add_argument('--save-workspace',help='play or single lab loop: save a new workspace snapshot')
     ap.add_argument('--task',choices=[t['id'] for t in load_tasks()],action='append',help='May repeat; default gather_logs')
     ap.add_argument('--run',action='append',default=[],help='Pull only this result directory name; may repeat')
     ap.add_argument('--all',action='store_true',help='Measure every supported task once, seed 11, whole-run budget 600s')
@@ -263,6 +265,7 @@ if __name__ == '__main__':
         ap.error('--committed is for stage')
     if args.record_view and args.action != 'play':
         ap.error('--record-view is for play')
+    variant_flags = play_variants.selected(args, args.action, ap)
     if args.view is not None and (args.action != 'pull' or not args.run or not re.fullmatch(r'view-[0-9]{13}', args.view)):
         ap.error('--view requires pull --run and a view-<milliseconds> folder')
     if args.distractors and args.action != 'conversation':
@@ -361,19 +364,20 @@ subprocess.run(['docker','compose','--env-file','.env.benchmark','-f','compose.b
             if args.action not in ('loop','play') or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',args.workspace):
                 ap.error('--workspace is a saved workspace name, for loop or play')
             extra += ['--workspace',args.workspace,'--workspace-scope',args.workspace_scope]
-        if args.actions != 'all':
-            if args.action not in ('loop','play'):
-                ap.error('--actions is for loop or play')
-            extra += ['--actions',args.actions]
         if args.action == 'loop' and args.save_workspace:
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.save_workspace):
                 ap.error('Invalid trial snapshot name')
             extra += ['--save-workspace', args.save_workspace]
+        if args.actions != 'all':
+            if args.action not in ('loop','play'):
+                ap.error('--actions is for loop or play')
+            extra += ['--actions',args.actions]
         if args.action == 'play':
             if not args.save_workspace or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',args.save_workspace) or not args.task:
                 ap.error('play needs --task (the arena) and --save-workspace')
             if args.record_view:
                 extra.append('--record-view')
+            extra.extend(variant_flags)
             extra += ['--play-seconds',args.play_seconds,'--save-workspace',args.save_workspace]
         smoke(args.action,args.task or ['gather_logs'],args.seconds,args.llm_service,args.all,args.failure_streak,
               args.distractors,args.distractor_surface,args.run_seconds,args.seed or [11],args.blocked_action,extra)
