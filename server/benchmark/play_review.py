@@ -45,6 +45,25 @@ def review(trace: Path):
     return rounds
 
 
+PREPARATION = {
+    "collectBlocks:oak_log", "craftRecipe:oak_planks", "craftRecipe:stick",
+    "craftRecipe:crafting_table", "craftRecipe:wooden_pickaxe",
+}
+
+
+def play_choices(rounds):
+    """Count explicit decisions only. Skill internals and retries are separate evidence."""
+    choices = Counter()
+    for row in rounds:
+        choices.update(row["choices"])
+    return {
+        "decisions": sum(choices.values()),
+        "preparation": sum(choices[label] for label in PREPARATION),
+        "craft_targets": sorted(key.split(":", 1)[1] for key in choices if key.startswith("craftRecipe:")),
+        "skill_choices": sum(n for key, n in choices.items() if key.startswith("skill:")),
+    }
+
+
 def export(root: Path):
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     m = report["manifest"]
@@ -55,6 +74,7 @@ def export(root: Path):
                                   "task_ids", "seeds", "body_blocked_actions", "play_conditions")}
     if m["mode"] == "play":
         index["rounds"] = review(root / "trace.jsonl")
+        index["direct_choices"] = play_choices(index["rounds"])
         play = m.get("play") or {}
         index["matches_manifest"] = (
             len(index["rounds"]) == play.get("rounds") and

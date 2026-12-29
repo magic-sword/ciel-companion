@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from server.benchmark.play_review import export
+from server.benchmark.play_review import export, play_choices
 
 
 class ReviewTests(unittest.TestCase):
@@ -32,6 +32,13 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(second["events"][1]["line"], 9)
         self.assertEqual(second["events"][1]["seconds"], 8)
         self.assertNotIn("private", json.dumps(result))
+
+    def test_preparation_counts_only_direct_choices(self):
+        rounds = [{"choices": {"collectBlocks:oak_log": 1, "craftRecipe:stick": 2, "skill:make_stick": 4}},
+                  {"choices": {"craftRecipe:stick": 3, "craftRecipe:chest": 1, "end": 1}}]
+        self.assertEqual(play_choices(rounds), dict(decisions=12, preparation=6,
+                         craft_targets=["chest", "stick"], skill_choices=4))
+        self.assertEqual(play_choices([])["decisions"], 0)
 
     def test_missing_trace_differs_from_no_decision(self):
         trials = [dict(task="a", seed=11, repeat=i) for i in range(2)]
