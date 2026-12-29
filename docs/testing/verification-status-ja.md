@@ -288,6 +288,8 @@ body imageは`a1e53f1f600ff475e36a75833b7337682aa46391dc2ec0cf088a86233deaf9e8`�
 
 通常の開発接続を本番と同じCiel（8771）へ変更し、2026-11-12に反映した。開発agentは既存イメージのまま設定を再作成し、CIEL_DEBUG_LOG=1と書込可能なログvolume、worker登録、health 200、共有先のMCP profile 2/work 1を確認。旧Ciel_Devコンテナは停止した。本番各コンテナのID・image・起動時刻は不変。証拠は`~/work/ciel-companion-dev/server/data/deployments/shared-ciel-20261112-175822/`の設定退避・before/after/verification JSON。実音声による操作・新ログの内容確認は未実施。Ciel_Debugの明示起動経路は設定とwhitelistの2テストで確認し、今回は起動していない。通常の`--dev`と検証用`--dev --minecraft`の使い分けは[実行設定](../operations/local-runtime-ja.md)を参照する。
 
+ワタリテの世界APIでは `/actions` から取得した認識候補を卓との接続中だけ使う処理をソースに追加した。ローカルで世界API・音声の回帰テスト24件を確認し、開発用Whisperで[ワタリテの合成音声を比較](voice-results-ja.md#ワタリテの会話語彙)した。稼働中の会話サーバーへの配布と人のマイクでの確認は残っている。
+
 ゲームprofileの`speech_vocabulary`をリンク中だけWhisperへ追加する機構と35語を、`30722b8`のソースで開発agent・共有Cielの体へ反映した。unit806件・Node5件・能力結合が成功。実MCPで35語を読み取り、配布済みSTTへ保存済み合成音声を入力し、模擬リンク状態で適用35語→解除0語と「石のシャベル」の認識を確認。実利用者のマイク・実会話内のリンク切替の確認は未実施。合成8文の比較で改善は確認できなかった。[条件と未確認範囲](voice-results-ja.md#minecraft語彙の同一音声比較)を参照する。
 
 開発imageは`47a128389c0d771553f97807b11c857d80e9f3b03520744c05d93163425929a4`、共有bodyは`5d066b73b82195071a0a095deb492929d63662e7b02ffef202eb7060b0f51449`。対象7ファイルのコンテナ内指紋をローカルソースと照合。開発worker登録・開発/本番health 200を確認。本番会話agent・ワールド等のID/image/開始時刻を維持した。本番会話側へ語彙連携を有効化した確認ではない。証拠は開発サーバー`server/data/deployments/game-vocabulary-30722b8-v2/verification.json`と`smoke.json`、ローカル`.local/vocabulary-deployment-output.txt`・`.local/vocabulary-smoke.txt`。推論再現ログのruntime manifestは`6243cfb18e1461ebf3ade5ef4fe36b8fd8b782162dbe296099544151b484513e`。

@@ -4,6 +4,8 @@ from unittest.mock import patch
 from livekit import rtc
 from speech_vocabulary import terms, game_terms
 from whisper_stt import WhisperSTT
+from world_loop import WorldClient
+from world_voice import WorldVoice
 
 
 class VocabularyTests(unittest.IsolatedAsyncioTestCase):
@@ -14,6 +16,23 @@ class VocabularyTests(unittest.IsolatedAsyncioTestCase):
                        dict(terms=['a']*65),dict(terms=['x'*25]),dict(terms=['原木\n実行']),
                        dict(terms=[str(i)+'x'*20 for i in range(30)])):
             self.assertEqual(terms({**valid,**change}),())
+
+    async def test_world_terms_follow_the_table_connection(self):
+        world = WorldClient('http://example.invalid')
+        self.addAsyncCleanup(world.close)
+        voice = WorldVoice(world.url, '', None, world=world)
+        vocabulary = dict(version=1, language='ja', terms=['ワタリテ', 'リオ', 'リオ'])
+        actions = dict(actions=[], speech_vocabulary=vocabulary)
+        with patch.object(world, '_call', side_effect=[(200, actions), (200, actions), (200, {})]):
+            await world.actions()
+            self.assertEqual(world.speech_terms, ())
+            world.token = 'test-seat'
+            await world.actions()
+            self.assertEqual(voice.speech_terms(), ())
+            voice.ready = True
+            self.assertEqual(voice.speech_terms(), ('ワタリテ', 'リオ'))
+            await world.leave()
+            self.assertEqual(voice.speech_terms(), ())
 
     async def test_link_switch_disconnect_and_snapshot(self):
         game=Obj(linked=False,profile=dict(speech_vocabulary=dict(version=1,language='ja',terms=['原木'])))

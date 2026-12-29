@@ -672,11 +672,18 @@ async def entrypoint(ctx: JobContext) -> None:
     names = [k.name for k in book.known][:30] if book is not None else []   # 文字起こしのヒント（覚えている人の名前）
     import speech_vocabulary
     game = None
+    world = None
+
+    def game_vocabulary():
+        if world is not None and world.supported():
+            return world.speech_terms()
+        return speech_vocabulary.game_terms(game)
+
     session = AgentSession(llm=make_model(names), tts=irodori_tts.make() if VOICE == 'irodori' else None,
                            **({'conn_options': SessionConnectOptions(
                                llm_conn_options=agents.APIConnectOptions(timeout=models.LOCAL_TIMEOUT, max_retry=0))}
                               if models.is_local('mind') else {}),
-                           **(make_pipeline(names, vocabulary=lambda: speech_vocabulary.game_terms(game)) if PIPELINE else
+                           **(make_pipeline(names, vocabulary=game_vocabulary) if PIPELINE else
                               {'turn_detection': 'manual' if REALTIME else agents.NOT_GIVEN}),
                            # 読み上げる前の文字の変換は、絵文字を外すだけにする。既定の filter_markdown は、返事の頭の
                            # 感情の印「[happy]」をリンクの書きかけとみなし、返事を最後まで書き終えるまで読み上げに渡さなかった

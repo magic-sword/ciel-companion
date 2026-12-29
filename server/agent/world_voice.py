@@ -85,6 +85,9 @@ class WorldVoice:
     def supported(self) -> bool:
         return self.ready
 
+    def speech_terms(self) -> tuple[str, ...]:
+        return getattr(self.world, 'speech_terms', ()) if self.ready else ()
+
     def _trace(self, kind, **data):
         debug_log.record('world_loop', step=kind, **{k: v for k, v in data.items() if k != 'text'})
         if self.view is not None:

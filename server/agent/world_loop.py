@@ -16,6 +16,7 @@ import httpx
 import jsonschema
 
 import models
+import speech_vocabulary
 import world_workspace
 
 ROLE = 'mind'
@@ -135,6 +136,7 @@ class WorldClient:
         self.url = url.rstrip('/')
         self.join_key = join_key
         self.token = None
+        self.speech_terms = ()
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(40, connect=5), trust_env=False)
 
     async def _call(self, method, path, body=None, timeout=None):
@@ -161,6 +163,7 @@ class WorldClient:
         return r
 
     async def leave(self):
+        self.speech_terms = ()
         if self.token:
             await self._call('POST', '/leave')
             self.token = None
@@ -169,9 +172,11 @@ class WorldClient:
         return (await self._call('GET', '/observe'))[1]
 
     async def actions(self):
+        self.speech_terms = ()
         status, r = await self._call('GET', '/actions')
         if status != 200:
             raise RuntimeError('world actions unavailable')
+        self.speech_terms = speech_vocabulary.terms(r.get('speech_vocabulary')) if self.token else ()
         return r['actions']
 
     async def act(self, action, args):

@@ -42,7 +42,7 @@
 |---|---|
 | `GET /health` | 受け持ちの有無、ゲームに入っているか |
 | `GET /docs`（`/api.md`） | ゲームが書く説明書（Markdown）。進め方、操作の一覧と引数、出来事、確かめられる述語、作業場 |
-| `GET /actions` | 操作の一覧のデータ（名前・調べる操作か・引数の名前と型）。呼ぶ側が決定の形を、操作名の閉じた選択肢にするため |
+| `GET /actions` | 操作の一覧のデータ（名前・調べる操作か・引数の名前と型）。呼ぶ側が決定の形を、操作名の閉じた選択肢にするため。任意の `speech_vocabulary`（`version: 1`・`language: ja`・`terms`）を添えると、接続中にWhisperの認識候補へ加える |
 | `POST /join`・`POST /leave` | 受け持つ・返す。`/join`の本文`{"exclude": ["obtainItem"]}`で、その受け持ちで使わない操作を外せる（`/actions`・`/docs`・技の中の操作も外れる）。`WORLD_IDLE_MS`（既定120秒）呼ばれなければ返したことにする。返すと体の操作を止め、その場で待つ |
 | `GET /observe` | 今の様子（今の`game://state`と同じ要約、体の命令の状態、ワールドID、博士の居場所`owner_seen`、博士が指した物、直前の操作の結果、出来事の番号）。近くの人の一覧は16ブロックで切るので、博士の居場所は見えていれば距離によらず別に出す |
 | `POST /act` | 操作を1つ。`{"action": "collectBlocks", "args": ["oak_log", 8]}`か`{"command": "!collectBlocks(\"oak_log\", 8)"}`。`wait_ms`（120秒まで）で終わりを待てる |
