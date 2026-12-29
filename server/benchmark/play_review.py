@@ -1,0 +1,80 @@
+"""Export an editing index from play/loop logs, without prompts or generated code."""
+import argparse
+import json
+from collections import Counter
+from pathlib import Path
+
+
+def review(trace: Path):
+    rounds = []
+    start = None
+    with trace.open(encoding="utf-8") as stream:
+        for line, raw in enumerate(stream, 1):
+            if not raw.strip():
+                continue
+            e = json.loads(raw)
+            if start is None:
+                start = e["t"]
+            kind = e["kind"]
+            if kind == "model_request" and e.get("purpose") != "reflect" and rounds:
+                rounds[-1]["requests"] += 1
+            if kind not in {"play", "decision", "skill", "skill_written", "world_refused",
+                            "reflect", "reflect_timeout", "reflect_unreadable"}:
+                continue
+            if kind == "play" or not rounds:
+                rounds.append({"opening": [], "choices": Counter(), "events": [], "requests": 0})
+            row = rounds[-1]
+            event = {"line": line, "seconds": round(e["t"] - start, 3), "kind": kind}
+            if kind == "decision":
+                choice = e["do"]
+                label = choice.get("action") or choice["kind"]
+                if choice["kind"] == "skill":
+                    label = "skill:" + choice["name"]
+                args = choice.get("args")
+                if label in {"craftRecipe", "collectBlocks", "obtainItem"} and isinstance(args, list) and args:
+                    label += ":" + str(args[0])
+                event["choice"] = label
+                row["choices"][label] += 1
+                if len(row["opening"]) < 2:
+                    row["opening"].append(label)
+            else:
+                for key in ("name", "ok", "added", "changed", "downgraded"):
+                    if key in e:
+                        event[key] = e[key]
+            row["events"].append(event)
+    return rounds
+
+
+def export(root: Path):
+    report = json.loads((root / "report.json").read_text(encoding="utf-8"))
+    m = report["manifest"]
+    if m["mode"] not in {"play", "loop"}:
+        raise ValueError("Expected play or loop report")
+    index = {k: m.get(k) for k in ("mode", "policy", "model_id", "source_sha256",
+                                  "suite_sha256", "actions", "completion", "workspace",
+                                  "task_ids", "seeds", "body_blocked_actions", "play_conditions")}
+    if m["mode"] == "play":
+        index["rounds"] = review(root / "trace.jsonl")
+        play = m.get("play") or {}
+        index["matches_manifest"] = (
+            len(index["rounds"]) == play.get("rounds") and
+            sum(r["requests"] for r in index["rounds"]) == play.get("decisions"))
+    else:
+        index["trials"] = []
+        for trial in report["trials"]:
+            name = f"{trial['task']}-s{trial['seed']}-r{trial['repeat']}"
+            path = root / name / "trace.jsonl"
+            fields = ("status", "reason", "fixture_sha256", "time_to_goal_seconds", "budget")
+            index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
+                                    "rounds": review(path) if path.is_file() else None})
+    return index
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    result = export(args.root)
+    with args.output.open("x", encoding="utf-8") as out:
+        json.dump(result, out, indent=2, ensure_ascii=False)
