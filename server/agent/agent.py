@@ -877,6 +877,8 @@ async def entrypoint(ctx: JobContext) -> None:
                 world_voice.world_url(), world_instructions(agent.persona, agent.grown, memory), voice,
                 join_key=os.environ.get('CIEL_WORLD_JOIN_KEY') or None,
                 reflect_note=agent.persona.world_reflect_note, play_note=agent.persona.world_play_note,
+                play_style=os.environ.get('CIEL_PLAY_STYLE') or 'baseline',
+                play_instructions=agent.persona.world_autonomy,
                 # 振り返りで書いた、博士と話したくなる出来事は、中核の思い出へ
                 on_memory=lambda text: ciel_diary.add('ゲームで遊んだ', text, memory_kind='game_event', importance=4),
                 # 判断ループの今の様子をアプリへ（world_view.py、world.state）

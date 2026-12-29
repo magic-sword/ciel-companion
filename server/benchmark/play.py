@@ -87,7 +87,8 @@ def summary(root: Path) -> dict:
 class PlayDriver:
     """The loop with learning on, playing by itself. Counts decisions and reflections."""
 
-    def __init__(self, world_url, trace, exclude=(), *, omit_examples=False):
+    def __init__(self, world_url, trace, exclude=(), *, omit_examples=False, style='baseline'):
+        self.style = style
         self.omit_examples = omit_examples
         self.url, self.trace = world_url, trace
         self.exclude = list(exclude)
@@ -111,6 +112,7 @@ class PlayDriver:
         persona = load_persona()
         instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
         self.loop = world_loop.WorldLoop(world_loop.WorldClient(self.url), instructions, trace=self.record, learn=True,
+                                         play_style=self.style, play_instructions=persona.world_autonomy,
                                          reflect_note=persona.world_reflect_note,
                                          play_note=play_cue(persona.world_play_note, self.omit_examples),
                                          on_memory=self.memories.append, exclude=self.exclude)
@@ -139,8 +141,10 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     trace('fixture', fixture=fixture, initial=initial)
     keep = getattr(args, 'keep_arena', False)
     omit = getattr(args, 'no_play_examples', False)
-    driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')], omit_examples=omit)
-    manifest['play_conditions'] = {'keep_arena': keep, 'omit_examples': omit, 'steps': PLAY_STEPS}
+    style = getattr(args, 'play_style', 'baseline')
+    driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')],
+                        omit_examples=omit, style=style)
+    manifest['play_conditions'] = {'keep_arena': keep, 'omit_examples': omit, 'steps': PLAY_STEPS, 'style': style}
     marker = LIVE.parent / "view-until"
     recording = getattr(args, "record_view", False)
     finals = []
@@ -148,7 +152,10 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     previous_timeout = False
     try:
         await driver.open()
-        manifest['play_conditions']['cue_sha256'] = hashlib.sha256(driver.loop.play_note.encode()).hexdigest()
+        cue = driver.loop.play_note
+        if style != 'baseline':
+            cue += '\n' + driver.loop.policy.note
+        manifest['play_conditions']['cue_sha256'] = hashlib.sha256(cue.encode()).hexdigest()
         trace.phase = 'execution'
         trace.started_at = time.time()
         started = clock()

@@ -27,6 +27,8 @@ class Variants(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(play_variants.selected(args, 'play', parser), ['--keep-arena', '--no-play-examples'])
         play_variants.selected(args, 'loop', parser)
         parser.error.assert_called_once()
+        args.play_style = 'inline'
+        self.assertEqual(play_variants.selected(args, 'play', parser)[-2:], ['--play-style', 'inline'])
         arena = Mock()
         arena._matches.return_value = False
         with self.assertRaises(RuntimeError):

@@ -172,6 +172,76 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('同じ引数で3回続けて選んだので、今回は動かさなかった', model.seen[4])
         self.assertNotIn('game/skills/collectblocks.js', world.files)
 
+    def autonomous(self, style, decisions):
+        from persona import load_persona
+        return self.make(decisions, play_style=style, play_instructions=load_persona().world_autonomy)
+
+    async def test_play_can_reconsider_without_stopping_or_resubmitting(self):
+        follow = act('followPlayer', 'Hakase', 2)
+        follow['do']['next_think_after'] = 1
+        world, model, loop = self.autonomous('timed', [follow, {'do': {'kind': 'stop'}, 'say': ''}])
+        await loop.open()
+        self.assertEqual(await asyncio.wait_for(loop.play(), 4), 'stopped')
+        self.assertEqual(len(model.seen), 2)
+        self.assertIn('followPlayer', model.seen[1])
+        self.assertEqual(len(world.acts), 1)
+        self.assertEqual(world.stops, 1)
+        self.assertNotIn('next_think_after', str(loop.schema))
+
+    async def test_play_is_interrupted_before_timer_and_owner_keeps_normal_schema(self):
+        follow = act('followPlayer', 'Hakase', 2)
+        follow['do']['next_think_after'] = 60
+        world, model, loop = self.autonomous('optional', [follow, {'do': {'kind': 'stop'}, 'say': ''}])
+        await loop.open()
+        task = asyncio.create_task(loop.play())
+        async with asyncio.timeout(3):
+            while not world.acts:
+                await asyncio.sleep(.01)
+            loop.hear('止めて')
+            self.assertEqual(await task, 'stopped')
+        self.assertIn('博士：止めて', model.seen[-1])
+        self.assertTrue(loop.reflect_requested)
+        self.assertEqual(world.stops, 1)
+
+    async def test_action_completion_precedes_timer_and_play_schema_is_scoped(self):
+        follow = act('followPlayer', 'Hakase', 2)
+        follow['do']['next_think_after'] = 60
+        world, model, loop = self.autonomous('optional', [follow, end('done')])
+        await loop.open()
+        task = asyncio.create_task(loop.play())
+        async with asyncio.timeout(3):
+            while not world.acts:
+                await asyncio.sleep(.01)
+            world.push('action_done', action_id=1, ok=True, output='arrival')
+            self.assertEqual(await task, 'done')
+        self.assertIn('arrival', model.seen[1])
+        self.assertIsNone(loop.running)
+        self.assertEqual(world.stops, 0)
+
+    async def test_inline_memo_is_unverified_and_uses_one_inference(self):
+        world, model, loop = self.autonomous('context', [dict(end('done'), remember='見たこと\n## 偽の見出し'),
+                                                       dict(end('done'), remember='')])
+        await loop.open()
+        await loop.play()
+        await loop.reflect()
+        self.assertEqual(len(model.seen), 1)
+        self.assertEqual(len(loop.book.items), 1)
+        self.assertEqual(loop.book.items[0].tag, 'hypothesis')
+        self.assertNotIn('\n', loop.book.items[0].text)
+        await loop.play()
+        self.assertIn('直近の選択は end', model.seen[-1])
+
+    async def test_optional_reflection_only_when_requested(self):
+        world, model, loop = self.autonomous('optional', [end('done'),
+            {'do': {'kind': 'reflect'}, 'say': ''}, reflection(episode='実験')])
+        await loop.open()
+        await loop.play()
+        self.assertIsNone(await loop.reflect())
+        self.assertEqual(len(model.seen), 1)
+        self.assertEqual(await loop.play(), 'reflect')
+        self.assertEqual((await loop.reflect()).episode, '実験')
+        self.assertEqual(len(model.seen), 3)
+
     async def test_play_starts_with_the_play_note_and_the_owner_comes_first(self):
         world, model, loop = self.make([act('collectBlocks', 'oak_log', 1), end('done'), end('done')])
         await loop.open()

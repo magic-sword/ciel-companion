@@ -43,11 +43,13 @@ def play_settings() -> tuple[bool, float, int]:
 class WorldVoice:
     def __init__(self, url: str, instructions: str, mouth, *, join_key: str | None = None,
                  world=None, client=None, reflect_note: str = '', play_note: str = '', on_memory=None,
-                 play: tuple[bool, float, int] | None = None, learn: bool = True, view=None) -> None:
+                 play: tuple[bool, float, int] | None = None, learn: bool = True, view=None,
+                 play_style='baseline', play_instructions='') -> None:
         self.world = world or WorldClient(url, join_key=join_key)
         self.mouth = mouth
         self.view = view   # world_view.WorldView（アプリへ今の様子を送る。無ければ送らない）
         self.loop = WorldLoop(self.world, instructions, client=client, on_say=self._said, trace=self._trace,
+                              play_style=play_style, play_instructions=play_instructions,
                               learn=learn, reflect_note=reflect_note, play_note=play_note, on_memory=on_memory)
         self.play_on, self.play_idle, self.play_limit = play if play is not None else play_settings()
         self.played: dict[str, int] = {}   # 日付 → 遊びの決定の数

@@ -8,12 +8,17 @@ FLAGS = {
 
 
 def add_options(parser):
+    from world_play import STYLES
+    parser.add_argument('--play-style', choices=STYLES, default='baseline')
     for name, help_text in FLAGS.items():
         parser.add_argument('--' + name.replace('_', '-'), action='store_true', help=help_text)
 
 
 def selected(args, mode, parser):
     flags = ['--' + name.replace('_', '-') for name in FLAGS if getattr(args, name)]
+    style = getattr(args, 'play_style', 'baseline')
+    if style != 'baseline':
+        flags.extend(['--play-style', style])
     if flags and mode != 'play':
         parser.error('play variants require play')
     return flags

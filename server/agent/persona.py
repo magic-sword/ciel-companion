@@ -83,6 +83,7 @@ class Persona:
     # 博士ひとりの中核の記憶の、会話の終わりの振り返り（core_reflect.py。メモ・関係・好みを一度に）。段4
     core_reflect_instructions: str = ''
     world_play_note: str = ''
+    world_autonomy: str = ''
 
     @property
     def fingerprint(self) -> str:
@@ -101,7 +102,7 @@ class Persona:
              self.image_voice_instructions, self.image_caption_instructions, self.comment_instructions, self.stream_note, self.voice_warmup, self.voice_first_sentence, self.stt_vocabulary, self.reply_frame, self.continuation_experiment, self.continuation_chunk_experiment, self.continuation_memo_experiment,
              self.recall_note, self.memory_keys_instructions, self.recall_mind_instructions, self.recall_mind_ideas_instructions, self.idea_voice, self.thought_note,
              self.work_end_instructions,
-             self.world_loop_instructions, self.world_reflect_note, self.world_play_note, self.core_reflect_instructions,
+             self.world_loop_instructions, self.world_reflect_note, self.world_play_note, self.world_autonomy, self.core_reflect_instructions,
              hashlib.sha256(self.self_image.encode('ascii')).hexdigest()],
             ensure_ascii=False,
         )
@@ -129,8 +130,10 @@ def load_persona() -> Persona:
                 'research_instructions', 'research_voice_instructions', 'singing_voice_instructions', 'singing_feedback',
                 'mind_instructions', 'mind_people_instructions', 'tool_discovery_people_instructions', 'mind_brief_instructions', 'game_decide_instructions', 'tool_decide_instructions', 'tool_decide_state_instructions', 'tool_discovery_instructions', 'tasks_instructions',
                 'game_instructions', 'app_instructions', 'execution_instructions',
-                'image_voice_instructions', 'image_caption_instructions', 'comment_instructions', 'stream_note', 'voice_warmup', 'voice_first_sentence', 'stt_vocabulary', 'reply_frame', 'continuation_experiment', 'continuation_chunk_experiment', 'continuation_memo_experiment', 'recall_note', 'memory_keys_instructions', 'recall_mind_instructions', 'recall_mind_ideas_instructions', 'idea_voice', 'thought_note', 'work_end_instructions', 'world_loop_instructions', 'world_reflect_note', 'world_play_note', 'core_reflect_instructions'):
+                'image_voice_instructions', 'image_caption_instructions', 'comment_instructions', 'stream_note', 'voice_warmup', 'voice_first_sentence', 'stt_vocabulary', 'reply_frame', 'continuation_experiment', 'continuation_chunk_experiment', 'continuation_memo_experiment', 'recall_note', 'memory_keys_instructions', 'recall_mind_instructions', 'recall_mind_ideas_instructions', 'idea_voice', 'thought_note', 'work_end_instructions', 'world_loop_instructions', 'world_reflect_note', 'world_play_note', 'core_reflect_instructions', 'world_autonomy'):
         file_key = f'{key}_file'
+        if key == 'world_autonomy' and file_key not in config:
+            continue
         value = config.get(file_key)
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f'キャラクター設定 {path}: {file_key} には空でないファイルパスが必要です')

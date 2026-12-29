@@ -18,6 +18,7 @@ import jsonschema
 import models
 import speech_vocabulary
 import world_workspace
+from world_play import PlayPolicy
 from world_facts import describe, event_fact
 
 ROLE = 'mind'
@@ -242,7 +243,8 @@ class WorldLoop:
     """
 
     def __init__(self, world, instructions, *, client=None, on_say=None, trace=None, max_steps=30, clock=time.monotonic,
-                 learn=True, reflect_note='', play_note='', on_memory=None, exclude=(), coding=True):
+                 learn=True, reflect_note='', play_note='', on_memory=None, exclude=(), coding=True,
+                 play_style='baseline', play_instructions=''):
         self.world = world
         self.instructions = instructions
         self.client = client
@@ -266,6 +268,10 @@ class WorldLoop:
         self.learn = learn
         self.reflect_note = reflect_note
         self.play_note = play_note
+        self.policy = PlayPolicy(play_style, play_instructions)
+        self.playing = False
+        self.reflect_requested = True
+        self.memos = []
         self.on_memory = on_memory or (lambda text: None)
         self.book = world_workspace.Workbook()
         self.actions = []
@@ -306,6 +312,8 @@ class WorldLoop:
     def _reschema(self):
         self.schema = make_schema(self.actions, [s.name for s in self.book.skills], self.coding and self.book.available,
                                   getattr(self.world, 'predicates', None))
+        if self.playing:
+            self.policy.extend(self.schema, self.learn and self.book.available)
         self.format = response_format(self.schema)
 
     async def prepare(self):
@@ -397,6 +405,7 @@ class WorldLoop:
         stream = await client.chat.completions.create(**models.options(
             ROLE, model=models.model(ROLE), messages=messages, response_format=self.format,
             max_tokens=4000 if self.coding else 400, temperature=0.2, stream=True, stream_options={'include_usage': True}))
+        schema = self.schema  # The play schema may be released before the stream finishes.
         ready = asyncio.get_running_loop().create_future()
 
         async def consume():
@@ -407,7 +416,7 @@ class WorldLoop:
                         usage = chunk.usage
                     if chunk.choices and chunk.choices[0].delta.content:
                         text += chunk.choices[0].delta.content
-                        if not ready.done() and (d := early_do(text, self.schema)) is not None:
+                        if not ready.done() and (d := early_do(text, schema)) is not None:
                             self.trace('model_do', seconds=round(time.monotonic() - started, 3))
                             ready.set_result(d)
             finally:
@@ -416,12 +425,15 @@ class WorldLoop:
             self.trace('model_response', seconds=round(time.monotonic() - started, 3))
             self.history.append({'role': 'assistant', 'content': text})
             try:
-                decision = decode(text, self.schema)
+                decision = decode(text, schema)
             except (ValueError, jsonschema.ValidationError):
                 self.notes.append('決定の形が読めなかった。決まった形で一つ書き直す。')
                 if not ready.done():
                     ready.set_result(None)
                 return ''
+            memo = ' '.join(decision.get('remember', '').split())[:160]
+            if memo and self.playing and not self.inbox:
+                self.memos.append(memo)
             if not ready.done():
                 ready.set_result(decision['do'])
             return decision['say']
@@ -437,6 +449,11 @@ class WorldLoop:
         if say and say.strip():
             self.trace('say', text=say)
             self.on_say(say)
+
+    async def _watch(self, until, seconds):
+        reason = await self._wait(until, seconds)
+        if seconds is not None:
+            self.trace('play_wake', reason=reason, seconds=seconds)
 
     async def _do(self, d):
         kind = d['kind']
@@ -455,7 +472,7 @@ class WorldLoop:
             self.commands[r['action_id']] = command
             self.running = r['action_id']
             action = r['action_id']
-            await self._wait(lambda events: any(e.get('kind') == 'action_done' and e.get('action_id') == action for e in events))
+            await self._watch(lambda events: self.running != action, d.get('next_think_after'))
         elif kind == 'check':
             status, r = await self.world.check(d['predicate'], d['args'])
             self.trace('world_check', result=r)
@@ -479,9 +496,10 @@ class WorldLoop:
             await self._drain()
             self.notes.append('体は止まった。' if stopped else '体を止められなかった。')
         elif kind == 'wait':
-            await self._wait(lambda events: False, d['seconds'])
+            active = self.playing and (self.running is not None or self.running_skill is not None)
+            await self._wait(lambda events: active and self.running is None and self.running_skill is None, d['seconds'])
         elif kind == 'skill':
-            await self._skill(d['name'], d['args'])
+            await self._skill(d['name'], d['args'], d.get('next_think_after'))
         elif kind == 'read_skill':
             await self._read_skill(d['name'])
         elif kind == 'write_skill':
@@ -489,7 +507,7 @@ class WorldLoop:
         if kind != 'skill':
             self.skill_run = (None, 0)
 
-    async def _skill(self, name, args):
+    async def _skill(self, name, args, seconds=None):
         """作業場の技を動かし、終わり（skill_done）か博士の言葉まで待つ"""
         key = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
         last, times = self.skill_run
@@ -509,7 +527,7 @@ class WorldLoop:
         run_id = r['run_id']
         self.trace('skill', name=name, args=args, run_id=run_id)
         self.running_skill = (run_id, name)
-        await self._wait(lambda events: any(e.get('kind') == 'skill_done' and e.get('run_id') == run_id for e in events))
+        await self._watch(lambda events: self.running_skill is None, seconds)
 
     async def _read_skill(self, name):
         r = await self.world.workspace_read(world_workspace.skill_path(name))
@@ -552,17 +570,32 @@ class WorldLoop:
         while self.steps < (max_steps or self.max_steps):
             if not self.inbox and not self.notes and self.running is None and self.running_skill is None and self.last_end is not None:
                 return self.last_end[1]
+            if self.playing and (self.running is not None or self.running_skill is not None):
+                await self._drain()
             seen = await self.world.observe()
+            if self.playing and self.inbox:
+                return 'interrupted'
             d, rest = await self._decide(self._message(seen))
             self.steps += 1
             self.since_reflect += 1
             if d is None:
                 await rest
                 continue
+            if self.playing and self.inbox:
+                await rest
+                return 'interrupted'
             self.trace('decision', do=d)
+            if self.playing:
+                self.policy.recent.append(d.get('action') or d.get('name') or d['kind'])
+                if d['kind'] == 'reflect':
+                    await self._speak(rest)
+                    self.reflect_requested = True
+                    return 'reflect'
             if d['kind'] == 'end':
                 await self._speak(rest)
                 self.last_end = (time.time(), d['outcome'])
+                if self.playing:
+                    return d['outcome']
                 if self.running is not None:
                     # 動いている操作（ついて行くなど）は世界の側で続く。次は博士の言葉か、その終わりで起きる
                     action = self.running
@@ -589,10 +622,26 @@ class WorldLoop:
 
     async def play(self, max_steps=12):
         """博士の頼みが無い間、自分で選んだことを一回して end まで進める（長くても max_steps 回の決定で区切る）"""
+        if self.inbox and self.policy.timed:
+            return await self.run()
         self.last_end = None
         self.notes.append(self.play_note or '博士の頼みは今は無い。好きに遊んでよい。')
         self.trace('play')
-        return await self.run(max_steps)
+        if not self.policy.timed:
+            return await self.run(max_steps)
+        self.playing = True
+        self.reflect_requested = not self.policy.optional
+        self.notes.append(self.policy.cue())
+        self._reschema()
+        try:
+            result = await self.run(max_steps)
+        finally:
+            self.playing = False
+            self._reschema()
+        if self.inbox:
+            self.reflect_requested = True
+            return await self.run()
+        return result
 
     async def reflect(self):
         """区切りの振り返り。作業場と思い出を書き、会話の履歴を捨てて作業場から始め直す。
@@ -600,7 +649,7 @@ class WorldLoop:
         if self._rest is not None:
             await asyncio.gather(self._rest, return_exceptions=True)
         applied = None
-        if self.learn and self.book.available and self.since_reflect and self.history:
+        if self.reflect_requested and self.learn and self.book.available and self.since_reflect and self.history:
             schema = world_workspace.reflection_schema()
             message = 'SYSTEM: ' + (self.notes and '\n'.join(self.notes) + '\n\n' or '') + (self.reflect_note or '振り返る。')
             messages = [{'role': 'system', 'content': self.system}, *self.history, {'role': 'user', 'content': message}]
@@ -627,6 +676,14 @@ class WorldLoop:
                            places=applied.places, conflicts=applied.conflicts, memory=bool(applied.memory))
                 if applied.memory:
                     self.on_memory(applied.memory)
+        if self.learn and self.book.available and self.memos:
+            room = 6 - (applied.added if applied else 0)
+            additions = [{'topic': 'play', 'tag': 'hypothesis', 'text': text} for text in list(dict.fromkeys(self.memos))[:room]]
+            merged = world_workspace.merge(self.book, {'knowledge_add': additions}, proven=set())
+            await world_workspace.save(self.world, self.book, merged, evidence=[])
+            self.trace('play_memos', added=merged.added, conflicts=len(merged.conflicts))
+            self.memos.clear()
+        self.reflect_requested = True
         self.history, self.notes = [], []
         self.proven, self.evidence = set(), []
         self.since_reflect = 0
