@@ -89,6 +89,14 @@ Minecraftでは、固定版Mindcraftの命令をそのまま操作として出�
 
 `action_accepted`・`action_started`・`action_done`（`ok`・`reason`・`output`。技の中の操作は`in_skill`付き）・`action_error`、`skill_started`・`skill_done`（`ok`・`result`・`error`・`line`・`logs`・`acts`・`seconds`・止めたときは`cancelled`）と、今の体の出来事（`hurt`・`died`・`owner_died`・`chat`・`night`・`day`・`weather`・`player_joined`・`player_left`・`base_set`・`built`・`spawned`・`disconnected`）、`body_message`。
 
+### Minecraftの採集報告
+
+`collectBlocks` が通常終了した場合、`action_done` と待ち合わせた `/act` の result に次の情報を添える。`ok` は従来通り命令の終了を示す。拒否・中断・置換を採集数0と数えない。
+
+- `collection` は対象 block、要求数 requested、Mindcraftが報告したブロック数 reported。status は報告数が要求通りなら complete、一部なら partial、0なら none。報告数を読めない場合は reported を null にし、道具不足や対象枯渇が明示されていれば blocked、それ以外は unknown。固定版の出力行に対応し、認識できた reason と必要な tool も添える。
+- `changed` は命令実行直前と直後の持ち物の個数差。空の辞書は変化なし、null は未確認。鉱石と原石など名前が異なる場合も変換せず、全品目の純増減を返す。同時に拾った物や消費も含み、遅れて拾った物は含まない。所持目標の達成には `/check` で対象の現在数を確認する。
+- 判断ループはゲーム側の `summary` で採集報告と持ち物の差、元の出力を同時に読む。技の `act` と履歴 trail にも collection を添える。技の changed は従来の観測差を予備に使う。
+
 ## 確かめ
 
 `inventory_at_least`・`near_position`・`near_player`（省くと持ち主）・`block_at`・`height_at_least`・`health_at_least`。見えない・読み込まれていない物は`unknown`で、成功にも失敗にも読み替えない。作業場に`verified`と書くときは`check_id`を添える（書き手の決まり。作業場は中身を検査しない）。

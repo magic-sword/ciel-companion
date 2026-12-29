@@ -8,6 +8,7 @@ import { BodyCommands } from '../src/body-command.js';
 import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
+import { collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { Workspace } from '../src/world/workspace.js';
 import { check } from '../src/world/checks.js';
@@ -104,6 +105,45 @@ test('an action runs as one body command and reports its output as events', asyn
     assert.deepEqual(e.json.events.map(x => x.kind), ['action_accepted', 'action_started', 'action_done']);
     assert.equal(e.json.events[2].action_id, r.json.action_id);
     assert.equal(e.json.next, e.json.events[2].seq);
+  } finally { w.close(); }
+});
+
+test('collection distinguishes tool failures, depleted blocks and incomplete evidence', () => {
+  const report = text => collectionReport(['gold_ore', 3], text);
+  assert.deepEqual(report("Action output:\nDon't have right tools to harvest gold_ore. It needs a iron_pickaxe or better."), {
+    block: 'gold_ore', requested: 3, reported: null, status: 'blocked', reason: 'missing_tool', tool: 'iron_pickaxe'
+  });
+  assert.deepEqual(report('No more gold_ore nearby to collect.\nCollected 1 gold_ore.'), {
+    block: 'gold_ore', requested: 3, reported: 1, status: 'partial', reason: 'no_nearby_block'
+  });
+  assert.equal(report('Collected 0 gold_ore.').status, 'none');
+  assert.equal(report('Collected 3 gold_ore.').status, 'complete');
+  for (const text of ['Collected 4 gold_ore.', 'Collected 3 iron_ore.', 'Collected 1 gold_ore.\nCollected 2 gold_ore.', '', null]) {
+    assert.equal(report(text).status, 'unknown');
+  }
+  assert.equal(inventoryDelta(null, {}), null);
+  assert.deepEqual(inventoryDelta({ torch: 1, raw_gold: 1 }, { raw_gold: 3 }), { torch: -1, raw_gold: 2 });
+});
+
+test('command, events and skills keep pickup evidence separate from block count', async () => {
+  const w = await setup({ run: async c => {
+    const output = 'Action output:\nCollected 1 gold_ore.';
+    return { ok: true, note: { output, collection: collectionReport(c.collection, output), changed: {} } };
+  }});
+  try {
+    await w.join();
+    const r = await w.call('POST', '/act', { command: '!collectBlocks("gold_ore", 1)', wait_ms: 2000 });
+    assert.equal(r.json.result.ok, true);
+    assert.equal(r.json.result.collection.status, 'complete');
+    assert.deepEqual(r.json.result.changed, {});
+    const [event] = await events(w, 'action_done');
+    assert.match(event.summary, /採集報告 1\/1。持ち物の増減：なし/);
+    const content = 'async function main() { return await act("collectBlocks", "gold_ore", 3); }';
+    await w.call('PUT', '/workspace/game/skills/ore.js', { content, base_version: null });
+    await w.call('POST', '/run', { skill: 'ore' });
+    const [done] = await events(w, 'skill_done');
+    assert.equal(done.result.collection.status, 'partial');
+    assert.deepEqual(done.trail[0].collection, done.result.collection);
   } finally { w.close(); }
 });
 

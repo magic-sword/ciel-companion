@@ -5,6 +5,7 @@
 import http from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/agent/commands/index.js';
+import { collectionSummary, inventoryDelta } from './collection.js';
 import { EventLog } from './events.js';
 import { check, PREDICATES } from './checks.js';
 import { allowedCommands } from './docs.js';
@@ -45,6 +46,11 @@ export class WorldSession {
     else if (type === 'done') {
       const result = { ok: Boolean(rest.ok), ...(rest.reason ? { reason: rest.reason } : {}), ...(rest.detail ? { detail: rest.detail } : {}),
         ...(rest.note?.output !== undefined ? { output: rest.note.output } : {}) };
+      if (result.ok && rest.note?.collection) {
+        result.collection = rest.note.collection;
+        result.changed = rest.note.changed ?? null;
+        result.summary = collectionSummary(id, result);
+      }
       this.results.set(id, result);
       if (this.results.size > 200) this.results.delete(this.results.keys().next().value);
       const inSkill = this.skillActs.get(id);
@@ -89,7 +95,7 @@ export function commandText(body, allowed) {
   if (!known) return { error: 'unknown_action', detail: name ?? text.slice(0, 40) };
   const parsed = parseCommandMessage(text);
   if (typeof parsed === 'string') return { error: 'bad_args', detail: parsed };
-  return { text, name, query: known.query };
+  return { text, name, query: known.query, collection: name === '!collectBlocks' ? parsed.args : null };
 }
 
 // deps: runner（MindcraftRunner）、bot()、observe()、references()、docs()、workspace、owner、world、
@@ -131,7 +137,7 @@ export function createWorldApi(deps) {
     if (!inSkill) stopSkill(s, '次の操作で止めた');
     const id = ++s.nextId;
     if (inSkill) s.skillActs.set(id, inSkill);
-    const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, scope: s.bodyScope });
+    const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, collection: cmd.collection, scope: s.bodyScope });
     if (inSkill) {
       await done;
       s.skillActs.delete(id);
@@ -173,15 +179,14 @@ export function createWorldApi(deps) {
     };
     // 持ち物の増減。操作が「終わった」と答えても、作れていないことがあるので、技はこれで確かめられる
     const inventory = () => { try { return { ...(deps.observe()?.inventory ?? {}) }; } catch { return {}; } };
-    const changed = (before, after) => Object.fromEntries([...new Set([...Object.keys(before), ...Object.keys(after)])]
-      .map(k => [k, (after[k] ?? 0) - (before[k] ?? 0)]).filter(([, d]) => d !== 0));
     const host = {
       act: async (action, args) => {
         if (s.skill?.id !== id) return { ok: false, error: 'stopped' };
         const before = inventory();
         const [status, r] = await act(s, { action, args }, { inSkill: id });
         if (status === 200 && r.query) return { ok: true, output: r.output };
-        if (status === 200) return note(action, args, { ok: Boolean(r.ok), output: r.output ?? '', changed: changed(before, inventory()), ...(r.reason ? { reason: r.reason } : {}) });
+        if (status === 200) return note(action, args, { ok: Boolean(r.ok), output: r.output ?? '', changed: r.changed ?? inventoryDelta(before, inventory()),
+          ...(r.collection ? { collection: r.collection } : {}), ...(r.reason ? { reason: r.reason } : {}) });
         return note(action, args, { ok: false, error: r.error, ...(r.detail ? { detail: r.detail } : {}) });
       },
       observe: () => deps.observe(),

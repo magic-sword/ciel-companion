@@ -1,5 +1,6 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
+import { collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
 import { ActionScope } from './action-scope.js';
 import { alignPlayerCollision } from '../player-physics.js';
@@ -324,7 +325,7 @@ export class MindcraftRunner extends BodyCommands {
     try {
       await this.ready;
       if (c.skill === 'pursue') return { ok: true, note: await this.pursue(c) };
-      if (c.skill === 'command') return { ok: true, note: { output: await this.command(c) } };
+      if (c.skill === 'command') return { ok: true, note: await this.command(c) };
       const note = await this.perform(c);
       return { ok: true, note };
     } catch (e) {
@@ -338,13 +339,20 @@ export class MindcraftRunner extends BodyCommands {
   }
 
   // One Mindcraft command sent through the world API (src/world/), already checked by the caller.
-  // Its text result is the observation; deciding what it means is left to the caller.
+  // Measure only this command's execution window, after the previous command has settled.
   async command(c) {
     if (!this.direct) throw new Failed('not_direct');
     this.agent.shut_up = false;
     this.activity(c, 'executing', c.args.text);
+    const bot = this.bot;
+    const before = c.collection && bot?.inventory ? inventory(bot) : null;
     const output = await executeCommand(this.agent, c.args.text);
-    return typeof output === 'string' ? output.slice(0, 4000) : output ?? '';
+    const note = { output: typeof output === 'string' ? output.slice(0, 4000) : output ?? '' };
+    if (c.collection) {
+      note.collection = collectionReport(c.collection, output);
+      note.changed = inventoryDelta(before, bot === this.bot && bot?.inventory ? inventory(bot) : null);
+    }
+    return note;
   }
 
   async perform(c) {
