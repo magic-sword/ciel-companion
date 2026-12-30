@@ -467,6 +467,34 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(choices, [dict(written=True, queued=True), dict(written=False, queued=False)])
 
+    async def test_existing_play_notes_do_not_use_up_the_next_rounds_allowance(self):
+        world, _, loop = self.autonomous('inline', [])
+        await loop.open()
+        known = [f'known {i}' for i in range(6)]
+        loop.memos.extend(known)
+        await loop.reflect()
+        merges = []
+        loop.trace = lambda kind, **data: merges.append(data) if kind == 'play_memos' else None
+        fresh = [f'fresh {i}' for i in range(7)]
+        loop.memos.extend([*known, fresh[0], *fresh])
+        await loop.reflect()
+        self.assertEqual([item.text for item in ws.parse_knowledge(world.files[ws.KNOWLEDGE])],
+                         [*known, *fresh[:6]])
+        self.assertEqual(merges, [dict(added=6, conflicts=0, duplicates=7, over_limit=1)])
+
+    async def test_reflection_and_inline_notes_share_six_new_entries(self):
+        additions = [dict(topic='play', text=f'note {i}', tag='hypothesis', check_id='') for i in range(5)]
+        world, model, loop = self.autonomous('inline', [
+            {'do': {'kind': 'reflect'}, 'say': '', 'remember': 'note 0'},
+            reflection(knowledge_add=additions)])
+        await loop.open()
+        self.assertEqual(await loop.play(), 'reflect')
+        loop.memos.extend(['first new note', 'over limit'])
+        await loop.reflect()
+        self.assertEqual([item.text for item in ws.parse_knowledge(world.files[ws.KNOWLEDGE])],
+                         [*(a['text'] for a in additions), 'first new note'])
+        self.assertEqual(len(model.seen), 2)
+
     async def test_optional_history_preserves_recent_decisions_but_clears_proof(self):
         world, model, loop = self.autonomous('inline', [dict(end('done'), remember='')])
         await loop.open()

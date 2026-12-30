@@ -125,7 +125,7 @@ def review(trace: Path):
             elif kind == "play_memo_choice":
                 event.update({key: e[key] for key in ("written", "queued") if isinstance(e.get(key), bool)})
             elif kind == "play_memos":
-                for key in ("added", "conflicts"):
+                for key in ("added", "conflicts", "duplicates", "over_limit"):
                     if type(e.get(key)) is int and e[key] >= 0:
                         event[key] = e[key]
             elif kind == "round_carry":
@@ -237,6 +237,29 @@ def play_choices(rounds):
         "preparation": sum(choices[label] for label in PREPARATION),
         "craft_targets": sorted({key.split(":", 1)[1] for key in choices if key.startswith(("craftRecipe:", "craftItems:"))}),
         "skill_choices": sum(n for key, n in choices.items() if key.startswith("skill:")),
+    }
+
+
+def memo_summary(rounds, play):
+    """Report observed events only. Queued text can be deduplicated or capped before merge."""
+    events = [event for row in rounds for event in row["events"]]
+    choices = [e for e in events if e["kind"] == "play_memo_choice"
+               and "written" in e and "queued" in e]
+    merges = [e for e in events if e["kind"] == "play_memos"]
+
+    def total(key):
+        if merges and all(key in e for e in merges):
+            return sum(e[key] for e in merges)
+        return None
+
+    return {
+        "requests": sum(row["requests"] for row in rounds),
+        "observed": len(choices),
+        "written": sum(e["written"] for e in choices) if choices else None,
+        "queued": sum(e["queued"] for e in choices) if choices else None,
+        "merges": len(merges),
+        **{key: total(key) for key in ("added", "conflicts", "duplicates", "over_limit")},
+        "final_knowledge": (play.get("workspace") or {}).get("knowledge"),
     }
 
 
@@ -417,6 +440,7 @@ def export(root: Path):
         index["direct_choices"] = play_choices(index["rounds"])
         index["activity"] = play_activity(root / "trace.jsonl", index["rounds"])
         play = m.get("play") or {}
+        index["memo_summary"] = memo_summary(index["rounds"], play)
         index["matches_manifest"] = (
             len(index["rounds"]) == play.get("rounds") and
             sum(r["requests"] for r in index["rounds"]) == play.get("decisions"))

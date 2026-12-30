@@ -877,11 +877,14 @@ class WorldLoop:
                 if applied.memory:
                     self.on_memory(applied.memory)
         if self.learn and self.book.available and self.memos:
-            room = 6 - (applied.added if applied else 0)
-            additions = [{'topic': 'play', 'tag': 'hypothesis', 'text': text} for text in list(dict.fromkeys(self.memos))[:room]]
+            room = world_workspace.MAX_ADDITIONS - (applied.added if applied else 0)
+            known = {item.text for item in self.book.items if item.topic == 'play'}
+            fresh = [text for text in dict.fromkeys(self.memos) if text not in known]
+            additions = [{'topic': 'play', 'tag': 'hypothesis', 'text': text} for text in fresh[:room]]
             merged = world_workspace.merge(self.book, {'knowledge_add': additions}, proven=set())
             await world_workspace.save(self.world, self.book, merged, evidence=[])
-            self.trace('play_memos', added=merged.added, conflicts=len(merged.conflicts))
+            self.trace('play_memos', added=merged.added, conflicts=len(merged.conflicts),
+                       duplicates=len(self.memos) - len(fresh), over_limit=max(0, len(fresh) - room))
             self.memos.clear()
         await self._restore_failed_skills()
         self.notes = []

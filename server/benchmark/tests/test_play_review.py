@@ -15,7 +15,7 @@ class ReviewTests(unittest.TestCase):
     def test_inline_memo_counts_stay_in_their_round_and_separate_from_reflection(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         rows = [dict(kind="play"), dict(kind="reflect", added=2),
-                dict(kind="play_memos", added=0, conflicts=1, text="private"),
+                dict(kind="play_memos", added=0, conflicts=1, duplicates=2, over_limit=1, text="private"),
                 dict(kind="play"), dict(kind="play_memos", added=3, conflicts=["private"]),
                 dict(kind="play_memo_choice", written=True, queued=False, text="private"),
                 dict(kind="play_memo_choice", written="private", queued=False)]
@@ -23,12 +23,43 @@ class ReviewTests(unittest.TestCase):
             "\n".join(json.dumps(dict(e, t=i)) for i, e in enumerate(rows)))
         rounds = export(self.root)["rounds"]
         self.assertEqual(rounds[0]["events"][-1],
-                         dict(kind="play_memos", line=3, seconds=2, added=0, conflicts=1))
+                         dict(kind="play_memos", line=3, seconds=2, added=0, conflicts=1, duplicates=2, over_limit=1))
         self.assertEqual(rounds[1]["events"][-3],
                          dict(kind="play_memos", line=5, seconds=4, added=3))
         self.assertEqual(rounds[1]["events"][-2],
                          dict(kind="play_memo_choice", line=6, seconds=5, written=True, queued=False))
         self.assertNotIn("private", json.dumps(rounds))
+
+    def test_memo_summary_distinguishes_missing_empty_and_merged_choices(self):
+        manifest = {"mode": "play", "play": {"workspace": {"knowledge": 3}}}
+        (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))
+        rows = [dict(kind="play"), dict(kind="model_request"), dict(kind="model_request")]
+
+        def summary():
+            (self.root / "trace.jsonl").write_text(
+                "\n".join(json.dumps(dict(e, t=i)) for i, e in enumerate(rows)))
+            result = export(self.root)["memo_summary"]
+            for key in ("duplicates", "over_limit", "conflicts"):
+                self.assertIsNone(result.pop(key))
+            return result
+
+        self.assertEqual(summary(), dict(requests=2, observed=0, written=None, queued=None,
+                                         merges=0, added=None, final_knowledge=3))
+        rows.append(dict(kind="play_memo_choice", written=False, queued=False))
+        self.assertEqual(summary(), dict(requests=2, observed=1, written=0, queued=0,
+                                         merges=0, added=None, final_knowledge=3))
+        rows.extend([dict(kind="play_memo_choice", written=True, queued=True),
+                     dict(kind="play_memos", added=0), dict(kind="model_request", purpose="reflect")])
+        self.assertEqual(summary(), dict(requests=2, observed=2, written=1, queued=1,
+                                         merges=1, added=0, final_knowledge=3))
+
+    def test_memo_merges_account_for_duplicates_limits_and_failed_writes(self):
+        from server.benchmark.play_review import memo_summary
+        events = [dict(kind="play_memos", added=1, duplicates=2, over_limit=0, conflicts=1),
+                  dict(kind="play_memos", added=6, duplicates=0, over_limit=2, conflicts=0)]
+        result = memo_summary([dict(events=events, requests=12)], {"workspace": {"knowledge": 6}})
+        self.assertEqual(result, dict(requests=12, observed=0, written=None, queued=None, merges=2,
+                                      added=7, duplicates=2, over_limit=2, conflicts=1, final_knowledge=6))
 
     def test_placement_followup_uses_next_decision_and_only_material_coordinates(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))

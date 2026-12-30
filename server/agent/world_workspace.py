@@ -25,6 +25,7 @@ EPISODES = 'world/EPISODES.jsonl'
 TAGS = ['verified', 'fact', 'mistake', 'hypothesis']
 CHANGE_TAGS = TAGS + ['refuted']
 MAX_ITEMS = 80          # 知識の項目の上限。超えたら refuted の古い物から外す
+MAX_ADDITIONS = 6     # 振り返りと遊びのメモを合わせた区切りごとの上限
 MAX_SKILLS = 30
 MAX_PLACES = 30
 SKILL_NAME = re.compile(r'^[a-z][a-z0-9_]{2,39}$')   # 世界の側（src/world/skills.js）と同じ
@@ -224,7 +225,7 @@ def reflection_schema() -> dict:
     return {
         'type': 'object',
         'properties': {
-            'knowledge_add': {'type': 'array', 'maxItems': 6, 'items': {
+            'knowledge_add': {'type': 'array', 'maxItems': MAX_ADDITIONS, 'items': {
                 'type': 'object',
                 'properties': {'topic': {'type': 'string'}, 'text': {'type': 'string'},
                                'tag': {'type': 'string', 'enum': TAGS}, 'check_id': {'type': 'string'}},
