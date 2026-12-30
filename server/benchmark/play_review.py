@@ -102,6 +102,7 @@ def review(trace: Path, *, workshop=False):
     start = None
     do_seconds = None
     previous_result = None
+    retained = None
     skill_operations = defaultdict(list)
     skill_sources = {}
     with trace.open(encoding="utf-8") as stream:
@@ -117,6 +118,10 @@ def review(trace: Path, *, workshop=False):
             do_seconds = e.get("seconds") if kind == "model_do" else None
             if kind == "model_request" and e.get("purpose") != "reflect" and rounds:
                 rounds[-1]["requests"] += 1
+            if workshop and kind == "arena_retained":
+                retained = (e.get("state") or {}).get("inventory")
+            if kind in ("fixture", "world_joined", "world_left"):
+                retained = None
             if kind in ("fixture", "world_joined", "world_left", "world_act", "skill"):
                 previous_result = None
             result = {}
@@ -185,7 +190,7 @@ def review(trace: Path, *, workshop=False):
                 event["action_id"] = e["action_id"]
             elif kind in ("collection", "craft", "placement"):
                 fields = ("status", "reason") + {
-                    "placement": ("item", "target", "before", "after"),
+                    "placement": ("item", "target", "before", "after", "opened_window"),
                     "collection": ("requested", "reported", "block", "tool", "protected_cells"),
                     "craft": ("requested", "reported", "item", "limiting", "quantity", "per_run"),
                 }[kind]
@@ -263,6 +268,16 @@ def review(trace: Path, *, workshop=False):
                     event["target"] = args
                 if isinstance(e.get("inventory_before"), dict):
                     event["inventory_before"] = {k: v for k, v in e["inventory_before"].items() if type(v) is int}
+                # A boundary snapshot and the next choice are not simultaneous.
+                # Keep both numbers for review, never infer a failed action from them.
+                if isinstance(retained, dict) and "inventory_before" in event:
+                    visible = event["inventory_before"]
+                    event["boundary_differences"] = {
+                        item: {"server": count, "seen": visible.get(item, 0)}
+                        for item, count in retained.items()
+                        if type(count) is int and count != visible.get(item, 0)
+                    }
+                retained = None
                 row["choices"][label] += 1
                 if len(row["opening"]) < 2:
                     row["opening"].append(label)
@@ -334,6 +349,8 @@ def workshop_summary(rounds, play):
         "placement_status": dict(Counter(e.get("status", "unknown") for e in reports)),
         "placed_items": dict(Counter(e.get("item") for e in placed)),
         "placed_cells": dict(Counter(e["workshop_cell"] for e in placed)),
+        "boundaries_checked": sum("boundary_differences" in e for e in choices),
+        "boundaries_different": sum(bool(e.get("boundary_differences")) for e in choices),
         "station_conflicts": sum(e.get("reason") == "occupied_station" for e in reports),
         "collections_with_exclusions": sum(e["kind"] == "collection" and bool(e.get("protected_cells"))
                                            for e in events),

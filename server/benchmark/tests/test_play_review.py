@@ -103,6 +103,22 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("wall_listed", other[0])
         self.assertNotIn("workshop_cell", other[2])
 
+    def test_inventory_boundary_only_pairs_the_first_choice_of_a_retained_workshop(self):
+        manifest = dict(mode="play", task_ids=["lab_workshop_stocked"])
+        (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))
+        retained = dict(kind="arena_retained", state=dict(inventory=dict(oak_planks=0, glass=8)))
+        choice = dict(kind="decision", do=dict(kind="wait"), inventory_before=dict(oak_planks=20, glass=8))
+        play = dict(kind="play")
+        rows = [play, retained, play, choice, choice, retained, play,
+                dict(choice, inventory_before=dict(glass=8)), retained, dict(kind="fixture", fixture={}), play, choice]
+        (self.root / "trace.jsonl").write_text(
+            "\n".join(json.dumps(dict(row, t=i)) for i, row in enumerate(rows)))
+        index = export(self.root)
+        summary = index["workshop_summary"]
+        self.assertEqual((summary["boundaries_checked"], summary["boundaries_different"]), (2, 1))
+        self.assertEqual(index["rounds"][1]["events"][1]["boundary_differences"],
+                         {"oak_planks": {"server": 0, "seen": 20}})
+
     def test_workshop_reports_do_not_require_or_imply_a_final_match(self):
         from server.benchmark.play_review import workshop_summary
         placed = dict(kind="placement", item="glass", status="placed", workshop_cell="outside")
