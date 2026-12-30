@@ -164,7 +164,7 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 上の2課題を `lab_drop_mined`・`lab_drop_mined_hidden` に替えると、草の下は石で、開始時に丸石は置かない。破壊対象はシエルが選ぶ。索引の `pickup_sample.nearby_drops` は体の観測に含まれるIDと座標がある落下物を記録する。判断に渡した範囲は `surroundings_before` で確認する。落下物の初回観測と次の動作直前の位置を同じエンティティIDで照合し、移動先、拾得、手持ち、完了判断を別々に確認する。`stone_drops` は開始地点から半径8マス以内の丸石の落下物エンティティ数。
 
-専用環境の `world --task lab_drop_descent --task lab_drop_touch --seed 7101 --blocked-action '!obtainItem' --blocked-action '!collectBlocks' --run-seconds 600` では足元の草の下 (0.13,62,0.88) に丸石1個を置く。待機時の自動回収を止め、座標移動（許容距離1）または `useOn("hand", "item")` を1回だけ実行する。完了直後の手持ち `arrival_inventory`、拾得通知、終了時の位置と手持ちを照合する。
+専用環境の `world --task lab_drop_descent --task lab_drop_touch --seed 7101 --blocked-action '!obtainItem' --blocked-action '!collectBlocks' --run-seconds 600` では足元の草の下 (0.2,62,0.8) に丸石1個を置き、準備中に0.6秒後も残ることを確認する。達成条件は y=62 への下降、タグ付き落下物の消失、手持ちの丸石1個増加のすべて。待機時の自動回収を止め、座標移動（許容距離1）または `useOn("hand", "item")` を1回だけ実行する。完了直後の手持ち `arrival_inventory`、拾得通知、終了時の位置と手持ちを照合する。
 
 丸石の入手先に関する仮説は専用環境の `loop --task lab_cobblestone --seed 7201 --workspace empty --workspace-scope game --actions assisted-items --blocked-action '!obtainItem' --run-seconds 600` と、workspace だけを `spontaneous-workshop-97-recent97` に替えた条件で比べる。さらに両条件に `--blocked-action '!collectBlocks'` を加え、採掘先を選ぶ操作を分けて観測する。石のつるはしを持ち、地表に石炭・鉄鉱石を各1個置く。60秒以内の丸石3個の達成と別に、初手、鉱石への寄り道、石炭・鉄の原石の増減を確認する。 索引の `stone_break_reports` は操作結果の定型文にある石の破壊報告、`cobblestone_counts` は独立観測の初回と個数変化時の記録。報告がない操作でも手持ちは増えうる。
 

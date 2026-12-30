@@ -1,5 +1,6 @@
 """Opt-in controlled studies on the dedicated flat research level."""
 import re
+import time
 
 from .play import SNAPSHOTS
 from .play_variants import place_features
@@ -410,8 +411,8 @@ def drop_trial_client(base, hidden):
     return DropTrialClient
 
 
-# Resting coordinates selected after the first direct stone break in P101.
-UNDERFOOT = (0.13, 62, 0.88)
+# Keep the item inside the cell, away from the rounded edge of the observed drop.
+UNDERFOOT = (0.2, 62, 0.8)
 
 
 def place_drop(world, terrain):
@@ -430,6 +431,9 @@ def place_drop(world, terrain):
     world._write(f'summon minecraft:item {x} {y} {z} '
                  '{Tags:["lab_drop"],Item:{id:"minecraft:cobblestone",count:' + str(count) + '},PickupDelay:0s}')
     target = f'@e[type=item,tag=lab_drop,x={x},y={y},z={z},distance=..0.5,limit=1]'
+    if terrain == 'underfoot':
+        # A drop overlapping a wall can be pushed up into the player after spawning.
+        time.sleep(0.6)
     if world.scalar(f'data get entity {target} Item.count') != count:
         raise RuntimeError('Missing cobblestone drop')
 

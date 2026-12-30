@@ -521,6 +521,10 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('drop_action'):
+        item = task['item']
+        return (initial['drop_present'] and not current['drop_present'] and current['position'][1] == 62
+                and current['inventory'].get(item, 0) - initial['inventory'].get(item, 0) == task['count'])
     if task.get('surface_exit'):
         x, y, z = current['position']
         return (initial['position'][1] == 61 and y == 64 and current['grounded']

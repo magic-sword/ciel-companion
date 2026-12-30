@@ -458,8 +458,18 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         for task in tasks:
             world = Mock()
             world.scalar.return_value = 1
-            place_drop(world, task['drop_terrain'])
-            self.assertIn('0.13 62 0.88', world._write.call_args.args[0])
+            from unittest.mock import patch
+            from server.benchmark.world import achieved
+            from server.benchmark.mindcraft_tasks import progress
+            with patch('server.benchmark.lab.time.sleep'):
+                place_drop(world, task['drop_terrain'])
+            start = dict(drop_present=True, inventory={})
+            end = dict(drop_present=False, inventory={'cobblestone': 1}, position=[0.5, 62, 0.5])
+            self.assertTrue(achieved(task, start, end))
+            for bad in (dict(end, position=[0.5, 64, 0.5]), dict(end, inventory={}), dict(end, drop_present=True)):
+                self.assertFalse(achieved(task, start, bad))
+                self.assertEqual(progress(task, [], start, bad)['target'], 0)
+            self.assertIn('0.2 62 0.8', world._write.call_args.args[0])
             driver = WorldDriver('test', Mock())
             driver.act = AsyncMock()
             driver.call = AsyncMock(return_value=(200, dict(inventory={})))
@@ -469,7 +479,7 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                 await driver._play(task)
             driver.idle_pickup = False
             await driver._play(task)
-            expected = '!goToCoordinates(0.13, 62, 0.88, 1)' if task['drop_action'] == 'descent' else '!useOn("hand", "item")'
+            expected = '!goToCoordinates(0.2, 62, 0.8, 1)' if task['drop_action'] == 'descent' else '!useOn("hand", "item")'
             driver.act.assert_awaited_once_with(expected)
 
     def test_drop_fixture(self):
