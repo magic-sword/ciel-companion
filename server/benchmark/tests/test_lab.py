@@ -10,6 +10,16 @@ from server.benchmark.world import World
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
+    def test_gate_argument_conditions_differ_only_in_declaration_feedback(self):
+        from server.benchmark.lab import GATE_CALL, gate_call_record
+        control = gate_call_record(GATE_CALL, [], False)
+        self.assertIn('pillar_x=3', control)
+        self.assertEqual(control, gate_call_record(GATE_CALL, list(GATE_CALL), True))
+        note = gate_call_record(GATE_CALL, ['pillar_x'], True)
+        self.assertTrue(note.startswith(control))
+        self.assertNotIn('pillar_x', note[len(control):])
+        self.assertIn('beam_width', note[len(control):])
+
     def test_alignment_uses_only_observed_lines_at_the_same_height(self):
         from server.benchmark.lab import placement_alignment
         def cell(x, y, z, status="placed"):
@@ -75,16 +85,24 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             validate_lab(args, [hidden])
         revision = "e0cb7066e4a69a62cedba973cdb3eff1ef672e5bd63ebc8373d1d2c81030dfd0"
         name = "stone_brick_gate"
-        for task in (shown, hidden):
+        from server.benchmark.lab import GATE_CALL, gate_call_record
+        control = tasks["lab_gate_retry_args_control"]
+        note = tasks["lab_gate_retry_args_note"]
+        self.assertEqual(dict(control, id=note["id"], gate_view="args_note"), note)
+        for task in (shown, hidden, control, note):
             trail = [dict(placement=dict(status="placed"))] * 4 + [
                 dict(placement=dict(status="not_placed", reason="no_support"))] * 3
             event = dict(kind="skill_done", observation_note="miss", placement_review=dict(missing=3), trail=trail)
             class Client:
                 async def events(self, after, wait_ms):
                     return dict(events=[event.copy()])
-            client = Client if task is shown else gate_trial_client(Client, "hidden")
+            if task in (control, note):
+                for j, step in enumerate(trail):
+                    trail[j] = dict(placement=dict(step["placement"], target=[j, 0, 0]))
+                event["operation_digest"] = "未設置" * 3 + "".join(str((j, 0, 0)) for j in range(4))
+            client = gate_trial_client(Client, "hidden") if task is hidden else Client
             done = (await client().events(0, 0))["events"][0]
-            self.assertEqual("observation_note" in done, task is shown)
+            self.assertEqual("observation_note" in done, task is not hidden)
             self.assertEqual(done["trail"], trail)
             sample = dict(acts=7, before=task["inventory"], after=dict(stone_bricks=3),
                           reported="門の建設完了", observation_note=done.get("observation_note"))
@@ -95,7 +113,12 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                 _skill=AsyncMock(side_effect=lambda *_: driver.record("world_event", event=done)))
             driver._run = AsyncMock()
             await driver._gate_trial(task)
-            driver.loop._skill.assert_awaited_once_with(name, {})
+            if task in (control, note):
+                driver.loop._skill.assert_awaited_once_with(name, GATE_CALL)
+                self.assertEqual(driver.loop.notes, [gate_call_record(GATE_CALL, [], task is note)])
+            else:
+                driver.loop._skill.assert_awaited_once_with(name, {})
+                self.assertFalse(driver.loop.notes)
             driver.loop.hear.assert_called_once_with(task["prompt"])
             driver._run.assert_awaited_once()
             sample["after"] = {}

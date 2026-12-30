@@ -723,12 +723,14 @@ class LoopDriver:
             raise ValueError('Unexpected gate script version')
         self.loop.notes.clear()
         self.last_skill = {}
-        await self.loop._skill(name, {})
+        from .lab import (ARG_VIEWS, COMPACT_VIEWS, GATE_CALL, MASKED_VIEWS, PLACEMENT_FIELDS,
+                          gate_call_record, placement_alignment)
+        view = task['gate_view']
+        args = GATE_CALL.copy() if view in ARG_VIEWS else {}
+        await self.loop._skill(name, args)
         if not self.loop.skill_examples:
             raise ValueError('Missing gate execution')
         skill, version, sample = self.loop.skill_examples[-1]
-        from .lab import COMPACT_VIEWS, MASKED_VIEWS, PLACEMENT_FIELDS, placement_alignment
-        view = task['gate_view']
         digest = self.last_skill.get('operation_digest') or ''
         placements = [step.get('placement', {}) for step in self.last_skill.get('trail', [])]
         alignment = placement_alignment(self.last_skill['trail']) if view == 'alignment' else ''
@@ -746,6 +748,10 @@ class LoopDriver:
                 or digest.endswith(PLACEMENT_FIELDS) != (view == 'status')
                 or bool(sample.get('observation_note')) != (view != 'hidden')):
             raise ValueError('Unexpected gate execution')
+        if view in ARG_VIEWS:
+            if script['args'] or args != GATE_CALL:
+                raise ValueError('Unexpected gate argument declaration or call')
+            self.loop.notes.append(gate_call_record(args, script['args'], view == 'args_note'))
         self.trace('gate_sample', version=version, shown=view != 'hidden', view=view)
         self.loop.hear(task['prompt'])
         await self._run()

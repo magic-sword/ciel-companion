@@ -5,7 +5,10 @@ from .play import SNAPSHOTS
 from .play_variants import place_features
 
 
-MASKED_VIEWS = ('masked', 'alignment')
+# Arguments Ciel used on the frozen, parameterless skill in P58.
+GATE_CALL = dict(pillar_x=3, base_y=64, z1=1, z2=-1, height=2, beam_width=3)
+ARG_VIEWS = ('args_control', 'args_note')
+MASKED_VIEWS = ('masked', 'alignment', *ARG_VIEWS)
 COMPACT_VIEWS = ('compact', 'status', *MASKED_VIEWS)
 
 
@@ -152,6 +155,14 @@ def validate_lab(args, tasks):
                 or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.save_workspace)
                 or args.save_workspace == 'empty' or (SNAPSHOTS / args.save_workspace).exists()):
             raise ValueError('Save a single lab loop trial under a fresh name')
+
+
+def gate_call_record(args, declared, explain):
+    text = '今回の技に渡した引数：' + '、'.join(f'{k}={v}' for k, v in args.items()) + '。'
+    extra = [k for k in args if k not in declared]
+    if explain and extra:
+        text += 'この版の技の引数欄に ' + ', '.join(extra) + ' の宣言はない。'
+    return text
 
 
 def placement_alignment(steps):
