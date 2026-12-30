@@ -7,6 +7,26 @@ import { parseCommand } from '../src/protocol.js';
 import minecraftData from 'minecraft-data';
 import { collectBlock } from '../src/vendor/mindcraft/src/agent/library/skills.js';
 
+test('direct vertical digging stops before bedrock and preserves earlier failures', async () => {
+  const runner = new MindcraftRunner(() => {}, null);
+  runner.direct = true;
+  runner.interrupt = () => {};
+  let calls = 0, message = 'Dug down 3 blocks.';
+  runner.agent = { actions: { runAction: async () => { calls++; return { message }; } } };
+  runner.bot = { entity: { position: new Vec3(0.5, 64, 0.5) }, game: { minY: -64 },
+    blockAt: p => ({ name: p.y === 60 ? 'bedrock' : 'stone' }) };
+  const dig = () => runner.execute({ skill: 'command', args: { text: '!digDown(30)' }, digDown: 30, token: {} });
+  const result = await dig();
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'bedrock');
+  assert.match(result.note.output, /limit: 3/);
+  message = 'Failed to dig block';
+  assert.equal((await dig()).note.output, message);
+  runner.bot.entity.position.y = 61;
+  assert.match((await dig()).note.output, /limit: 0/);
+  assert.equal(calls, 2);
+});
+
 test('binding a conversation resets native game history and remembered places',async()=>{
   const runner=new MindcraftRunner(()=>{},null);
   runner.agent={name:'SessionTest',history:{turns:[{content:'previous owner'}]},

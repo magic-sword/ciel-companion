@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import pf from 'mineflayer-pathfinder';
 import { Vec3 } from 'vec3';
-import { syncDirectDig } from '../src/world/dig-sync.js';
+import { depthBeforeBedrock, syncDirectDig } from '../src/world/dig-sync.js';
 import { BodyCommands } from '../src/body-command.js';
 import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
@@ -379,6 +379,25 @@ test('only the direct drop on a clear level landing gets a closer approach once'
   bot.blockAt = () => ({ name: 'air' });
   assert.equal(await follow(drop), 1);
   assert.equal(command.dropSync.closer, 1);
+});
+
+test('only limit vertical digging when bedrock occurs within the requested loaded column', () => {
+  const cmd = commandText({ action: 'digDown', args: [30] }, allowedCommands([]));
+  assert.equal(cmd.digDown, 30);
+  let obstacle = 'stone';
+  const bot = { game: { minY: 60 }, entity: { position: new Vec3(0.5, 64.5, 0.5) },
+    blockAt(p) {
+      assert.ok(p.y >= 60);
+      if (p.y === 62 && !obstacle) return null;
+      return { name: p.y === 60 ? 'bedrock' : obstacle };
+    } };
+  assert.equal(depthBeforeBedrock(bot, 3), null);
+  assert.equal(depthBeforeBedrock(bot, 4), 3);
+  for (obstacle of ['water', 'lava', null])
+    assert.equal(depthBeforeBedrock(bot, cmd.digDown), null);
+  obstacle = 'stone';
+  bot.game.minY = 61;
+  assert.equal(depthBeforeBedrock(bot, Number.MAX_SAFE_INTEGER), null);
 });
 
 test('successful smelting waits only for the reported gain and releases listeners', async () => {

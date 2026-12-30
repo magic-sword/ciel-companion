@@ -1,6 +1,20 @@
 import pf from 'mineflayer-pathfinder';
 import { droppedItem } from './drops.js';
 
+// Bound a direct digDown by loaded terrain. Keep the upstream fluid and fall checks.
+export function depthBeforeBedrock(bot, requested) {
+  const feet = bot.entity.position.floored();
+  const minY = bot.game?.minY;
+  if (!Number.isSafeInteger(minY) || !Number.isSafeInteger(requested)) return null;
+  const limit = Math.min(requested, feet.y - minY);
+  for (let i = 1; i <= limit; i++) {
+    const block = bot.blockAt(feet.offset(0, -i, 0));
+    if (!block || block.name === 'water' || block.name === 'lava') break;
+    if (block.name === 'bedrock') return i - 1;
+  }
+  return null;
+}
+
 // Mineflayer predicts air before the server sends the dropped entity. Mindcraft's
 // in-reach path looks for nearby items immediately after dig() resolves.
 export function syncDirectDig(bot, current, limitMs = 350) {

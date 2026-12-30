@@ -6,7 +6,7 @@ import { awaitLastPickup, collectionReport, inventoryDelta } from '../world/coll
 import { BodyCommands } from '../body-command.js';
 import { protectCraftMaterials } from '../world/craft-route.js';
 import { awaitSmeltOutput, smeltShortage } from '../world/smelting.js';
-import { syncDirectDig } from '../world/dig-sync.js';
+import { depthBeforeBedrock, syncDirectDig } from '../world/dig-sync.js';
 import { ActionScope } from './action-scope.js';
 import { alignPlayerCollision } from '../player-physics.js';
 import { indexUniformSections } from '../search-palette.js';
@@ -375,6 +375,15 @@ export class MindcraftRunner extends BodyCommands {
     if (c.smelt) {
       const shortage = smeltShortage(bot, c.smelt);
       if (shortage) return { output: `Action output:\n${shortage}\nFurnace kept in inventory.\n` };
+    }
+    if (c.digDown) {
+      const depth = depthBeforeBedrock(bot, c.digDown);
+      if (depth !== null) {
+        const output = depth ? await executeCommand(this.agent, `!digDown(${depth})`) : '';
+        if (depth && !output?.includes(`Dug down ${depth} blocks.`))
+          return { output: output?.slice(0, 4000) ?? '' };
+        throw new Failed('bedrock', { output: `${output || 'Action output:'}\nStopped at bedrock. Requested depth: ${c.digDown}, limit: ${depth}.\n` });
+      }
     }
     const converted = c.craftItems && itemCraft(bot, c.craftItems, getItemCraftingRecipes);
     if (converted) c.craft = converted.craft;
