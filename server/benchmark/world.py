@@ -298,6 +298,10 @@ class World:
                 if not self._matches(cell, 'crafting_table'):
                     raise RuntimeError('Fixture workbench placement failed')
         self.station_probe = task.get('station_probe') if study else None
+        if self.station_probe == 'reasons':
+            self._write('setblock 1 74 1 minecraft:oak_planks')
+            if not self._matches((1, 74, 1), 'oak_planks'):
+                raise RuntimeError('Missing high support')
         if self.station_probe in DOOR_CASES:
             # Sealed floor, ceiling and sides leave a single entrance to a two-cell room.
             self._write('fill -5 63 -1 -2 66 1 minecraft:bedrock')
@@ -518,7 +522,13 @@ class World:
             if not self.scalar('execute if entity Bench_Owner', success=True):
                 raise RuntimeError('Fixture owner disconnected')
             result['target_position'] = [self.scalar(f'data get entity Bench_Owner Pos[{i}] 1000') / 1000 for i in range(3)]
-        if getattr(self, 'station_probe', None) in DOOR_CASES:
+        if getattr(self, 'station_probe', None) == 'reasons':
+            result['stair_placed'] = self._matches((2, 64, 0), 'oak_stairs')
+            result['supports_intact'] = (self._matches(PLAY_TABLES[0], 'crafting_table')
+                                         and self._matches((1, 74, 1), 'oak_planks'))
+            result['targets_clear'] = all(self._matches(cell, 'air')
+                                          for cell in ((2, 64, -1), (2, 67, -1), (1, 75, 1)))
+        elif getattr(self, 'station_probe', None) in DOOR_CASES:
             if self.station_probe == 'door_blocked':
                 result['planks_intact'] = all(self._matches((-2, y, 0), 'oak_planks') for y in (64, 65))
             result['open_door'] = (self._matches((-2, 64, 0), 'oak_door[half=lower,open=true]')
@@ -603,6 +613,10 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('station_probe') == 'reasons':
+        return (current.get('placement_reasons') == ['missing_item', 'no_support', 'no_build_route']
+                and current['stair_placed'] and current['supports_intact'] and current['targets_clear']
+                and current['inventory'] == dict(oak_stairs=0, oak_planks=1))
     if task.get('station_probe') in DOOR_CASES:
         if not current.get('door_attempted') or not current['room_clear']:
             return False

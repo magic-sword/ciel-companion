@@ -240,12 +240,17 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                     continue
                 seen_body.add(id(entry))
                 watch.event(entry,before)
+        reasons = task.get('station_probe') == 'reasons'
+        if reasons:
+            observed_reasons = getattr(driver, 'placement_reasons', None)
         door = task.get('station_probe') in DOOR_CASES
         door_attempted = door and driver.outcome == 'door_attempted'
         replay = task.get('station_probe') == 'replay'
         tower = replay or task.get('station_probe') in TOWER_CASES
         attempted = tower and driver.outcome == 'tower_attempted'
         current = await asyncio.to_thread(world.snapshot, task_items(task))
+        if reasons:
+            current['placement_reasons'] = observed_reasons
         if door:
             current['door_attempted'] = door_attempted
         if tower:
@@ -338,6 +343,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         if reason:
             if passed and task.get('surface_exit'):
                 reason = 'surface_verified'
+            elif passed and reasons:
+                reason = 'placement_reasons_verified'
             elif passed and door:
                 reason = {'door_remove': 'door_removed', 'door_pickup': 'door_recovered',
                           'door_blocked': 'planks_preserved'}.get(

@@ -375,6 +375,25 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, 'oak_planks'):
                 await driver._play(task)
 
+    async def test_placement_reasons_require_distinct_reports_and_server_state(self):
+        from server.benchmark.world import achieved
+        task = next(t for t in load_tasks() if t['id'] == 'lab_station_reasons')
+        initial = dict(inventory=task['inventory'])
+        driver = WorldDriver('test', Mock())
+        driver.call = AsyncMock(side_effect=[(200, initial), (200, dict(result=True))])
+        def miss(item, target, reason):
+            return dict(ok=True, placement=dict(status='not_placed', item=item, target=target, reason=reason))
+        driver.act = AsyncMock(side_effect=[
+            dict(placement=dict(status='placed')), miss('oak_stairs', [2, 64, -1], 'missing_item'),
+            miss('oak_planks', [2, 67, -1], 'no_support'), dict(ok=True),
+            miss('oak_planks', [1, 75, 1], 'no_build_route')])
+        await driver._play(task)
+        final = dict(placement_reasons=driver.placement_reasons, stair_placed=True, supports_intact=True,
+                     targets_clear=True, inventory=dict(oak_stairs=0, oak_planks=1))
+        self.assertTrue(achieved(task, initial, final))
+        self.assertFalse(achieved(task, initial, dict(final, targets_clear=False)))
+        self.assertFalse(achieved(task, initial, dict(final, placement_reasons=[None, 'no_support', None])))
+
     async def test_room_requires_verified_entry_or_explicit_preservation(self):
         from server.benchmark.world import DOOR_CASES, achieved
         tasks = {t['id']: t for t in load_tasks()}

@@ -49,15 +49,25 @@ export function protectBuildingRoutes(bot, current) {
       const { x, y, z } = after.position;
       changes.push({ target: [x, y, z], before: before.name, after: after.name });
     };
+    const search = result => {
+      if (pf.goal !== approach || pf.movements !== route) return;
+      start.route_search = { status: result.status, steps: result.path.length };
+    };
     pf.setMovements(route);
-    if (start) bot.on('blockUpdate', observe);
+    if (start) {
+      bot.on('blockUpdate', observe);
+      bot.on('path_update', search);
+    }
     try {
       return await go(approach, ...args);
     } catch (error) {
       if (start && error.name === 'NoPath') start.route_blocked = true;
       throw error;
     } finally {
-      if (start) bot.off('blockUpdate', observe);
+      if (start) {
+        bot.off('blockUpdate', observe);
+        bot.off('path_update', search);
+      }
       if (pf.goal === approach) pf.setGoal(null);
       if (pf.movements === route) pf.setMovements(original);
     }

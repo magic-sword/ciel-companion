@@ -473,6 +473,22 @@ class WorldDriver:
     async def _station_probe(self, task):
         from .world import TOWER_BASE, TOWER_TOP, TOWER_CASES, HIGH_TOP, DOOR_CASES, PLANK_RING, PLAY_TABLES
         case = task['station_probe']
+        if case == 'reasons':
+            stair = await self.act('!placeBlockAt("oak_stairs", 2, 64, 0)')
+            if stair.get('placement', {}).get('status') != 'placed':
+                raise RuntimeError('Failed to use the only stair')
+            reasons = []
+            for item, x, y, z in [('oak_stairs', 2, 64, -1), ('oak_planks', 2, 67, -1), ('oak_planks', 1, 75, 1)]:
+                if y == 75:
+                    # Already at the closest available foothold when searching for a higher one.
+                    await self.act('!goToCoordinates(1, 65, 1, 0)')
+                result = await self.act(f'!placeBlockAt("{item}", {x}, {y}, {z})')
+                report = result.get('placement', {})
+                if (result.get('ok') and report.get('target') == [x, y, z]
+                        and report.get('item') == item and report.get('status') == 'not_placed'):
+                    reasons.append(report.get('reason'))
+            self.placement_reasons = reasons
+            return
         if case in DOOR_CASES:
             return await self._door_probe(case)
         x, y, z = PLAY_TABLES[0]
