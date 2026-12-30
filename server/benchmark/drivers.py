@@ -347,7 +347,8 @@ class WorldDriver:
     it does not measure judgement. The same scorer decides success."""
     navigation_skill = 'command'
 
-    def __init__(self, world_url, trace, diagnostics=None, **_):
+    def __init__(self, world_url, trace, diagnostics=None, craft_items=False, **_):
+        self.craft_items = craft_items
         self.diagnostics = diagnostics
         self.url, self.trace = world_url.rstrip('/'), trace
         self.token = self.owner = None
@@ -379,6 +380,8 @@ class WorldDriver:
         # The scorer's own MCP check of the body may still be letting go of it.
         for _ in range(20):
             options = {'diagnostics': self.diagnostics} if self.diagnostics else None
+            if self.craft_items:
+                options = {**(options or {}), 'craft_items': True}
             status, joined = await self.call('POST', '/join', options)
             if status != 409:
                 break
@@ -386,6 +389,9 @@ class WorldDriver:
         if status != 200:
             raise RuntimeError('World API refused to join: ' + str(joined))
         self.token, self.owner = joined['token'], joined['owner']
+        if self.craft_items and joined.get('craft_items') is not True:
+            await self.close()
+            raise RuntimeError('World item quantity mode unavailable')
         if self.diagnostics and joined.get('diagnostics') != self.diagnostics:
             await self.close()
             raise RuntimeError('World diagnostics unavailable')
@@ -447,18 +453,27 @@ class WorldDriver:
         if task.get('recipe_query'):
             reply = await self.act('!getCraftingPlan("wooden_axe", 2)')
             output = reply.get('output', '')
-            expected = ['craftRecipe("stick", 1)', 'birch_planks ×2', 'stick ×4',
-                        'craftRecipe("wooden_axe", 2)', 'birch_planks ×6']
+            items = task.get('craft_items')
+            method = 'craftItems' if items else 'craftRecipe'
+            expected = [f'{method}("stick", {4 if items else 1})', 'birch_planks ×2', 'stick ×4',
+                        f'{method}("wooden_axe", 2)', 'birch_planks ×6']
             if (not reply.get('query') or not all(s in output for s in expected)
                     or 'oak_log' in output or 'obtainItem' in output):
                 raise RuntimeError(f'Unexpected recipe query: {reply}')
             status, seen = await self.call('GET', '/observe')
             if status != 200 or seen.get('inventory') != task['inventory']:
                 raise RuntimeError('Inventory changed during the recipe query')
-            for command, delta in [('!craftRecipe("stick", 1)', {'birch_planks': -2, 'stick': 4}),
-                                   ('!craftRecipe("wooden_axe", 2)', {'birch_planks': -6, 'stick': -4, 'wooden_axe': 2})]:
+            for item, quantity, runs, delta in [
+                ('stick', 3, 1, {'birch_planks': -2, 'stick': 4}),
+                ('wooden_axe', 2, 2, {'birch_planks': -6, 'stick': -4, 'wooden_axe': 2}),
+            ]:
+                command = f'!{method}("{item}", {quantity if items else runs})'
                 result = await self.act(command)
-                if result.get('changed') != delta or (result.get('craft') or {}).get('status') != 'complete':
+                craft = result.get('craft') or {}
+                if items:
+                    await self.check_reuse(command, result['action_id'], 'done')
+                if (result.get('changed') != delta or craft.get('status') != 'complete'
+                        or craft.get('reported') != runs or (items and craft.get('quantity') != quantity)):
                     raise RuntimeError(f'Unexpected result for {command}: {result}')
             self.completed_at = time.time()
             return
@@ -572,7 +587,8 @@ class LoopDriver:
     The task prompt and stop prompt are the owner's words, as in the conversation mode."""
     navigation_skill = 'command'
 
-    def __init__(self, world_url, trace, exclude=(), diagnostics=None, drop_terrain=None, hide_drops=False, **_):
+    def __init__(self, world_url, trace, exclude=(), diagnostics=None, drop_terrain=None, hide_drops=False, craft_items=False, **_):
+        self.craft_items = craft_items
         self.drop_terrain = drop_terrain
         self.hide_drops = hide_drops
         self.diagnostics = diagnostics
@@ -633,7 +649,7 @@ class LoopDriver:
         # Skills it writes during a trial stay in that trial's copy.
         from .lab import drop_trial_client
         client_type = drop_trial_client(world_loop.WorldClient, self.hide_drops) if self.drop_terrain else world_loop.WorldClient
-        client = client_type(self.url, diagnostics=self.diagnostics)
+        client = client_type(self.url, diagnostics=self.diagnostics, craft_items=self.craft_items)
         self.loop = world_loop.WorldLoop(client, instructions, trace=self.record, learn=False,
                                          exclude=self.exclude)
         for _ in range(20):

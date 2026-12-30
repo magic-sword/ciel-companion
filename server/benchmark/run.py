@@ -452,6 +452,7 @@ async def run(args, *, clock=time.monotonic):
                             driver = driver_type(url=args.url,agent=args.agent,backend=args.backend,model_id=args.model_id,
                                                  debug_dir=args.debug_dir,trace=trace,world_url=args.world_url,
                                                  diagnostics=task.get('diagnostics'), exclude=ACTION_SETS[args.actions],
+                                                 craft_items=args.actions == 'assisted-items' or task.get('craft_items', False),
                                                  drop_terrain=task.get('drop_terrain'), hide_drops=task.get('hide_drops', False))
                             await driver.open()
                             # Startup preparation happens while binding, before the task clock starts.

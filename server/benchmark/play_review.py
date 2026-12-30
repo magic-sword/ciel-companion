@@ -73,7 +73,7 @@ def review(trace: Path):
                 event["action_id"] = e["action_id"]
             elif kind in ("collection", "craft"):
                 fields = ("requested", "reported", "status", "reason")
-                fields += ("block", "tool") if kind == "collection" else ("item", "limiting")
+                fields += ("block", "tool") if kind == "collection" else ("item", "limiting", "quantity", "per_run")
                 report = result[kind]
                 event.update({key: report[key] for key in fields if key in report})
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
@@ -90,7 +90,7 @@ def review(trace: Path):
                 if choice["kind"] == "skill":
                     label = "skill:" + choice["name"]
                 args = choice.get("args")
-                if label in {"craftRecipe", "collectBlocks", "obtainItem"} and isinstance(args, list) and args:
+                if label in {"craftRecipe", "craftItems", "collectBlocks", "obtainItem"} and isinstance(args, list) and args:
                     label += ":" + str(args[0])
                 event["choice"] = label
                 row["choices"][label] += 1
@@ -107,6 +107,7 @@ def review(trace: Path):
 PREPARATION = {
     "collectBlocks:oak_log", "craftRecipe:oak_planks", "craftRecipe:stick",
     "craftRecipe:crafting_table", "craftRecipe:wooden_pickaxe",
+    "craftItems:oak_planks", "craftItems:stick", "craftItems:crafting_table", "craftItems:wooden_pickaxe",
 }
 
 
@@ -118,7 +119,7 @@ def play_choices(rounds):
     return {
         "decisions": sum(choices.values()),
         "preparation": sum(choices[label] for label in PREPARATION),
-        "craft_targets": sorted(key.split(":", 1)[1] for key in choices if key.startswith("craftRecipe:")),
+        "craft_targets": sorted({key.split(":", 1)[1] for key in choices if key.startswith(("craftRecipe:", "craftItems:"))}),
         "skill_choices": sum(n for key, n in choices.items() if key.startswith("skill:")),
     }
 

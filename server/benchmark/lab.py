@@ -68,7 +68,9 @@ def study_tasks(tasks):
     birch = dict(axes, id='lab_allocate_birch', inventory={'birch_planks': 8}, milestones=['birch_planks', 'stick'])
     result += [birch, dict(birch, id='lab_recipe_query', modes=['world'], recipe_query=True,
                            budget={'seconds': 60}, prompt='')]
-    result.append(dict(result[-1], id='lab_search_range', search_range=True))
+    query = result[-1]
+    result.append(dict(query, id='lab_search_range', search_range=True))
+    result.append(dict(query, id='lab_craft_items', craft_items=True))
     for label, skill, item in [('01', 'craft_wooden_pickaxe', 'wooden_pickaxe'),
                                ('03', 'make_wooden_pickaxe', 'wooden_pickaxe'),
                                ('axe', 'make_wooden_axe', 'wooden_axe')]:

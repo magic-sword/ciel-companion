@@ -266,7 +266,7 @@ if __name__ == '__main__':
     ap.add_argument('--record-view', action='store_true', help='play: sample the dedicated bot camera once per second')
     ap.add_argument('--play-seconds',type=int,default=1800)
     play_variants.add_options(ap)
-    ap.add_argument('--actions',choices=['all','basic','assisted'],default='all',help='loop/play: assisted adds crafting plans to basic')
+    ap.add_argument('--actions',choices=['all','basic','assisted','assisted-items'],default='all',help='loop/play: assisted adds crafting plans to basic')
     ap.add_argument('--save-workspace',help='play or single lab loop: save a new workspace snapshot')
     ap.add_argument('--task',choices=[t['id'] for t in load_tasks()],action='append',help='May repeat; default gather_logs')
     ap.add_argument('--run',action='append',default=[],help='Pull only this result directory name; may repeat')

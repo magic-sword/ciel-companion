@@ -12,6 +12,10 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_quantity_choices_are_counted_like_recipe_runs(self):
+        self.assertEqual(play_choices([{'choices': {'craftItems:stick': 2, 'craftItems:wooden_axe': 1}}]),
+                         dict(decisions=3, preparation=2, craft_targets=['stick', 'wooden_axe'], skill_choices=0))
+
     def test_recipe_runs_and_item_delta_are_distinct_from_decisions(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         result = dict(kind="action_done", action_id=8, in_skill=3, summary="private", output="private",
