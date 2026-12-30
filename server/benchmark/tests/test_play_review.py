@@ -30,6 +30,25 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([e.get("version") for e in events], ["b"*64]*3 + ["a"*64, None])
         self.assertNotIn("private", json.dumps(events))
 
+    def test_gate_recovery_separates_setup_attempts_and_distinct_beam_placements(self):
+        from server.benchmark.play_review import gate_recovery
+        wall = dict(holes=[[3, 65, 1], [3, 66, 1], [3, 66, 0]])
+        def block(line, target, status="placed", after="stone_bricks"):
+            return dict(line=line, kind="placement", target=target, status=status, after=after)
+        rows = [dict(kind="skill_written", ok=True, rewrite=True), block(2, [3, 66, 0])]
+        rounds = [dict(events=rows)]
+        self.assertIsNone(gate_recovery(rounds, wall))
+        rows.append(dict(kind="gate_sample", line=3))
+        rounds.append(dict(events=[dict(kind="skill_read"), block(5, [3, 65, 1]),
+                                   block(6, [2, 66, 1]), block(7, [3, 66, 1]), block(8, [3, 66, 1]),
+                                   block(9, [3, 66, 0], "already_present"),
+                                   block(10, [3, 66, 0], after="dirt"), block(11, None)]))
+        self.assertEqual(gate_recovery(rounds, wall),
+                         dict(sample_line=3, skills={"read": 1}, beam_level_lines=[6, 7, 8, 9, 10],
+                              new_beam_cells=1))
+        rows.append(dict(kind="gate_sample", line=4))
+        self.assertIsNone(gate_recovery(rounds, wall))
+
     def test_gate_target_labels_do_not_count_already_present_as_new_construction(self):
         from server.benchmark.play_review import wall_placements
         wall = dict(holes=[[3, 66, 1]], passage=[[3, 64, 0]], original=[[3, 63, 1]])

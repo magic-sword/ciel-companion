@@ -291,6 +291,30 @@ def wall_placements(rounds, wall):
     return dict(counts) if counts else None
 
 
+def gate_recovery(rounds, wall):
+    """Locate beam-level actions after the fixed setup, independently of final scoring."""
+    if not rounds or not wall or not wall.get("holes"):
+        return None
+    events = [event for row in rounds for event in row["events"]]
+    samples = [i for i, e in enumerate(events) if e["kind"] == "gate_sample"]
+    if len(samples) != 1:
+        return None
+    boundary = samples[0]
+    later = events[boundary + 1:]
+    height = max(pos[1] for pos in wall["holes"])
+    attempts, placed = [], set()
+    for e in later:
+        target = e.get("target")
+        if (e["kind"] != "placement" or not isinstance(target, list) or len(target) != 3
+                or not all(type(n) is int for n in target) or target[1] != height):
+            continue
+        attempts.append(e["line"])
+        if e.get("status") == "placed" and e.get("after") == "stone_bricks" and target in wall["holes"]:
+            placed.add(tuple(target))
+    return dict(sample_line=events[boundary]["line"], skills=skill_activity([{"events": later}]),
+                beam_level_lines=attempts, new_beam_cells=len(placed))
+
+
 def export(root: Path):
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     m = report["manifest"]
@@ -314,8 +338,11 @@ def export(root: Path):
             path = root / name / "trace.jsonl"
             fields = ("status", "reason", "fixture_sha256", "time_to_goal_seconds", "budget")
             rounds = review(path) if path.is_file() else None
+            wall = (trial.get("fixture") or {}).get("wall")
+            recovery = gate_recovery(rounds, wall)
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
-                                    "placements": wall_placements(rounds, (trial.get("fixture") or {}).get("wall")),
+                                    "placements": wall_placements(rounds, wall),
+                                    **({"gate_recovery": recovery} if recovery else {}),
                                     "rounds": rounds, "skills": skill_activity(rounds) if rounds is not None else None})
     return index
 
