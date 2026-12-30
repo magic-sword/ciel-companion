@@ -484,6 +484,28 @@ class WorldDriver:
             else:
                 raise RuntimeError('Recipe fixture not visible to the body')
         if task.get('station_probe'):
+            if task['station_probe'] in ('ring', 'above'):
+                from .world import PLANK_RING
+                cells = PLANK_RING.copy()
+                if task['station_probe'] == 'above':
+                    cells.insert(12, (x, y + 1, z))
+                placed = 0
+                matches = True
+                for px, py, pz in cells:
+                    result = await self.act(f'!placeBlockAt("oak_planks", {px}, {py}, {pz})')
+                    report = result.get('placement', {})
+                    placed += report.get('status') == 'placed'
+                    status, obs = await self.call('GET', '/observe')
+                    if status != 200 or not isinstance(obs.get('inventory'), dict):
+                        raise RuntimeError('Missing inventory after plank placement')
+                    count = obs['inventory'].get('oak_planks', 0)
+                    self.trace('plank_count', target=[px, py, pz], placed=placed, seen=count,
+                               window=report.get('opened_window'))
+                    if count != task['inventory']['oak_planks'] - placed:
+                        matches = False
+                self.outcome = 'counts_verified' if matches else 'count_mismatch'
+                self.completed_at = time.time()
+                return
             if task['station_probe'] in ('collect', 'remove'):
                 placed = await self.act('!placeBlockAt("oak_planks", 2, 64, 1)')
                 if placed.get('placement', {}).get('status') != 'placed':

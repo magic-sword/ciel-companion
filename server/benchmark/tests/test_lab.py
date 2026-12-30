@@ -375,10 +375,39 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, 'oak_planks'):
                 await driver._play(task)
 
+    async def test_plank_ring_checks_counts_even_when_final_inventory_matches(self):
+        from server.benchmark.world import PLANK_RING, achieved
+        self.assertEqual(len(set(PLANK_RING)), 32)
+        tasks = {t['id']: t for t in load_tasks()}
+        for case in ('ring', 'above'):
+            task = tasks['lab_station_' + case]
+            for stale in (False, True):
+                driver = WorldDriver('test', Mock())
+                responses = [(200, dict(inventory=task['inventory'])), (200, dict(result=True))]
+                counts = list(range(31, -1, -1))
+                results = [dict(placement=dict(status='placed'))] * 32
+                if case == 'above':
+                    counts.insert(12, 20)
+                    results.insert(12, dict(placement=dict(status='not_placed')))
+                if stale:
+                    counts[17] = 20
+                driver.call = AsyncMock(side_effect=responses + [
+                    (200, dict(inventory=dict(oak_planks=n) if n else {})) for n in counts])
+                driver.act = AsyncMock(side_effect=results)
+                await driver._play(task)
+                self.assertEqual(driver.outcome, 'count_mismatch' if stale else 'counts_verified')
+                self.assertEqual(driver.act.await_count, len(counts))
+                if case == 'above':
+                    self.assertEqual(driver.act.await_args_list[12].args[0], '!placeBlockAt("oak_planks", 1, 65, 1)')
+            final = dict(inventory=dict(oak_planks=0), table_intact=True, ring_complete=True)
+            self.assertTrue(achieved(task, {}, final))
+            self.assertFalse(achieved(task, {}, dict(final, ring_complete=False)))
+            self.assertFalse(achieved(task, {}, dict(final, table_intact=False)))
+
     async def test_station_probes_require_preservation_and_next_action(self):
         from server.benchmark.world import achieved
         from server.benchmark.mindcraft_tasks import progress
-        tasks = [t for t in load_tasks() if t.get('station_probe')]
+        tasks = [t for t in load_tasks() if t.get('station_probe') in ('collect', 'remove', 'placement', 'fuel')]
         self.assertEqual(len(tasks), 4)
         validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), tasks)
         for task in tasks:

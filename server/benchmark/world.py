@@ -101,6 +101,9 @@ class Rcon:
 # Surface stations for the play study. The second is directly above a
 # legacy table below the bedrock boundary, outside our reset volume.
 PLAY_TABLES = ((1, 64, 1), (5, 64, 7))
+# Two layers around the starting position, all reachable without moving.
+PLANK_RING = [(x, y, z) for x in range(-2, 3) for z in range(-2, 3)
+              if max(abs(x), abs(z)) == 2 for y in (64, 65)]
 
 
 class World:
@@ -494,7 +497,12 @@ class World:
             if not self.scalar('execute if entity Bench_Owner', success=True):
                 raise RuntimeError('Fixture owner disconnected')
             result['target_position'] = [self.scalar(f'data get entity Bench_Owner Pos[{i}] 1000') / 1000 for i in range(3)]
-        if getattr(self, 'station_probe', None) in ('collect', 'remove'):
+        if getattr(self, 'station_probe', None) in ('ring', 'above'):
+            result['table_intact'] = self._matches(PLAY_TABLES[0], 'crafting_table')
+            result['ring_complete'] = all(self.scalar('execute ' + ' '.join(
+                f'if block {x} {y} {z} minecraft:oak_planks' for x, y, z in cells), success=True)
+                for cells in (PLANK_RING[:16], PLANK_RING[16:]))
+        elif getattr(self, 'station_probe', None) in ('collect', 'remove'):
             result['plank_intact'] = self._matches((2, 64, 1), 'oak_planks')
             result['plank_removed'] = self._matches((2, 64, 1), 'air')
             result['marker'] = self._matches((-1, 64, 1), 'dirt')
@@ -554,6 +562,8 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('station_probe') in ('ring', 'above'):
+        return current['table_intact'] and current['ring_complete'] and current['inventory']['oak_planks'] == 0
     if task.get('station_probe') in ('collect', 'remove'):
         remove = task['station_probe'] == 'remove'
         return (current['marker'] and current['plank_removed' if remove else 'plank_intact']

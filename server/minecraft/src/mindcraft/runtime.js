@@ -411,7 +411,7 @@ export class MindcraftRunner extends BodyCommands {
     if (converted) c.craft = converted.craft;
     const before = (c.collection || c.craft || c.smelt || c.breakAt || c.destination) && bot?.inventory ? inventory(bot) : null;
     const reserved = c.collection && this.placedBlocks?.reserve(c.collection[0]);
-    const previousWindow = c.smelt && bot?.currentWindow;
+    const previousWindow = bot?.currentWindow;
     let output;
     try {
       output = await executeCommand(this.agent, converted?.text ?? c.args.text);
@@ -437,6 +437,8 @@ export class MindcraftRunner extends BodyCommands {
     }
     if (c.placementStart) {
       note.placement = placementReport(bot === this.bot ? bot : null, c.placementStart, output);
+      if (bot === this.bot && bot?.currentWindow && bot.currentWindow !== previousWindow)
+        note.placement.opened_window = bot.currentWindow.type;
       this.placedBlocks?.record(note.placement);
     }
     if (c.collection) {
