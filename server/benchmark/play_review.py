@@ -25,6 +25,7 @@ PICKUP_EVENTS = {"pickup_dig", "pickup_place", "pickup_drop", "pickup_approach",
 def review(trace: Path):
     rounds = []
     start = None
+    skill_operations = defaultdict(list)
     with trace.open(encoding="utf-8") as stream:
         for line, raw in enumerate(stream, 1):
             if not raw.strip():
@@ -49,6 +50,7 @@ def review(trace: Path):
                 else:
                     continue
             elif kind == "world_joined":
+                skill_operations.clear()
                 if not isinstance(e.get("immediate_dig"), bool):
                     continue
             elif kind not in {"play", "decision", "world_continued", "world_already_done", "round_carry", "skill", "skill_read", "skill_written", "world_refused",
@@ -82,8 +84,15 @@ def review(trace: Path):
                     event["drop_sync"] = {k: sync[k] for k in ("appeared", "timeout", "cancelled", "ms", "closer") if k in sync}
                 if "in_skill" in result:
                     event["in_skill"] = result["in_skill"]
+                    if result["in_skill"] is not None:
+                        skill_operations[result["in_skill"]].append({"line": line, "kind": kind,
+                                                                    "status": report.get("status")})
             elif kind == "skill_done":
                 event.update(name=result.get("skill"), run_id=result.get("run_id"), ok=result.get("ok"))
+                # Script return and individual operation reports are independent of task success.
+                operations = skill_operations.pop(result.get("run_id"), [])
+                if operations:
+                    event["operations"] = operations
             elif kind == "decision":
                 choice = e["do"]
                 label = choice.get("action") or choice["kind"]
@@ -93,6 +102,8 @@ def review(trace: Path):
                 if label in {"craftRecipe", "craftItems", "collectBlocks", "obtainItem"} and isinstance(args, list) and args:
                     label += ":" + str(args[0])
                 event["choice"] = label
+                if isinstance(e.get("inventory_before"), dict):
+                    event["inventory_before"] = {k: v for k, v in e["inventory_before"].items() if type(v) is int}
                 row["choices"][label] += 1
                 if len(row["opening"]) < 2:
                     row["opening"].append(label)

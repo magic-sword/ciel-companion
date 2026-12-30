@@ -16,6 +16,28 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(play_choices([{'choices': {'craftItems:stick': 2, 'craftItems:wooden_axe': 1}}]),
                          dict(decisions=3, preparation=2, craft_targets=['stick', 'wooden_axe'], skill_choices=0))
 
+    def test_script_return_keeps_partial_operations_separate_across_rounds(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        def world(**event):
+            return dict(kind="world_event", event=event)
+
+        def craft(run):
+            return world(kind="action_done", in_skill=run, action_id=1, craft={"status": "partial"})
+
+        done = world(kind="skill_done", run_id=1, skill="make", ok=True, result="private")
+        rows = [dict(kind="play"), dict(kind="decision", do={"kind": "skill", "name": "make", "args": "private"},
+                                       inventory_before={"stick": 4, "other": "private"}),
+                craft(1), craft(2), dict(kind="play"), done, dict(kind="world_joined"), dict(done, event={
+                    "kind": "skill_done", "run_id": 2, "ok": True})]
+        (self.root / "trace.jsonl").write_text("\n".join(json.dumps(dict(row, t=i)) for i, row in enumerate(rows)))
+        index = export(self.root)
+        first, second = index["rounds"]
+        self.assertEqual(first["events"][1]["inventory_before"], {"stick": 4})
+        self.assertTrue(second["events"][1]["ok"])
+        self.assertEqual(second["events"][1]["operations"], [{"line": 3, "kind": "craft", "status": "partial"}])
+        self.assertNotIn("operations", second["events"][2])
+        self.assertNotIn("private", json.dumps(index))
+
     def test_recipe_runs_and_item_delta_are_distinct_from_decisions(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         result = dict(kind="action_done", action_id=8, in_skill=3, summary="private", output="private",
