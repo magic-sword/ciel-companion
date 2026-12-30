@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Vec3 } from 'vec3';
+import { syncDirectDig } from '../src/world/dig-sync.js';
 import { BodyCommands } from '../src/body-command.js';
 import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
@@ -183,6 +184,40 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     assert.equal(b.listenerCount('itemDrop'), 0);
     assert.equal(b.listenerCount('entityGone'), 0);
   } finally { w.close(); }
+});
+
+test('direct digs synchronize only matching drops and release listeners on every exit', async () => {
+  const controller = new AbortController();
+  const command = { collection: ['iron_ore', 3], token: controller };
+  const bot = Object.assign(new EventEmitter(), {
+    collectBlock: { targets: { empty: true } },
+    registry: { blocksByName: { iron_ore: { drops: [1] } }, items: { 1: { name: 'raw_iron' } } },
+    dig: async block => { if (block.error) throw Error('interrupted'); return 42; },
+  });
+  syncDirectDig(bot, () => command, 30);
+  const block = { name: 'iron_ore', position: new Vec3(12, 63, -16) };
+  const drop = (name, x) => bot.emit('itemDrop', { position: new Vec3(x, 63.5, -15.5),
+    getDroppedItem: () => ({ name }) });
+  const first = bot.dig(block);
+  drop('dirt', 12.5);
+  drop('raw_iron', 20);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(command.dropSync, undefined);
+  drop('raw_iron', 12.5);
+  assert.equal(await first, 42);
+  assert.equal(command.dropSync.appeared, 1);
+  await bot.dig(block);
+  assert.equal(command.dropSync.timeout, 1);
+  await assert.rejects(bot.dig({ ...block, error: true }), /interrupted/);
+  const last = bot.dig(block);
+  controller.abort();
+  await last;
+  assert.equal(command.dropSync.cancelled, 1);
+  assert.equal(bot.listenerCount('itemDrop'), 0);
+  assert.equal(bot.listenerCount('end'), 0);
+  bot.collectBlock.targets.empty = false;
+  await bot.dig(block);
+  assert.equal(command.dropSync.cancelled, 1);
 });
 
 test('last pickup follows inventory changes, handles cancellation and never credits a timeout', async () => {

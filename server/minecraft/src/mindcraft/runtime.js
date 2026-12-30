@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
+import { syncDirectDig } from '../world/dig-sync.js';
 import { ActionScope } from './action-scope.js';
 import { alignPlayerCollision } from '../player-physics.js';
 import { confirmedCrafting } from '../craft-sync.js';
@@ -151,6 +152,7 @@ export class MindcraftRunner extends BodyCommands {
     if (!bot) return;
     alignPlayerCollision(bot);
     confirmedCrafting(bot);
+    syncDirectDig(bot, () => this.bot === bot ? this.current : null);
     this.blocked = false;
     this.actionScope = new ActionScope(bot);
     bot.output = '';
@@ -352,6 +354,7 @@ export class MindcraftRunner extends BodyCommands {
     const note = { output: typeof output === 'string' ? output.slice(0, 4000) : output ?? '' };
     if (c.collection) {
       note.collection = collectionReport(c.collection, output);
+      if (c.dropSync) note.collection.drop_sync = c.dropSync;
       if (bot === this.bot && bot?.inventory) {
         const pickup = await awaitLastPickup(bot, before, note.collection, c.token.signal);
         if (pickup) note.collection.pickup = pickup;
