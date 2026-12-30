@@ -40,6 +40,27 @@ class PairedStudy(unittest.TestCase):
     def save(self, root, value):
         (root / 'report.json').write_text(json.dumps(value), encoding='utf8')
 
+    def test_fixed_replays_match_versions_and_fail_closed_on_inconsistent_evidence(self):
+        from server.benchmark.skill_replay import compare_replays
+        for root, version in [(self.b, 'a'*64), (self.c, 'b'*64)]:
+            rows = [dict(kind='skill', name='make', args={'count': 2}, run_id=1, version=version)]
+            for kind in ('skill_started', 'skill_done'):
+                rows.append(dict(kind='world_event', event=dict(kind=kind, skill='make', run_id=1,
+                                                                version=version, ok=True)))
+            path = root / 'task-s1-r0/trace.jsonl'
+            path.write_text('\n'.join(json.dumps(dict(r, phase='execution')) for r in rows))
+        self.right['trials'][0].update(status='failed', reason='no_progress')
+        self.save(self.c, self.right)
+        self.assertEqual(compare_replays(self.b, self.c)['regressions'], 1)
+        original = path.read_text()
+        for changed in (original.replace('b'*64, 'a'*64, 1), original.replace('"run_id": 1', '"run_id": 2', 1),
+                        original + '\n' + json.dumps(dict(kind='decision', phase='execution', do={'kind': 'end'})),
+                        original.replace('"count": 2', '"count": 1'),
+                        original.replace('skill_done', 'other')):
+            path.write_text(changed)
+            with self.assertRaises(ValueError):
+                compare_replays(self.b, self.c)
+
     def test_time_and_action_count_can_move_in_opposite_directions(self):
         report = compare([self.b], [self.c], self.play)
         self.assertEqual(report['warnings'], ['underground'])

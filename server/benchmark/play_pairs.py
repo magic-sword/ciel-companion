@@ -76,6 +76,17 @@ def arm(roots, expected, workspace):
     return trials, hashes.pop()
 
 
+def matched_trials(left, right):
+    if left.keys() != right.keys():
+        raise ValueError('Unpaired tasks, seeds or repeats')
+    for key, (before, lc) in left.items():
+        after, rc = right[key]
+        for field in ('fixture_sha256', 'fixture', 'initial', 'budget'):
+            if before[field] != after[field]:
+                raise ValueError(f'Mismatched {field}: {key}')
+        yield key, before, lc, after, rc
+
+
 def compare(empty, restored, play, *, frozen_snapshot=None):
     m = read(play / 'report.json')['manifest']
     if m['mode'] != 'play' or m['completion'] != 'complete' or m['workspace']['name'] != 'empty':
@@ -97,14 +108,8 @@ def compare(empty, restored, play, *, frozen_snapshot=None):
     if frozen_snapshot is not None:
         if empty_hash != hashlib.sha256(b'').hexdigest() or game_hash != digest(frozen_snapshot, game_only=True):
             raise ValueError('Evaluation workspaces do not match the frozen snapshot or empty baseline')
-    if b.keys() != c.keys():
-        raise ValueError('Unpaired tasks, seeds or repeats')
     pairs = []
-    for key, (left, lc) in b.items():
-        right, rc = c[key]
-        for field in ('fixture_sha256', 'fixture', 'initial', 'budget'):
-            if left[field] != right[field]:
-                raise ValueError(f'Mismatched {field}: {key}')
+    for key, left, lc, right, rc in matched_trials(b, c):
         outcome = ''.join(label for label, trial in [('B', left), ('C', right)]
                           if trial['status'] == 'passed') or 'neither'
         row = dict(task=key[0], seed=key[1], repeat=key[2], outcome=outcome)

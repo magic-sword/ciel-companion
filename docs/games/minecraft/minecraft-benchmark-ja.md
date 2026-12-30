@@ -160,6 +160,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 `world --task lab_craft_items --seed 7101 --blocked-action '!obtainItem'` は lab_recipe_query と同じ材料で追加個数を指定する。棒3本を希望して1回で4本、木の斧2本を希望して2回で2本を確認する。各操作の完了後に同じIDで再送し、再利用を確認する。loop・play の `--actions assisted-items` は assisted の直接製作だけを個数指定に替える比較用。参加時に対応を照合し、技の内部では個数指定と既存の回数指定の両方を扱う。実験間の比較では操作集合の違いを明記する。
 
+固定再生の比較は server から `python -m benchmark.skill_replay <基準の結果フォルダ> <比較する結果フォルダ>` を実行する。両方とも技の版を記録した loop の完了結果を使う。各試行で一度だけ技を実行し、受付・開始・終了の版と実行IDが一致し、双方で技名・引数・課題・配置・初期状態・時間制限・実行環境が対応することを確認する。条件が違うときは比較を中止する。regressions は成功から失敗、improvements は失敗から成功に変わった試行数。技の終了通知だけでは採点しない。
+
 `loop --task lab_replay_two_axes_oak --task lab_replay_two_axes_birch --actions assisted-items` は保存した技 craft_wooden_axe に count=2 を渡し、オークまたはシラカバの板材8個から木の斧2本を作れるかを確認する。同じ再生を lab_replay_two_axes_supplied ではオークの板材6枚と棒4本で試す。モデルの判断は挟まない。各90秒。技を自分で選んだかは同じ初期状態の lab_allocate_axe・lab_allocate_birch で別に調べる。
 
 `world --task lab_search_range --seed 7101 --blocked-action '!obtainItem'` は林なしの研究区画で原木を半径256、511の順に探し、どちらも未発見の通知が返ることを確認する。block_search.seconds は操作発行から完了通知受信まで。続けて下記の照会と製作を行い、全体で課題60秒の上限を使う。
