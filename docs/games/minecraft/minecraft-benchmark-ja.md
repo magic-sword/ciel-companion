@@ -154,6 +154,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 ### 自分から遊んだ作業場の効き目（段4）
 
+落下物の観測は専用helperの `loop --task lab_drop_flat --task lab_drop_flat_hidden --task lab_drop_steps --task lab_drop_steps_hidden --seed 7101 --workspace empty --workspace-scope game --actions assisted --blocked-action '!obtainItem'` で比べる。各120秒、全体600秒。石のつるはし1本、丸石6個、固定作業台、東4ブロックの同じ高さまたは2段下に丸石2個を置き、かまど1個の製作を依頼する。これらの課題だけで実行し、専用の体で `item_collecting` を無効にして参加時に照合する。接触による拾得は残る。`_hidden` は診断を残してループに渡す観測文から落下物だけを外す。かまどの取得、タグ付きの初期落下物の残存（`drop_present`）、拾得通知、採掘と移動を別々に確認する。
+
 採集時の所持数の遅れは `loop --task lab_pickup --seed 7101 --workspace empty --workspace-scope game --actions assisted --blocked-action '!obtainItem'` で調べる。専用研究ワールドで石のつるはし1本と固定作業台、丸石8個の採集からかまど1個の製作まで。practical-v1で課題120秒、全体600秒。通常の判定はかまどの取得。診断は[採集報告](../world-api-ja.md#minecraftの採集報告)の出来事を使う。
 
 同じ条件で `--task lab_pickup_logs` を指定すると、谷で持ち物が空の状態から原木8個の採集と出発地点への帰還、作業台1個の製作を依頼する。通常の判定は作業台の取得だけ。原木の個数、帰還の有無、移動中の拾得は記録から別に確認する。自由遊びでは `play --trace-pickups` で同じ計測を有効にできる。`play_conditions.trace_pickups` で有効化を確認する。
