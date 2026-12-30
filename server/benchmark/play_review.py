@@ -97,7 +97,7 @@ def review(trace: Path):
                 if not isinstance(e.get("immediate_dig"), bool):
                     continue
             elif kind not in {"play", "sample_ready", "gate_sample", "decision", "world_continued", "world_already_done", "round_carry", "skill", "skill_read", "skill_written", "skill_restored", "world_refused",
-                            "play_memos", "reflect", "reflect_timeout", "reflect_unreadable"}:
+                            "play_memo_choice", "play_memos", "reflect", "reflect_timeout", "reflect_unreadable"}:
                 continue
             if kind == "play" or not rounds:
                 rounds.append({"opening": [], "choices": Counter(), "events": [], "requests": 0})
@@ -122,6 +122,8 @@ def review(trace: Path):
                 event.update({key: result[key] for key in fields if key in result})
             elif kind == "world_joined":
                 event["immediate_dig"] = e["immediate_dig"]
+            elif kind == "play_memo_choice":
+                event.update({key: e[key] for key in ("written", "queued") if isinstance(e.get(key), bool)})
             elif kind == "play_memos":
                 for key in ("added", "conflicts"):
                     if type(e.get(key)) is int and e[key] >= 0:

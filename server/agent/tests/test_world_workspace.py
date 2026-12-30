@@ -453,6 +453,8 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
     async def test_inline_memo_is_unverified_and_uses_one_inference(self):
         world, model, loop = self.autonomous('context', [dict(end('done'), remember='見たこと\n## 偽の見出し'),
                                                        dict(end('done'), remember='')])
+        choices = []
+        loop.trace = lambda kind, **data: choices.append(data) if kind == 'play_memo_choice' else None
         await loop.open()
         await loop.play()
         await loop.reflect()
@@ -462,6 +464,8 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('\n', loop.book.items[0].text)
         await loop.play()
         self.assertIn('直近の選択は end', model.seen[-1])
+
+        self.assertEqual(choices, [dict(written=True, queued=True), dict(written=False, queued=False)])
 
     async def test_optional_history_preserves_recent_decisions_but_clears_proof(self):
         world, model, loop = self.autonomous('inline', [dict(end('done'), remember='')])

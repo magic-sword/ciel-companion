@@ -16,14 +16,18 @@ class ReviewTests(unittest.TestCase):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         rows = [dict(kind="play"), dict(kind="reflect", added=2),
                 dict(kind="play_memos", added=0, conflicts=1, text="private"),
-                dict(kind="play"), dict(kind="play_memos", added=3, conflicts=["private"])]
+                dict(kind="play"), dict(kind="play_memos", added=3, conflicts=["private"]),
+                dict(kind="play_memo_choice", written=True, queued=False, text="private"),
+                dict(kind="play_memo_choice", written="private", queued=False)]
         (self.root / "trace.jsonl").write_text(
             "\n".join(json.dumps(dict(e, t=i)) for i, e in enumerate(rows)))
         rounds = export(self.root)["rounds"]
         self.assertEqual(rounds[0]["events"][-1],
                          dict(kind="play_memos", line=3, seconds=2, added=0, conflicts=1))
-        self.assertEqual(rounds[1]["events"][-1],
+        self.assertEqual(rounds[1]["events"][-3],
                          dict(kind="play_memos", line=5, seconds=4, added=3))
+        self.assertEqual(rounds[1]["events"][-2],
+                         dict(kind="play_memo_choice", line=6, seconds=5, written=True, queued=False))
         self.assertNotIn("private", json.dumps(rounds))
 
     def test_placement_followup_uses_next_decision_and_only_material_coordinates(self):

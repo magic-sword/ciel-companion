@@ -551,8 +551,11 @@ class WorldLoop:
                     ready.set_result(None)
                 return ''
             memo = ' '.join(decision.get('remember', '').split())[:160]
-            if memo and self.playing and not self.inbox:
+            queued = bool(memo and self.playing and not self.inbox)
+            if queued:
                 self.memos.append(memo)
+            if 'remember' in decision:
+                self.trace('play_memo_choice', written=bool(memo), queued=queued)
             if not ready.done():
                 ready.set_result(decision['do'])
             return decision['say']
