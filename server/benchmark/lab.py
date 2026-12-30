@@ -65,8 +65,8 @@ def study_tasks(tasks):
         result.append(dict(gate, id='lab_gate' + suffix,
                            prompt='手持ちの石レンガ7個で門を作ってください。' + geometry +
                                   'てください。中央の通路は空け、石レンガの土台2個は残してください。'))
-    for label, show in [('hidden', False), ('shown', True)]:
-        result.append(dict(gate, id='lab_gate_retry_' + label, gate_note=show,
+    for label, show in [('hidden', False), ('shown', True), ('compact', True)]:
+        result.append(dict(gate, id='lab_gate_retry_' + label, gate_note=show, compact_gate=label == 'compact',
                            prompt='石レンガの門を完成させてください。柱の下端は{feet}、左右の柱は高さ2、'
                                   'その上の梁は幅3です。中央の通路は空け、土台2個は残してください。'))
     for suffix, inventory in [('', {'oak_planks': 8}), ('_supplied', {'oak_planks': 6, 'stick': 4})]:
@@ -150,14 +150,56 @@ def validate_lab(args, tasks):
             raise ValueError('Save a single lab loop trial under a fresh name')
 
 
-def gate_trial_client(base):
-    """Keep individual results and the script return. Hide only the extra observation text."""
+def compact_gate_record(event):
+    """Fold repeated placement echoes from the frozen script, keeping custom logs."""
+    steps = event.get('trail', [])
+    if not event.get('ok') or not steps or len(steps) != event.get('acts'):
+        return
+    lines = ['技の中の設置記録（操作順）：']
+    logs = list(event.get('logs') or [])
+    for step in steps:
+        p = step.get('placement') or {}
+        placed = p.get('status') == 'placed'
+        if (not step.get('ok') or step.get('action') != 'placeBlockAt'
+                or not p.get('target') or not p.get('item')
+                or step.get('args') != [p['item'], *p['target']]
+                or not placed and (p.get('status'), p.get('reason')) != ('not_placed', 'no_support')):
+            return
+        at = str(tuple(p['target']))
+        item = p['item']
+        raw = (f'Placed {item} at {at}.' if placed else
+               f'Cannot place {item} at {at}: nothing to place on.')
+        echo = 'Action output:\n' + raw
+        if (not step.get('output', '').endswith(echo) or p.get('before') != 'air'
+                or p.get('after') != (item if placed else 'air')
+                or step.get('changed') != ({item: -1} if placed else {})):
+            return
+        label = ''
+        for i, log in enumerate(logs):
+            prefix = log.rstrip().removesuffix(at + ': ' + echo)
+            if prefix != log.rstrip():
+                label = prefix
+                logs.pop(i)
+                break
+        state = '設置確認（持ち物−1）' if placed else '未設置（隣接6面に支えなし、持ち物増減なし）'
+        lines.append(f'{label}{item} {at} {state}')
+    return '\n'.join(lines + (['ログ：'] + logs[-10:] if logs else []))
+
+
+def gate_trial_client(base, compact=False):
+    """Shorten only the frozen execution or reproduce the original hidden condition."""
     class GateTrialClient(base):
+        pending = True
+
         async def events(self, after, wait_ms=0):
             page = await super().events(after, wait_ms)
             for event in page['events']:
-                if event.get('kind') == 'skill_done':
-                    event.pop('observation_note', None)
+                if (self.pending or not compact) and event.get('kind') == 'skill_done':
+                    self.pending = False
+                    if compact:
+                        event['operation_digest'] = compact_gate_record(event)
+                    else:
+                        event.pop('observation_note', None)
             return page
 
     return GateTrialClient

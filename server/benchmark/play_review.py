@@ -106,6 +106,8 @@ def review(trace: Path):
                 if isinstance(review_counts, dict):
                     event["placement_review"] = {key: review_counts[key] for key in
                         ("attempts", "resolved", "missing", "unknown") if type(review_counts.get(key)) is int}
+                    if result.get("operation_digest"):
+                        event["compact"] = True
                     event["observation_shown"] = bool(result.get("observation_note"))
                 if result.get("error_kind") == "exception" and result.get("ok") is False:
                     event["error_kind"] = "exception"

@@ -163,6 +163,15 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         await loop._read_skill('gate')
         self.assertNotIn(note, loop.notes[-1])
 
+    def test_digest_is_only_used_for_successful_skill_execution(self):
+        from world_facts import skill_fact
+        event = dict(ok=True, skill='gate', operation_digest='未設置', result='完了', logs=['詳細'])
+        self.assertTrue(skill_fact(event).startswith('未設置'))
+        self.assertIn('完了', skill_fact(event))
+        self.assertNotIn('詳細', skill_fact(event))
+        for change in (dict(ok=False), dict(operation_digest=' ')):
+            self.assertIn('詳細', skill_fact(dict(event, **change)))
+
     async def test_reread_shows_only_matching_session_examples_even_after_history_clears(self):
         path = ws.skill_path('make_it')
         world, _, loop = self.make([], files={path: 'old'}, learn=False)

@@ -149,6 +149,9 @@ def skill_fact(e):
     else:
         at = f"{e['line']}行目、" if e.get('line') else ''
         head = f"技「{name}」が失敗した（{at}{e.get('error')}。操作{e.get('acts', 0)}回）。"
+    digest = e.get('operation_digest')
+    if e.get('ok') and isinstance(digest, str) and digest.strip():
+        return digest + '\n' + head
     if note := _observation_note(e):
         head = note + '\n' + head
     logs = e.get('logs') or []

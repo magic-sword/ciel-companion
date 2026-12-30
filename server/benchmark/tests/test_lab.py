@@ -13,11 +13,33 @@ class Lab(unittest.IsolatedAsyncioTestCase):
     async def test_gate_recovery_replays_the_identical_failure_before_request(self):
         from server.benchmark.lab import gate_trial_client
         tasks = {t["id"]: t for t in load_tasks()}
+        from server.benchmark.lab import compact_gate_record
+        compact = tasks["lab_gate_retry_compact"]
+        step = dict(action="placeBlockAt", args=["stone", 1, 2, 3], ok=True, changed={},
+                    output="未設置 Action output:\nCannot place stone at (1, 2, 3): nothing to place on.",
+                    placement=dict(item="stone", target=[1, 2, 3], before="air", after="air",
+                                   status="not_placed", reason="no_support"))
+        raw = dict(kind="skill_done", ok=True, acts=1, trail=[step],
+                   logs=["梁 (1, 2, 3): " + step["output"].split(" ", 1)[1], "確認中"])
+        class Replay:
+            async def events(self, after, wait_ms):
+                return dict(events=[raw.copy(), raw.copy()])
+        first, second = (await gate_trial_client(Replay, compact=True)().events(0))["events"]
+        self.assertEqual(second, raw)
+        digest = first.pop("operation_digest")
+        self.assertEqual(first, raw)
+        self.assertEqual(digest.count("(1, 2, 3)"), 1)
+        for value in ("梁", "未設置", "確認中"):
+            self.assertIn(value, digest)
+        for change in (dict(acts=2), dict(ok=False), dict(trail=[dict(step, action="move")]),
+                       dict(trail=[dict(step, placement=dict(step["placement"], status="unknown"))])):
+            self.assertIsNone(compact_gate_record(dict(raw, **change)))
         shown, hidden = tasks["lab_gate_retry_shown"], tasks["lab_gate_retry_hidden"]
         self.assertEqual(dict(hidden, gate_note=True, id=shown["id"]), shown)
         args = SimpleNamespace(mode="loop", workspace="empty", workspace_scope="game",
                                seed=[7113], save_workspace=None)
-        validate_lab(args, [shown, hidden])
+        self.assertEqual(dict(shown, id=compact["id"], compact_gate=True), compact)
+        validate_lab(args, [shown, hidden, compact])
         args.seed = [7114]
         with self.assertRaises(ValueError):
             validate_lab(args, [hidden])
