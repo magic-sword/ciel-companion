@@ -38,6 +38,18 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(short, dict(base, id=short['id'], study_knowledge=notes.replace(
             'raw_ironを精錬してiron_pickaxeを作る必要あり。', '')))
 
+    def test_gold_ablation_only_removes_the_gold_tool_hypothesis(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        base = tasks['lab_transfer_gold']
+        original = tasks['lab_transfer_gold_original']['study_knowledge']
+        ablated = tasks['lab_transfer_gold_ablated']
+        kept, removed = original.rsplit('- [hypothesis] ', 1)
+        self.assertTrue(removed.startswith('gold_oreにはiron_pickaxe'))
+        self.assertEqual(kept.count('[hypothesis]'), 2)
+        self.assertIn('gold_oreとiron_ore', kept)
+        self.assertIn('stone_pickaxe', kept)
+        self.assertEqual(ablated, dict(base, id=ablated['id'], study_knowledge=kept))
+
     def test_gate_argument_conditions_differ_only_in_declaration_feedback(self):
         from server.benchmark.lab import GATE_CALL, gate_call_record
         control = gate_call_record(GATE_CALL, [], False)

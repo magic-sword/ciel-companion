@@ -17,8 +17,9 @@ COMPACT_VIEWS = ('compact', 'status', *MASKED_VIEWS)
 # Verbatim hypotheses from spontaneous-workshop-69-control. The test pins the source digest.
 _P69_HEADER = '# 作業場の知識\n\n## play\n'
 _P69_SURFACE = '- [hypothesis] gold_oreとiron_oreが地表付近にある。鉱石探しの拠点にできるかもしれない。（2026-12-31）\n'
-_P69_TOOLS = ('- [hypothesis] iron_oreにはstone_pickaxe以上が必要。wooden_pickaxeでは採れない。（2026-12-31）\n'
-              '- [hypothesis] gold_oreにはiron_pickaxe以上が必要。raw_ironを精錬してiron_pickaxeを作る必要あり。（2026-12-31）\n')
+_P69_IRON = '- [hypothesis] iron_oreにはstone_pickaxe以上が必要。wooden_pickaxeでは採れない。（2026-12-31）\n'
+_P69_GOLD = '- [hypothesis] gold_oreにはiron_pickaxe以上が必要。raw_ironを精錬してiron_pickaxeを作る必要あり。（2026-12-31）\n'
+_P69_TOOLS = _P69_IRON + _P69_GOLD
 
 
 def study_tasks(tasks):
@@ -70,7 +71,8 @@ def study_tasks(tasks):
         if ore == 'gold':
             original = _P69_HEADER + _P69_SURFACE + _P69_TOOLS
             requirement = original.replace('raw_ironを精錬してiron_pickaxeを作る必要あり。', '')
-            for label, notes in [('original', original), ('requirement', requirement)]:
+            without_gold = _P69_HEADER + _P69_SURFACE + _P69_IRON
+            for label, notes in [('original', original), ('requirement', requirement), ('ablated', without_gold)]:
                 result.append(dict(transfer, id=transfer['id'] + '_' + label, study_knowledge=notes))
     result.append(dict(id='lab_production_reuse', modes=['world'], production_reuse=True,
                        deep=True, play_tables=True, forest='none',
