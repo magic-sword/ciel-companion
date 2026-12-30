@@ -449,7 +449,7 @@ async def run(args, *, clock=time.monotonic):
                             driver_type = {'body':BodyDriver,'world':WorldDriver,'loop':LoopDriver}.get(args.mode,ConversationDriver)
                             driver = driver_type(url=args.url,agent=args.agent,backend=args.backend,model_id=args.model_id,
                                                  debug_dir=args.debug_dir,trace=trace,world_url=args.world_url,
-                                                 exclude=ACTION_SETS[args.actions])
+                                                 diagnostics=task.get('diagnostics'), exclude=ACTION_SETS[args.actions])
                             await driver.open()
                             # Startup preparation happens while binding, before the task clock starts.
                             bound = [e for e in trace.events if e['kind']=='game_result' and e.get('name')=='minecraft_bind_core']

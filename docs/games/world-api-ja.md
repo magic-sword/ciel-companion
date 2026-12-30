@@ -97,6 +97,8 @@ Minecraftでは、固定版Mindcraftの命令をそのまま操作として出�
 - `changed` は命令実行直前と直後の持ち物の個数差。空の辞書は変化なし、null は未確認。鉱石と原石など名前が異なる場合も変換せず、全品目の純増減を返す。同時に拾った物や消費も含み、遅れて拾った物は含まない。所持目標の達成には `/check` で対象の現在数を確認する。
 - 判断ループはゲーム側の `summary` で採集報告と持ち物の差、元の出力を同時に読む。技の `act` と履歴 trail にも collection を添える。技の changed は従来の観測差を予備に使う。
 
+専用試験の `/join` で `diagnostics: "pickup"` を指定したときだけ、採集中の `playerCollect` 通知を `pickup_notice` として記録する。自分が拾ったエンティティのIDを残し、通知数を取得数とは見なさない。`pickup_sample` は同じ action_id で開始時 start、終了時 finish、正常終了後の初回観測 observe、次の動作の受付直前 before_action に所持品と8ブロック以内に見える落下アイテムを記録する。照会は動作に含めない。観測や次の動作がなければ該当時点の記録はない。追加の待ちや推論は行わない。
+
 ## 確かめ
 
 `inventory_at_least`・`near_position`・`near_player`（省くと持ち主）・`block_at`・`height_at_least`・`health_at_least`。見えない・読み込まれていない物は`unknown`で、成功にも失敗にも読み替えない。作業場に`verified`と書くときは`check_id`を添える（書き手の決まり。作業場は中身を検査しない）。

@@ -10,6 +10,10 @@ def study_tasks(tasks):
     workshop = dict(meadow, id='lab_workshop', workshop=True,
                     inventory={'stone_bricks': 4, 'oak_planks': 6, 'wooden_pickaxe': 1})
     result = [meadow, workshop, dict(meadow, id='lab_valley', valley=True)]
+    result.append(dict(id='lab_pickup', modes=['loop'], diagnostics='pickup', play_tables=True,
+                       forest='none', inventory={'stone_pickaxe': 1}, milestones=['cobblestone', 'furnace'],
+                       item='furnace', count=1, budget={'seconds': 120},
+                       prompt='丸石を8個採集して、作業台でかまどを1個作ってください。'))
     result.extend(dict(task, id='lab_' + name) for name, task in base.items()
                   if name.startswith('transfer_'))
     for label, skill, item in [('01', 'craft_wooden_pickaxe', 'wooden_pickaxe'),

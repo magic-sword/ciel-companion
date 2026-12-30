@@ -490,7 +490,8 @@ class LoopDriver:
     The task prompt and stop prompt are the owner's words, as in the conversation mode."""
     navigation_skill = 'command'
 
-    def __init__(self, world_url, trace, exclude=(), **_):
+    def __init__(self, world_url, trace, exclude=(), diagnostics=None, **_):
+        self.diagnostics = diagnostics
         self.url, self.trace = world_url, trace
         self.exclude = list(exclude)
         self.loop = self.task = None
@@ -546,7 +547,8 @@ class LoopDriver:
         instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
         # The workspace placed for the trial (--workspace) is only read: stage 4 compares fixed copies.
         # Skills it writes during a trial stay in that trial's copy.
-        self.loop = world_loop.WorldLoop(world_loop.WorldClient(self.url), instructions, trace=self.record, learn=False,
+        client = world_loop.WorldClient(self.url, diagnostics=self.diagnostics)
+        self.loop = world_loop.WorldLoop(client, instructions, trace=self.record, learn=False,
                                          exclude=self.exclude)
         for _ in range(20):
             try:

@@ -154,6 +154,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 ### 自分から遊んだ作業場の効き目（段4）
 
+採集時の所持数の遅れは `loop --task lab_pickup --seed 7101 --workspace empty --workspace-scope game --actions assisted --blocked-action '!obtainItem'` で調べる。専用研究ワールドで石のつるはし1本と固定作業台、丸石8個の採集からかまど1個の製作まで。practical-v1で課題120秒、全体600秒。通常の判定はかまどの取得。診断は[採集報告](../world-api-ja.md#minecraftの採集報告)の出来事を使う。
+
 保存した動きを追うには、`server`から`python -m benchmark.play_review <report.jsonのあるフォルダ> <未作成の出力.json>`を実行する。各回の冒頭2決定、選択の内訳、技や振り返りの位置を出す。課題・seed・禁止操作・遊びの条件も索引に残す。旧記録にない項目は null。`line`は各trace.jsonlの1始まりの行、`seconds`はその先頭イベントからの秒数で動画の時刻とは異なる。playの`matches_manifest`は回数と振り返り以外の推論要求数が一致するかを示す。遊びの `direct_choices` には決定総数、準備の直接選択数（原木採集と板材・棒・作業台・木のつるはし製作）、直接製作の対象品目と技の選択数を記録する。技内部の操作は含めない。選択は成功を意味しない。採集報告のある終了通知は `collection` として操作ID、報告数と持ち物の変化、判明した不足理由を記録する。技の中なら `in_skill` を添え、決定数には足さない。loopの`rounds: null`は記録ファイルなし、空配列は該当イベントなし。出力は資料用の索引であり、公開前に技名などの内容を確認する。
 
 [再設計](../../project/system-redesign-ja.md)の段4の採用条件を測る。判断ループ（`loop`）が自分から遊んで書いた[作業場](../world-api-ja.md#作業場振り返り自分から遊ぶ段4)を固定し、遊びで与えていない課題で、空の作業場と比べる。

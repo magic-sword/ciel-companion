@@ -293,6 +293,15 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('作業場', loop.play_note)
             self.assertEqual(client.predicates, expected)
 
+    async def test_requested_diagnostics_must_be_acknowledged(self):
+        client = world_loop.WorldClient('http://example.invalid', diagnostics='pickup')
+        self.addAsyncCleanup(client.close)
+        client._call = AsyncMock(side_effect=[(200, dict(token='seat')), (200, dict(ok=True))])
+        with self.assertRaisesRegex(RuntimeError, 'diagnostics unavailable'):
+            await client.join()
+        self.assertIsNone(client.token)
+        self.assertEqual(client._call.await_args_list[0].args[2], {'diagnostics': 'pickup'})
+
     async def test_capabilities_are_scoped_and_validated(self):
         client = world_loop.WorldClient('http://example.invalid')
         self.addAsyncCleanup(client.close)

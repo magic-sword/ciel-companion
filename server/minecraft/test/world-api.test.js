@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -34,7 +35,7 @@ async function setup({ claim = () => true, run } = {}) {
   };
   const runner = new BodyCommands({ report: send, run: run ?? (async c => ({ ok: true, note: { output: `ran ${c.args.text}` } })) });
   runner.agent = {};
-  const bot = fakeBot();
+  const bot = Object.assign(new EventEmitter(), fakeBot(), { entities: {} });
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ciel-world-'));
   const released = [];
   const api = createWorldApi({
@@ -55,7 +56,7 @@ async function setup({ claim = () => true, run } = {}) {
     return { status: r.status, json, text };
   };
   const join = async () => { const r = await call('POST', '/join'); token = r.json?.token; return r; };
-  return { api, call, join, runner, root, released, close: () => api.close(), setToken: t => { token = t; } };
+  return { api, call, join, runner, root, bot, released, close: () => api.close(), setToken: t => { token = t; } };
 }
 
 test('docs and health need no token; everything else does', async () => {
@@ -105,6 +106,42 @@ test('an action runs as one body command and reports its output as events', asyn
     assert.deepEqual(e.json.events.map(x => x.kind), ['action_accepted', 'action_started', 'action_done']);
     assert.equal(e.json.events[2].action_id, r.json.action_id);
     assert.equal(e.json.next, e.json.events[2].seq);
+  } finally { w.close(); }
+});
+
+test('pickup diagnostics sample an existing observation and the next movement without changing either', async () => {
+  let count = 0;
+  const w = await setup({ run: async c => {
+    if (c.collection) count = 7;
+    return { ok: true };
+  } });
+  try {
+    const b = w.bot;
+    b.entity.id = 1;
+    b.inventory.items = () => [{ name: 'cobblestone', count }];
+    const joined = await w.call('POST', '/join', { diagnostics: 'pickup' });
+    w.setToken(joined.json.token);
+    assert.equal(joined.json.diagnostics, 'pickup');
+    const action = await w.call('POST', '/act', { action: 'collectBlocks', args: ['cobblestone', 8], wait_ms: 1000 });
+    const drop = { name: 'item', id: 3, position: b.entity.position, getDroppedItem: () => ({ name: 'cobblestone', count: 1 }) };
+    b.entities[3] = drop;
+    await w.call('GET', '/observe');
+    b.emit('playerCollect', { id: 2 }, drop);
+    b.emit('playerCollect', b.entity, drop);
+    count++;
+    delete b.entities[3];
+    await w.call('GET', '/observe');
+    await w.call('POST', '/act', { action: 'craftRecipe', args: ['furnace', 1] });
+    const samples = await events(w, 'pickup_sample');
+    assert.deepEqual(samples.map(e => [e.phase, e.inventory.cobblestone]), [
+      ['start', 0], ['finish', 7], ['observe', 7], ['before_action', 8],
+    ]);
+    assert.ok(samples.every(e => e.action_id === action.json.action_id));
+    assert.equal(samples[2].nearby[0].id, 3);
+    assert.equal(samples[3].next, '!craftRecipe');
+    assert.equal((await events(w, 'pickup_notice')).length, 1);
+    await w.call('POST', '/leave');
+    assert.equal(b.listenerCount('playerCollect'), 0);
   } finally { w.close(); }
 });
 

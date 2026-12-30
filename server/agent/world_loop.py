@@ -152,7 +152,8 @@ def world_instructions(text, features):
 class WorldClient:
     """世界APIの呼び手。ゲームによらず同じ。"""
 
-    def __init__(self, url, *, join_key=None, exclude_direct=()):
+    def __init__(self, url, *, join_key=None, exclude_direct=(), diagnostics=None):
+        self.diagnostics = diagnostics
         self.exclude_direct = tuple(exclude_direct)
         self.url = url.rstrip('/')
         self.join_key = join_key
@@ -180,12 +181,17 @@ class WorldClient:
 
     async def join(self, exclude=()):
         options = {'exclude': list(exclude)} if exclude else {}
+        if self.diagnostics:
+            options['diagnostics'] = self.diagnostics
         if self.exclude_direct:
             options['exclude_direct'] = list(self.exclude_direct)
         status, r = await self._call('POST', '/join', options or None)
         if status != 200:
             return None
         self.token = r['token']
+        if self.diagnostics and r.get('diagnostics') != self.diagnostics:
+            await self.leave()
+            raise RuntimeError('World diagnostics unavailable')
         return r
 
     async def leave(self):

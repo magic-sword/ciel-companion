@@ -6,6 +6,7 @@ import http from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/agent/commands/index.js';
 import { collectionSummary, inventoryDelta } from './collection.js';
+import { PickupProbe } from './pickup-probe.js';
 import { EventLog } from './events.js';
 import { check, PREDICATES } from './checks.js';
 import { allowedCommands } from './docs.js';
@@ -42,7 +43,10 @@ export class WorldSession {
     if (type === 'state') this.state = rest;
     else if (type === 'body') this.body = rest;
     else if (type === 'accepted') this.events.push('action_accepted', { action_id: id });
-    else if (type === 'started') this.events.push('action_started', { action_id: id });
+    else if (type === 'started') {
+      if (this.probe && this.runner.current?.collection) this.probe.start(id);
+      this.events.push('action_started', { action_id: id });
+    }
     else if (type === 'done') {
       const result = { ok: Boolean(rest.ok), ...(rest.reason ? { reason: rest.reason } : {}), ...(rest.detail ? { detail: rest.detail } : {}),
         ...(rest.note?.output !== undefined ? { output: rest.note.output } : {}) };
@@ -51,6 +55,7 @@ export class WorldSession {
         result.changed = rest.note.changed ?? null;
         result.summary = collectionSummary(id, result);
       }
+      this.probe?.finish(id, result.ok);
       this.results.set(id, result);
       if (this.results.size > 200) this.results.delete(this.results.keys().next().value);
       const inSkill = this.skillActs.get(id);
@@ -63,6 +68,7 @@ export class WorldSession {
   }
 
   close() {
+    this.probe?.close();
     this.readyState = 3;
     this.events.wakeAll();
   }
@@ -134,6 +140,7 @@ export function createWorldApi(deps) {
       const output = await executeCommand(agent, cmd.text);
       return [200, { status: 'done', query: true, output: typeof output === 'string' ? output.slice(0, 8000) : output ?? '' }];
     }
+    s.probe?.beforeAction(cmd.name);
     if (!inSkill) stopSkill(s, '次の操作で止めた');
     const id = ++s.nextId;
     if (inSkill) s.skillActs.set(id, inSkill);
@@ -229,6 +236,7 @@ export function createWorldApi(deps) {
   }
 
   function observe(s) {
+    s.probe?.observe();
     const st = deps.observe();
     return [200, { world: deps.world, owner: deps.owner, ...st, owner_seen: ownerSeen(), references: deps.references?.() ?? null,
       last_result: runner.last ?? null, events_next: s.events.seq, ...(s.skill ? { skill_running: s.skill.name } : {}) }];
@@ -280,8 +288,12 @@ export function createWorldApi(deps) {
       s.directExcluded = [...s.excluded, ...direct.map(x => `!${x}`)];
       if (!deps.claim(s)) return [409, { error: 'busy' }];
       session = s;
+      if (body?.diagnostics === 'pickup' && deps.bot()?.entity) {
+        s.runner = runner;
+        s.probe = new PickupProbe(deps.bot(), s.events);
+      }
       log('世界APIが体を受け持った');
-      return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0 }];
+      return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, ...(s.probe && { diagnostics: 'pickup' }) }];
     }
     const s = session;
     if (!s || !sameToken(bearer, s.token)) return [401, { error: 'unauthorized' }];
