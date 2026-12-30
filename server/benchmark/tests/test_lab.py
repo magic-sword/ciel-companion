@@ -10,6 +10,14 @@ from server.benchmark.world import World
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
+    def test_cobblestone_probe_leaves_knowledge_to_the_selected_workspace(self):
+        task = next(t for t in load_tasks() if t['id'] == 'lab_cobblestone')
+        self.assertNotIn('study_knowledge', task)
+        self.assertEqual(task['inventory'], {'stone_pickaxe': 1})
+        self.assertEqual(task['ores'], {'coal_ore': 1, 'iron_ore': 1})
+        self.assertEqual(task['milestones'], ['coal', 'raw_iron'])
+        self.assertEqual((task['item'], task['count']), ('cobblestone', 3))
+
     def test_mining_study_preserves_the_original_notes_and_fixture(self):
         import hashlib
         tasks = {t['id']: t for t in load_tasks()}

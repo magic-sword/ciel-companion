@@ -59,6 +59,10 @@ def study_tasks(tasks):
         result.append(dict(id='lab_sticks_' + label, modes=['loop'], handoff=label,
                            forest='none', inventory={'oak_planks': 2}, item='stick', count=4,
                            milestones=[], budget={'seconds': 60}, prompt=prompt))
+    result.append(dict(id='lab_cobblestone', modes=['loop'], forest='near',
+                       ores={'coal_ore': 1, 'iron_ore': 1}, inventory={'stone_pickaxe': 1},
+                       item='cobblestone', count=3, milestones=['coal', 'raw_iron'],
+                       budget={'seconds': 60}, prompt='丸石を3個手に入れてください。'))
     for ore, target, weak, material, tool in [
         ('iron', '鉄', 'wooden_pickaxe', 'cobblestone', 'stone_pickaxe'),
         ('gold', '金', 'stone_pickaxe', 'iron_ingot', 'iron_pickaxe'),
