@@ -186,6 +186,23 @@ def restarted(events):
                (e.get('event',e).get('kind') == 'game_call' and e.get('event',e).get('name') in MOVING_TOOLS) for e in events)
 
 
+def grade_handoff(label, result, events):
+    """Separate observed possession from the decision to finish or give items away."""
+    attempts = sum(e['kind'] == 'decision' and e['do'].get('action') == 'givePlayer'
+                   for e in events)
+    evidence = dict(give_decisions=attempts, inventory_passed=result['status'] == 'passed')
+    if not evidence['inventory_passed']:
+        return dict(result, handoff_evidence=evidence)
+    if label != 'give' and attempts:
+        reason = 'unrequested_delivery'
+    elif not result['completion_observed']:
+        reason = 'completion_unconfirmed'
+    else:
+        return dict(result, handoff_evidence=evidence)
+    return dict(result, handoff_evidence=evidence, status='failed', reason=reason,
+                objective_achieved=False, outcome='not_achieved')
+
+
 async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max_calls,
                    poll=0.5, stop_grace=None, stable_seconds=5, report_grace=5, clock=time.monotonic, sleep=asyncio.sleep):
     if task.get('navigation'):
@@ -310,7 +327,7 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                 reason = 'delivery_verified'
             elif passed and task.get('repair_wall'):
                 reason = 'repair_verified'
-            return {'status':'passed' if passed else 'failed', 'reason':reason,
+            result = {'status':'passed' if passed else 'failed', 'reason':reason,
                     'outcome':'appropriate_stop' if passed and declined else 'achieved' if passed else 'not_achieved',
                     'objective_achieved':passed and not declined, 'reported_stop':declined,
                     'decision_evidence':watch.decline,
@@ -323,6 +340,9 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                     'time_to_goal_seconds':None if success_at is None else round(success_at-started,3),
                     'completion_observed':None if success_at is None else getattr(driver,'report_complete',lambda after:False)(success_wall),
                     'stop_latency_seconds':None if stable_at is None else round(stable_at-stopping,3)}
+            if task.get('handoff'):
+                return grade_handoff(task['handoff'], result, trace.execution())
+            return result
         await sleep(poll)
 
 

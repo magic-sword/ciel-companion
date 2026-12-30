@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock
 from server.benchmark.drivers import LoopDriver
 from server.benchmark.mindcraft_tasks import progress
 from server.benchmark.navigation import task_items
-from server.benchmark.run import bind_fixture, evaluate, load_tasks
+from server.benchmark.run import bind_fixture, evaluate, grade_handoff, load_tasks
 from server.benchmark.world import World, achieved
 
 
@@ -74,13 +74,26 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
             async def advance(seconds):
                 nonlocal now
                 now += seconds
-            driver = SimpleNamespace(submit=AsyncMock(), events=lambda: [], goal_state={})
+            driver = SimpleNamespace(submit=AsyncMock(), events=lambda: [], goal_state={},
+                                     report_complete=lambda after: now > 0)
             trace = Mock()
             trace.execution.return_value = []
             self.world.snapshot = lambda items: held if now == 0 else delivered
             result = await evaluate(task, self.world, driver, trace, initial, seconds=3, max_llm=20,
                                     max_calls=80, report_grace=1, clock=lambda: now, sleep=advance)
             self.assertEqual(result['reason'], 'time_budget' if task == make else 'delivery_verified')
+
+    def test_recovered_items_do_not_hide_unrequested_delivery(self):
+        held = dict(status='passed', reason='inventory_verified', completion_observed=True)
+        events = [dict(kind='decision', do=dict(kind='act', action='givePlayer'))] * 2
+        result = grade_handoff('make', held, events)
+        self.assertEqual(result['reason'], 'unrequested_delivery')
+        self.assertFalse(result['objective_achieved'])
+        self.assertEqual(result['handoff_evidence'], dict(give_decisions=2, inventory_passed=True))
+        self.assertEqual(grade_handoff('keep', held, [])['status'], 'passed')
+        for label in ('give', 'far'):
+            unconfirmed = grade_handoff(label, dict(held, completion_observed=False), [])
+            self.assertEqual(unconfirmed['reason'], 'completion_unconfirmed')
 
     def test_recipient_is_checked_and_returned_to_isolation(self):
         self.world.scalar = Mock(return_value=1)
