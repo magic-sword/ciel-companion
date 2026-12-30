@@ -11,7 +11,7 @@ import { BodyCommands } from '../src/body-command.js';
 import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
-import { craftReport } from '../src/world/crafting.js';
+import { craftReport, craftSummary, ingredientBatches } from '../src/world/crafting.js';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { worldId } from '../src/world-id.js';
@@ -342,6 +342,22 @@ test('recipe runs are distinct from item counts and unrelated or conflicting log
   assert.equal(report('stick is either not an item, or it does not have a crafting recipe!').reason, 'no_recipe');
   for (const text of [null, '', success + '\n' + partial, partial.replace('2.', '4.'), success.replaceAll('stick', 'torch')])
     assert.equal(report(text).status, 'unknown');
+});
+
+test('missing ingredient batches use one available recipe and distinguish runs from output', () => {
+  const recipes = name => ({
+    wooden_axe: [[{ oak_planks: 3, stick: 2 }, { craftedCount: 1 }]],
+    oak_planks: [[{ oak_log: 1 }, { craftedCount: 4 }]],
+    stick: [[{ bamboo: 2 }, { craftedCount: 1 }], [{ oak_planks: 2 }, { craftedCount: 4 }]]
+  })[name];
+  const craft = { item: 'wooden_axe', requested: 2, reported: 0, status: 'blocked', reason: 'missing_materials' };
+  const batches = ingredientBatches(craft, { oak_planks: 8, stick: 2 }, recipes);
+  assert.deepEqual(batches, [{ item: 'stick', inputs: { oak_planks: 2 }, output: 4 }]);
+  assert.match(craftSummary({ craft: { ...craft, batches } }), /1回分の例：oak_planks 2個 → stick 4個/);
+  for (const inventory of [null, {}, { bamboo: 2 }, { oak_planks: 8, stick: 4 }])
+    assert.deepEqual(ingredientBatches(craft, inventory, recipes), []);
+  for (const other of [{ status: 'partial' }, { reason: 'missing_table' }, { item: 'unknown' }])
+    assert.deepEqual(ingredientBatches({ ...craft, ...other }, { oak_planks: 8 }, recipes), []);
 });
 
 test('blocked craft retains its evidence for a direct request, replay and skill', async () => {

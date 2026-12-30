@@ -1,6 +1,6 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
-import { craftReport } from '../world/crafting.js';
+import { craftReport, ingredientBatches } from '../world/crafting.js';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
 import { protectCraftMaterials } from '../world/craft-route.js';
@@ -14,7 +14,7 @@ import { cacheLayout } from './prompt-layout.js';
 import { executeCommand, blacklistCommands } from '../vendor/mindcraft/src/agent/commands/index.js';
 import defaultSettings from '../vendor/mindcraft/settings.js';
 import { setSettings } from '../vendor/mindcraft/src/agent/settings.js';
-import { initBot } from '../vendor/mindcraft/src/utils/mcdata.js';
+import { getItemCraftingRecipes, initBot } from '../vendor/mindcraft/src/utils/mcdata.js';
 import { initModes } from '../vendor/mindcraft/src/agent/modes.js';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -365,7 +365,11 @@ export class MindcraftRunner extends BodyCommands {
         if (pickup) note.collection.pickup = pickup;
       }
     }
-    if (c.craft) note.craft = craftReport(c.craft, output);
+    if (c.craft) {
+      note.craft = craftReport(c.craft, output);
+      const batches = ingredientBatches(note.craft, before, getItemCraftingRecipes);
+      if (batches.length) note.craft.batches = batches;
+    }
     if (c.collection || c.craft) {
       note.changed = inventoryDelta(before, bot === this.bot && bot?.inventory ? inventory(bot) : null);
     }
