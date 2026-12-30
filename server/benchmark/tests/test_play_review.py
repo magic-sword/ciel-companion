@@ -93,9 +93,10 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([e["workshop_cell"] for e in events[2:]],
                          ["gap", "wall", "floor", "extension", "passage", "outside", "unknown"])
         self.assertNotIn("private", json.dumps(events))
-        manifest["task_ids"] = ["lab_workshop_stocked"]
-        (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))
-        self.assertEqual(events, export(self.root)["rounds"][0]["events"])
+        for task in ("lab_workshop_stocked", "lab_workshop_few_planks"):
+            manifest["task_ids"] = [task]
+            (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))
+            self.assertEqual(events, export(self.root)["rounds"][0]["events"])
         manifest["task_ids"] = ["lab_valley"]
         (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))
         other = export(self.root)["rounds"][0]["events"]

@@ -16,6 +16,9 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stocked, dict(base, id=stocked['id'], inventory=stocked['inventory']))
         self.assertEqual(stocked['inventory']['wooden_pickaxe'], base['inventory']['wooden_pickaxe'])
         self.assertLessEqual(set(stocked['inventory']), set(base['milestones']))
+        few = tasks['lab_workshop_few_planks']
+        self.assertEqual(few, dict(stocked, id=few['id'], inventory=dict(stocked['inventory'], oak_planks=6)))
+        self.assertEqual(stocked['inventory']['oak_planks'], 32)
 
     def test_workshop_rechecks_only_last_placed_material_in_current_arena(self):
         world = World(Mock())

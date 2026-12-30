@@ -33,7 +33,9 @@ def study_tasks(tasks):
                                   oak_stairs=12, glass=8, oak_door=1))
     tracked = list(dict.fromkeys([*workshop['milestones'], *stocked['inventory']]))
     workshop['milestones'] = stocked['milestones'] = tracked
-    result = [meadow, workshop, stocked, dict(meadow, id='lab_valley', valley=True),
+    few_planks = dict(stocked, id='lab_workshop_few_planks',
+                      inventory=dict(stocked['inventory'], oak_planks=workshop['inventory']['oak_planks']))
+    result = [meadow, workshop, stocked, few_planks, dict(meadow, id='lab_valley', valley=True),
               dict(meadow, id='lab_deep_valley', valley=True, deep=True,
                    milestones=meadow['milestones'] + ['iron_pickaxe', 'diamond'])]
     for label, extra in [('stone', {}), ('dirt', {'dirt': 8}), ('surplus', {'cobblestone': 13})]:
