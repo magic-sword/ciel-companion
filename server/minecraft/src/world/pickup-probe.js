@@ -24,13 +24,17 @@ export class PickupProbe {
       this.events.push('pickup_gone', { action_id: this.active.id, entity: entity.id,
         position: position(entity), bot_position: position(bot.entity), during: this.active.nextId ?? null });
     };
-    this.placed = (_, block) => {
-      if (!this.active || !block) return;
+    // The pathfinder can place scaffolding without emitting blockPlaced.
+    // Observe nearby changes, including those not attributable to this bot.
+    this.placed = (old, block) => {
+      if (!this.active || !old || !block?.position || !bot.entity?.position
+          || !['air', 'cave_air'].includes(old.name) || !['dirt', 'cobblestone'].includes(block.name)
+          || block.position.distanceTo(bot.entity.position) > 6) return;
       this.events.push('pickup_place', { action_id: this.active.id, during: this.active.nextId ?? null,
         block: block.name, position: position(block), bot_position: position(bot.entity),
         building: bot.pathfinder?.isBuilding?.() ?? null });
     };
-    bot.on('blockPlaced', this.placed);
+    bot.on('blockUpdate', this.placed);
     this.dug = block => {
       if (!this.active || this.active.done) return;
       this.events.push('pickup_dig', { action_id: this.active.id, position: position(block),
@@ -100,7 +104,7 @@ export class PickupProbe {
   }
 
   close() {
-    this.bot.off('blockPlaced', this.placed);
+    this.bot.off('blockUpdate', this.placed);
     this.bot.off('goal_updated', this.approach);
     this.bot.off('goal_reached', this.arrive);
     this.bot.off('diggingCompleted', this.dug);

@@ -282,7 +282,8 @@ class World:
         self.iron_probe = study and task.get('collect_block') == 'iron_ore'
         landing = None
         spawn = '0.5 64 0.5'
-        if task.get('return_craft') and deep:
+        self.return_craft = deep and task.get('return_craft', False)
+        if self.return_craft:
             landing = build_shaft(self)
         elif route:
             landing = (0.5, 74, 0.5)
@@ -389,6 +390,9 @@ class World:
         result = {'inventory': inventory, 'position': position, 'health': health, 'deaths': deaths}
         if getattr(self, 'workshop', False):
             result['workshop'] = workshop_state(self)
+        if getattr(self, 'return_craft', False):
+            result['shaft'] = {name: [y for y in range(57, 64) if self._matches((1, y, -3), name)]
+                               for name in ('cobblestone', 'dirt')}
         if getattr(self, 'mobs', None):
             result['mobs'] = {name: self.scalar(f'execute if entity @e[type=minecraft:{name}]') for name in sorted(self.mobs)}
         if getattr(self, 'wall', None):
