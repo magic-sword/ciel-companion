@@ -56,6 +56,14 @@ def study_tasks(tasks):
                        deep=True, play_tables=True, forest='none', inventory={'oak_log': 1},
                        milestones=['oak_log', 'oak_planks'], item='stick', count=4,
                        budget={'seconds': 60}, prompt=''))
+    for case in ('steps', 'tower', 'scaffold'):
+        inv = {'oak_planks': 18}
+        if case == 'scaffold':
+            inv['dirt'] = 4
+        result.append(dict(id='lab_station_' + case, modes=['world'], station_probe=case,
+                           play_tables=True, forest='none', inventory=inv,
+                           milestones=list(inv), item='oak_planks', count=18,
+                           budget={'seconds': 60}, prompt=''))
     for case in ('ring', 'above'):
         result.append(dict(id='lab_station_' + case, modes=['world'], station_probe=case,
                            play_tables=True, forest='none', inventory={'oak_planks': 32},

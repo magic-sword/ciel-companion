@@ -252,6 +252,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         done = achieved(task, initial, current)
         if task.get('surface_exit'):
             done = done and driver.outcome == 'surface_done'
+        if task.get('station_probe') in ('tower', 'steps', 'scaffold'):
+            done = done and driver.outcome == 'tower_attempted'
         if task.get('station_probe') in ('ring', 'above'):
             done = done and driver.outcome == 'counts_verified'
         if task.get('place_here'):

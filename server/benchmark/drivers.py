@@ -484,6 +484,19 @@ class WorldDriver:
             else:
                 raise RuntimeError('Recipe fixture not visible to the body')
         if task.get('station_probe'):
+            if task['station_probe'] in ('tower', 'steps', 'scaffold'):
+                from .world import TOWER_BASE, TOWER_TOP
+                for px, py, pz in [*TOWER_BASE, TOWER_TOP]:
+                    result = await self.act(f'!placeBlockAt("oak_planks", {px}, {py}, {pz})')
+                    report = result.get('placement', {})
+                    self.trace('tower_placement', report=report)
+                    if (px, py, pz) != TOWER_TOP and report.get('status') != 'placed':
+                        raise RuntimeError('Tower base could not be built')
+                if (report.get('target') == list(TOWER_TOP) and result.get('ok')
+                        and report.get('status') in ('placed', 'not_placed')):
+                    self.outcome = 'tower_attempted'
+                self.completed_at = time.time()
+                return
             if task['station_probe'] in ('ring', 'above'):
                 from .world import PLANK_RING
                 cells = PLANK_RING.copy()

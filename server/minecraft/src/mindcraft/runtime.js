@@ -1,7 +1,7 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
 import { Vec3 } from 'vec3';
-import { beginPlacement, placementReport, protectsStation, PlacedBlocks } from '../world/placement.js';
+import { beginPlacement, placementReport, protectsStation, PlacedBlocks, observePlacementRoute } from '../world/placement.js';
 import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
 import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
@@ -174,6 +174,7 @@ export class MindcraftRunner extends BodyCommands {
     indexUniformSections(bot);
     confirmedCrafting(bot);
     protectCraftMaterials(bot, () => this.bot === bot ? this.current?.craft : null);
+    observePlacementRoute(bot, () => this.bot === bot ? this.current?.placementStart : null);
     if (process.env.CIEL_BENCH_IMMEDIATE_DIG !== '1') {
       syncDirectDig(bot, () => this.bot === bot ? this.current : null);
     }

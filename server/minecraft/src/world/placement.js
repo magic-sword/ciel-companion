@@ -1,6 +1,30 @@
 import { Vec3 } from 'vec3';
 import { blockSources } from '../vendor/mindcraft/src/agent/library/skills.js';
 
+// Observe only the movement phase. The subsequent intentional block edit is
+// outside goto, so its target is not mistaken for a change along the route.
+export function observePlacementRoute(bot, current) {
+  const pf = bot.pathfinder;
+  if (!pf?.goto) return;
+  const go = pf.goto.bind(pf);
+  pf.goto = async (goal, ...args) => {
+    const start = current();
+    if (!start) return go(goal, ...args);
+    const changes = start.route_changes ??= [];
+    const observe = (before, after) => {
+      if (!before || !after || before.name === after.name || changes.length >= 16) return;
+      const { x, y, z } = after.position;
+      changes.push({ target: [x, y, z], before: before.name, after: after.name });
+    };
+    bot.on('blockUpdate', observe);
+    try {
+      return await go(goal, ...args);
+    } finally {
+      bot.off('blockUpdate', observe);
+    }
+  };
+}
+
 // Track only confirmed placements on the current connection. Mindcraft checks
 // reserved boxes when choosing collection targets, not for explicit edits.
 export class PlacedBlocks {

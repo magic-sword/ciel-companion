@@ -375,6 +375,31 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, 'oak_planks'):
                 await driver._play(task)
 
+    async def test_tower_requires_last_attempt_and_intact_route(self):
+        from server.benchmark.world import achieved, TOWER_BASE, TOWER_TOP
+        tasks = {t['id']: t for t in load_tasks()}
+        for case in ('tower', 'steps', 'scaffold'):
+            task = tasks['lab_station_' + case]
+            driver = WorldDriver('test', Mock())
+            driver.call = AsyncMock(side_effect=[(200, dict(inventory=task['inventory'])), (200, dict(result=True))])
+            reachable = case == 'steps'
+            driver.act = AsyncMock(side_effect=[
+                dict(ok=True, placement=dict(target=list(cell), status=(
+                    'placed' if cell != TOWER_TOP or reachable else 'not_placed')))
+                for cell in [*TOWER_BASE, TOWER_TOP]])
+            await driver._play(task)
+            self.assertEqual(driver.outcome, 'tower_attempted')
+            self.assertEqual(driver.act.await_count, 18)
+            self.assertEqual(driver.act.await_args.args[0], '!placeBlockAt("oak_planks", 2, 69, 0)')
+            final = dict(base_intact=True, top_placed=reachable, top_clear=not reachable, table_intact=True,
+                         steps_intact=True, inventory=dict(task['inventory'], oak_planks=int(not reachable)))
+            self.assertTrue(achieved(task, {}, final))
+            self.assertFalse(achieved(task, {}, dict(final, base_intact=False)))
+            self.assertFalse(achieved(task, {}, dict(final, table_intact=False)))
+            self.assertFalse(achieved(task, {}, dict(final, top_placed=False, top_clear=False)))
+            if case == 'scaffold':
+                self.assertFalse(achieved(task, {}, dict(final, inventory=dict(oak_planks=1, dirt=3))))
+
     async def test_plank_ring_checks_counts_even_when_final_inventory_matches(self):
         from server.benchmark.world import PLANK_RING, achieved
         self.assertEqual(len(set(PLANK_RING)), 32)
