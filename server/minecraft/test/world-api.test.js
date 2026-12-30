@@ -145,6 +145,8 @@ test('pickup diagnostics sample an existing observation and the next movement wi
       count = 7;
     }
     else {
+      w.bot.pathfinder = { isBuilding: () => true };
+      w.bot.emit('blockPlaced', null, { name: 'cobblestone', position: new Vec3(12, 63, -5) });
       w.bot.entity.position = new Vec3(14, 64, -5);
       w.bot.emit('playerCollect', w.bot.entity, { id: 4, getDroppedItem: () => ({ name: 'cobblestone' }) });
       count++;
@@ -184,6 +186,12 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     delete b.entities[3];
     await w.call('GET', '/observe');
     const next = await w.call('POST', '/act', { action: 'goToCoordinates', args: [14, 64, -5, 1], wait_ms: 1000 });
+    const [placed] = await events(w, 'pickup_place');
+    assert.equal(placed.block, 'cobblestone');
+    assert.equal(placed.building, true);
+    assert.equal(placed.action_id, action.json.action_id);
+    assert.equal(placed.during, next.json.action_id);
+    assert.deepEqual(placed.position, [12, 63, -5]);
     const samples = await events(w, 'pickup_sample');
     assert.deepEqual(samples.map(e => [e.phase, e.inventory.cobblestone]), [
       ['start', 0], ['finish', 7], ['observe', 7], ['before_action', 8], ['after_action', 9],
@@ -204,6 +212,7 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     assert.equal(b.listenerCount('itemDrop'), 0);
     assert.equal(b.listenerCount('entityGone'), 0);
     assert.equal(b.listenerCount('diggingCompleted'), 0);
+    assert.equal(b.listenerCount('blockPlaced'), 0);
     assert.equal(b.listenerCount('goal_updated'), 0);
     assert.equal(b.listenerCount('goal_reached'), 0);
   } finally { w.close(); }

@@ -19,7 +19,7 @@ def pickup_sample(result):
     return sample
 
 
-PICKUP_EVENTS = {"pickup_dig", "pickup_drop", "pickup_approach", "pickup_arrive", "pickup_notice", "pickup_gone"}
+PICKUP_EVENTS = {"pickup_dig", "pickup_place", "pickup_drop", "pickup_approach", "pickup_arrive", "pickup_notice", "pickup_gone"}
 
 
 def review(trace: Path):
@@ -59,7 +59,7 @@ def review(trace: Path):
             if kind == "pickup_sample":
                 event.update(pickup_sample(result))
             elif kind in PICKUP_EVENTS:
-                fields = ("action_id", "entity", "item", "count", "position", "bot_position", "held", "plugin", "during")
+                fields = ("action_id", "entity", "item", "count", "position", "bot_position", "held", "plugin", "during", "block", "building")
                 event.update({key: result[key] for key in fields if key in result})
             elif kind == "world_joined":
                 event["immediate_dig"] = e["immediate_dig"]

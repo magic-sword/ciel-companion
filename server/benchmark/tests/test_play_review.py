@@ -63,13 +63,15 @@ class ReviewTests(unittest.TestCase):
                    dict(kind='pickup_approach', at=102.01, entity=7, action_id=2),
                    dict(kind='pickup_arrive', at=102.7, entity=7, action_id=2, bot_position=[2, 74, 0]),
                    dict(kind='pickup_notice', at=103, entity=7, action_id=2),
+                   dict(kind='pickup_place', at=103.4, action_id=2, during=3, building=True, block='cobblestone'),
                    dict(kind='action_done', at=104, action_id=2,
                         collection=dict(drop_sync=dict(ms=3, extra='private')))]
         events = [dict(t=100, kind='world_joined', immediate_dig=False)] + [dict(t=105, kind='world_event', event=r) for r in records]
         (directory / 'trace.jsonl').write_text('\n'.join(map(json.dumps, events)))
         row = export(self.root)['trials'][0]['rounds'][0]
         self.assertEqual(row['choices'], {})
-        joined, dig, drop, approach, arrive, notice, done = row['events']
+        joined, dig, drop, approach, arrive, notice, placed, done = row['events']
+        self.assertEqual((placed['block'], placed['building'], placed['during']), ('cobblestone', True, 3))
         self.assertEqual(approach['entity'], arrive['entity'])
         self.assertEqual(arrive['bot_position'], [2, 74, 0])
         self.assertIs(joined['immediate_dig'], False)
