@@ -605,9 +605,8 @@ class LoopDriver:
     navigation_skill = 'command'
 
     def __init__(self, world_url, trace, exclude=(), diagnostics=None, drop_terrain=None, hide_drops=False,
-                 craft_items=False, partial_edits=False, hide_gate_note=False, compact_gate=False, **_):
-        self.hide_gate_note = hide_gate_note
-        self.compact_gate = compact_gate
+                 craft_items=False, partial_edits=False, gate_view=None, **_):
+        self.gate_view = gate_view
         self.partial_edits = partial_edits
         self.craft_items = craft_items
         self.drop_terrain = drop_terrain
@@ -672,8 +671,8 @@ class LoopDriver:
         # Skills it writes during a trial stay in that trial's copy.
         from .lab import drop_trial_client, gate_trial_client
         client_type = drop_trial_client(world_loop.WorldClient, self.hide_drops) if self.drop_terrain else world_loop.WorldClient
-        if self.hide_gate_note or self.compact_gate:
-            client_type = gate_trial_client(client_type, self.compact_gate)
+        if self.gate_view in ('hidden', 'compact', 'status'):
+            client_type = gate_trial_client(client_type, self.gate_view)
         client = client_type(self.url, diagnostics=self.diagnostics, craft_items=self.craft_items)
         self.loop = world_loop.WorldLoop(client, instructions, trace=self.record, learn=False,
                                          exclude=self.exclude, partial_edits=self.partial_edits)
@@ -704,7 +703,7 @@ class LoopDriver:
             self.task = asyncio.create_task(self.loop._skill(task['replay'], task.get('replay_args', {'wood': 'oak'})))
             return
         self.followup = asyncio.Event()
-        if 'gate_note' in task:
+        if 'gate_view' in task:
             self.task = asyncio.create_task(self._gate_trial(task))
         elif task.get('sample_skill'):
             self.task = asyncio.create_task(self._reread_trial(task))
@@ -728,6 +727,9 @@ class LoopDriver:
         if not self.loop.skill_examples:
             raise ValueError('Missing gate execution')
         skill, version, sample = self.loop.skill_examples[-1]
+        from .lab import PLACEMENT_FIELDS
+        view = task['gate_view']
+        digest = self.last_skill.get('operation_digest') or ''
         placements = [step.get('placement', {}) for step in self.last_skill.get('trail', [])]
         if ([p.get('status') for p in placements] != ['placed'] * 4 + ['not_placed'] * 3
                 or any(p.get('reason') != 'no_support' for p in placements[4:])
@@ -735,10 +737,11 @@ class LoopDriver:
                 or sample.get('reported') != '門の建設完了'
                 or (skill, version) != (name, revision) or sample.get('acts') != 7
                 or sample.get('before') != task['inventory'] or sample.get('after') != {'stone_bricks': 3}
-                or bool(self.last_skill.get('operation_digest')) != task.get('compact_gate', False)
-                or bool(sample.get('observation_note')) != task['gate_note']):
+                or bool(digest) != (view in ('compact', 'status'))
+                or digest.endswith(PLACEMENT_FIELDS) != (view == 'status')
+                or bool(sample.get('observation_note')) != (view != 'hidden')):
             raise ValueError('Unexpected gate execution')
-        self.trace('gate_sample', version=version, shown=task['gate_note'])
+        self.trace('gate_sample', version=version, shown=view != 'hidden', view=view)
         self.loop.hear(task['prompt'])
         await self._run()
 

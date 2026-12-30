@@ -24,8 +24,13 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         class Replay:
             async def events(self, after, wait_ms):
                 return dict(events=[raw.copy(), raw.copy()])
-        first, second = (await gate_trial_client(Replay, compact=True)().events(0))["events"]
+        first, second = (await gate_trial_client(Replay, "compact")().events(0))["events"]
         self.assertEqual(second, raw)
+        raw["placement_review"] = dict(missing=1)
+        status = (await gate_trial_client(Replay, "status")().events(0))["events"][0]
+        self.assertIn("r.placement?.status", status["operation_digest"])
+        self.assertTrue(status["operation_digest"].startswith(first["operation_digest"]))
+        raw.pop("placement_review")
         digest = first.pop("operation_digest")
         self.assertEqual(first, raw)
         self.assertEqual(digest.count("(1, 2, 3)"), 1)
@@ -35,10 +40,10 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                        dict(trail=[dict(step, placement=dict(step["placement"], status="unknown"))])):
             self.assertIsNone(compact_gate_record(dict(raw, **change)))
         shown, hidden = tasks["lab_gate_retry_shown"], tasks["lab_gate_retry_hidden"]
-        self.assertEqual(dict(hidden, gate_note=True, id=shown["id"]), shown)
+        self.assertEqual(dict(hidden, gate_view="shown", id=shown["id"]), shown)
         args = SimpleNamespace(mode="loop", workspace="empty", workspace_scope="game",
                                seed=[7113], save_workspace=None)
-        self.assertEqual(dict(shown, id=compact["id"], compact_gate=True), compact)
+        self.assertEqual(dict(shown, id=compact["id"], gate_view="compact"), compact)
         validate_lab(args, [shown, hidden, compact])
         args.seed = [7114]
         with self.assertRaises(ValueError):
@@ -52,9 +57,9 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             class Client:
                 async def events(self, after, wait_ms):
                     return dict(events=[event.copy()])
-            client = Client if task["gate_note"] else gate_trial_client(Client)
+            client = Client if task is shown else gate_trial_client(Client, "hidden")
             done = (await client().events(0, 0))["events"][0]
-            self.assertEqual("observation_note" in done, task["gate_note"])
+            self.assertEqual("observation_note" in done, task is shown)
             self.assertEqual(done["trail"], trail)
             sample = dict(acts=7, before=task["inventory"], after=dict(stone_bricks=3),
                           reported="門の建設完了", observation_note=done.get("observation_note"))

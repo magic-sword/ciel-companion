@@ -65,8 +65,8 @@ def study_tasks(tasks):
         result.append(dict(gate, id='lab_gate' + suffix,
                            prompt='手持ちの石レンガ7個で門を作ってください。' + geometry +
                                   'てください。中央の通路は空け、石レンガの土台2個は残してください。'))
-    for label, show in [('hidden', False), ('shown', True), ('compact', True)]:
-        result.append(dict(gate, id='lab_gate_retry_' + label, gate_note=show, compact_gate=label == 'compact',
+    for label in ('hidden', 'shown', 'compact', 'status'):
+        result.append(dict(gate, id='lab_gate_retry_' + label, gate_view=label,
                            prompt='石レンガの門を完成させてください。柱の下端は{feet}、左右の柱は高さ2、'
                                   'その上の梁は幅3です。中央の通路は空け、土台2個は残してください。'))
     for suffix, inventory in [('', {'oak_planks': 8}), ('_supplied', {'oak_planks': 6, 'stick': 4})]:
@@ -135,7 +135,7 @@ def validate_lab(args, tasks):
             raise ValueError('Lab trials require a separate run with game scope')
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.workspace or ''):
             raise ValueError('Choose an initial workspace or empty')
-        if any('gate_note' in t for t in tasks) and not (
+        if any('gate_view' in t for t in tasks) and not (
                 args.mode == 'loop' and args.workspace == 'empty' and args.workspace_scope == 'game'
                 and args.seed == [7113] and not args.save_workspace):
             raise ValueError('Gate recovery requires empty game scope, loop, layout 7113 and no export')
@@ -186,19 +186,25 @@ def compact_gate_record(event):
     return '\n'.join(lines + (['ログ：'] + logs[-10:] if logs else []))
 
 
-def gate_trial_client(base, compact=False):
-    """Shorten only the frozen execution or reproduce the original hidden condition."""
+PLACEMENT_FIELDS = '設置操作の戻り値 r では r.ok は操作の正常終了。r.placement?.status は placed（設置確認）、already_present（設置済み）、not_placed（未設置）、unknown（未確認）。'
+
+
+def gate_trial_client(base, view):
+    """Change the frozen execution only, except for the original hidden condition."""
     class GateTrialClient(base):
         pending = True
 
         async def events(self, after, wait_ms=0):
             page = await super().events(after, wait_ms)
             for event in page['events']:
-                if (self.pending or not compact) and event.get('kind') == 'skill_done':
+                if (self.pending or view == 'hidden') and event.get('kind') == 'skill_done':
                     self.pending = False
-                    if compact:
-                        event['operation_digest'] = compact_gate_record(event)
-                    else:
+                    if view in ('compact', 'status'):
+                        digest = compact_gate_record(event)
+                        if digest and view == 'status' and event.get('placement_review', {}).get('missing'):
+                            digest += '\n' + PLACEMENT_FIELDS
+                        event['operation_digest'] = digest
+                    elif view == 'hidden':
                         event.pop('observation_note', None)
             return page
 

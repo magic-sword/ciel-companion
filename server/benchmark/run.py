@@ -455,8 +455,7 @@ async def run(args, *, clock=time.monotonic):
                                                  debug_dir=args.debug_dir,trace=trace,world_url=args.world_url,
                                                  diagnostics=task.get('diagnostics'), exclude=ACTION_SETS[args.actions],
                                                  partial_edits=task.get('partial_edits', False),
-                                                 hide_gate_note=task.get('gate_note') is False,
-                                                 compact_gate=task.get('compact_gate', False),
+                                                 gate_view=task.get('gate_view'),
                                                  craft_items=args.actions == 'assisted-items' or task.get('craft_items', False),
                                                  drop_terrain=task.get('drop_terrain'), hide_drops=task.get('hide_drops', False))
                             await driver.open()
