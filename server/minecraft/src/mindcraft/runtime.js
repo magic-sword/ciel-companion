@@ -1,5 +1,6 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
+import { Vec3 } from 'vec3';
 import { beginPlacement, placementReport } from '../world/placement.js';
 import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
 import { awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
@@ -375,6 +376,9 @@ export class MindcraftRunner extends BodyCommands {
     if (c.smelt) {
       const shortage = smeltShortage(bot, c.smelt);
       if (shortage) return { output: `Action output:\n${shortage}\nFurnace kept in inventory.\n` };
+    }
+    if (c.breakAt && bot.game?.gameMode === 'survival' && bot.blockAt(new Vec3(...c.breakAt))?.name === 'bedrock') {
+      throw new Failed('bedrock', { output: `Action output:\nCannot break bedrock at (${c.breakAt.join(', ')}).\n` });
     }
     if (c.digDown) {
       const depth = depthBeforeBedrock(bot, c.digDown);

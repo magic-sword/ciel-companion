@@ -7,6 +7,27 @@ import { parseCommand } from '../src/protocol.js';
 import minecraftData from 'minecraft-data';
 import { collectBlock } from '../src/vendor/mindcraft/src/agent/library/skills.js';
 
+test('direct survival break rejects known bedrock before starting a dig', async () => {
+  const runner = new MindcraftRunner(() => {}, null);
+  runner.direct = true;
+  runner.interrupt = () => {};
+  let started = 0;
+  runner.agent = { actions: { async runAction() { started++; return { message: 'done' }; } } };
+  runner.bot = { game: { gameMode: 'survival' },
+    blockAt: p => p.equals(new Vec3(0, 60, 0)) ? { name: 'bedrock' } : null };
+  const dig = y => runner.execute({ skill: 'command', args: { text: `!breakBlockAt(0, ${y}, 0)` },
+    breakAt: [0, y, 0], token: {} });
+  const result = await dig(60);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'bedrock');
+  assert.match(result.note.output, /bedrock at \(0, 60, 0\)/);
+  assert.equal(started, 0);
+  await dig(61);
+  runner.bot.game.gameMode = 'creative';
+  await dig(60);
+  assert.equal(started, 2);
+});
+
 test('surface exit checks the position and landing even when navigation reports success', async () => {
   const runner = new MindcraftRunner(() => {}, null);
   runner.direct = true;
