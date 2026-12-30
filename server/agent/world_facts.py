@@ -36,6 +36,9 @@ def describe_spatial_observation(seen):
     if blocks:
         names = list(blocks)[:20] if isinstance(blocks, dict) else list(blocks)[:20]
         lines.append('近くのブロック：' + '、'.join(map(str, names)) + '。')
+    surroundings = seen.get('surroundings')
+    if isinstance(surroundings, str) and surroundings.strip():
+        lines.append(surroundings)
     if seen.get('night'):
         lines.append('今は夜。')
     return '\n'.join(lines)

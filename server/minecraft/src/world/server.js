@@ -5,6 +5,7 @@
 import http from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/agent/commands/index.js';
+import { describeDrops } from './drops.js';
 import { collectionSummary, inventoryDelta } from './collection.js';
 import { PickupProbe } from './pickup-probe.js';
 import { EventLog } from './events.js';
@@ -236,9 +237,10 @@ export function createWorldApi(deps) {
   }
 
   function observe(s) {
-    s.probe?.observe();
     const st = deps.observe();
-    return [200, { world: deps.world, owner: deps.owner, ...st, owner_seen: ownerSeen(), references: deps.references?.() ?? null,
+    const surroundings = st?.connected === false ? '' : describeDrops(deps.bot());
+    s.probe?.observe(surroundings);
+    return [200, { world: deps.world, owner: deps.owner, ...st, ...(surroundings && { surroundings }), owner_seen: ownerSeen(), references: deps.references?.() ?? null,
       last_result: runner.last ?? null, events_next: s.events.seq, ...(s.skill ? { skill_running: s.skill.name } : {}) }];
   }
 

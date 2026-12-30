@@ -1,13 +1,5 @@
 // Opt-in measurement. No polling, movement or extra calls to the model.
-function droppedItem(entity) {
-  // Metadata can arrive after spawn. A missing observation must never interrupt a command.
-  try { return entity.getDroppedItem?.(); } catch { return null; }
-}
-
-function position(entity) {
-  const p = entity?.position;
-  return p ? [p.x, p.y, p.z].map(x => +x.toFixed(2)) : null;
-}
+import { droppedItem, nearbyDrops, position } from './drops.js';
 
 export class PickupProbe {
   constructor(bot, events) {
@@ -37,14 +29,7 @@ export class PickupProbe {
     }
     const inventory = {};
     for (const item of bot.inventory.items()) inventory[item.name] = (inventory[item.name] ?? 0) + item.count;
-    const nearby = [];
-    for (const entity of Object.values(bot.entities)) {
-      if (entity.name !== 'item' || !entity.position) continue;
-      const distance = bot.entity.position.distanceTo(entity.position);
-      if (distance > 8) continue;
-      const item = droppedItem(entity);
-      nearby.push({ id: entity.id, position: position(entity), distance: +distance.toFixed(2), item: item?.name ?? null, count: item?.count ?? null });
-    }
+    const nearby = nearbyDrops(bot);
     this.events.push('pickup_sample', { action_id: active.id, phase, inventory, nearby, position: position(bot.entity),
       ...(active.nextId && { next_id: active.nextId }), ...(next && { next }) });
   }
@@ -66,7 +51,8 @@ export class PickupProbe {
     else this.active = null;
   }
 
-  observe() {
+  observe(surroundings) {
+    if (surroundings) this.events.push('pickup_view', { surroundings });
     if (!this.active?.done || this.active.observed || this.active.nextId) return;
     this.active.observed = true;
     this.sample('observe');

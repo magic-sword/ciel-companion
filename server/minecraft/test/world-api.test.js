@@ -109,6 +109,25 @@ test('an action runs as one body command and reports its output as events', asyn
   } finally { w.close(); }
 });
 
+test('observation separates nearby drops from inventory and limits them by distance', async () => {
+  const w = await setup();
+  try {
+    w.setToken((await w.call('POST', '/join', {})).json.token);
+    const observe = async () => (await w.call('GET', '/observe')).json.surroundings;
+    const drop = (id, x, y = 64) => ({ id, name: 'item', position: new Vec3(x, y, -5),
+      getDroppedItem: () => ({ name: 'stone', count: id }) });
+    w.bot.entities = { 1: drop(1, 19), 2: { ...drop(2, 10), getDroppedItem() { throw Error(); } } };
+    assert.equal(await observe(), undefined);
+    w.bot.entities[3] = drop(3, 18);
+    w.bot.entities[4] = drop(4, 9, 62);
+    assert.match(await observe(), /stone ×4（-1, -2, 0）.*stone ×3（8, 0, 0）/);
+    for (let i = 5; i < 10; i++) w.bot.entities[i] = drop(i, 11);
+    const brief = await observe();
+    assert.equal(brief.match(/stone/g).length, 6);
+    assert.ok(!brief.includes('×3'));
+  } finally { w.close(); }
+});
+
 test('pickup diagnostics sample an existing observation and the next movement without changing either', async () => {
   let count = 0;
   const w = await setup({ run: async c => {
@@ -146,6 +165,9 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     ]);
     assert.ok(samples.every(e => e.action_id === action.json.action_id));
     assert.equal(samples[2].nearby[0].id, 3);
+    const views = await events(w, 'pickup_view');
+    assert.equal(views.length, 1);
+    assert.match(views[0].surroundings, /cobblestone ×1/);
     assert.equal((await events(w, 'pickup_drop'))[0].entity, 3);
     assert.equal(samples[3].next, '!goToCoordinates');
     assert.equal(samples[4].next_id, next.json.action_id);

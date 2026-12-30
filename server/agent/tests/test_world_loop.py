@@ -244,6 +244,9 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('博士（Hakase）は x=20 y=64 z=0、ここから 20 ブロック。', world_loop.describe(seen))
         seen['owner_seen'] = {'name': 'Hakase', 'visible': False}
         self.assertIn('博士（Hakase）は見える所にいない。', world_loop.describe(seen))
+        seen['surroundings'] = '落下物 ×2'
+        self.assertIn('落下物 ×2', world_loop.describe(seen))
+        self.assertNotIn('落下物', world_loop.describe(dict(seen, connected=False)))
 
     async def test_checks_are_scoped_to_world_actions(self):
         client = world_loop.WorldClient('http://example.invalid')
