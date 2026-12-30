@@ -302,6 +302,17 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('道具の確認', model.seen[-1])
         self.assertFalse(any('再掲' in m['content'] for m in loop.history))
 
+    def test_decision_records_only_block_names_in_the_spatial_description(self):
+        from world_facts import decision_evidence, describe
+        seen = dict(connected=True, blocks={})
+        self.assertEqual(decision_evidence(seen)['block_names_before'], [])
+        seen['blocks'] = {f'block_{i}': i for i in range(21)}
+        names = decision_evidence(seen)['block_names_before']
+        self.assertEqual(names, list(seen['blocks'])[:20])
+        self.assertIn('、'.join(names), describe(seen))
+        self.assertNotIn('block_20', describe(seen))
+        self.assertNotIn('block_names_before', decision_evidence(dict(seen, summary='other')))
+
     def test_owner_distance_is_only_recorded_when_shown(self):
         from world_facts import decision_evidence
         owner = dict(name='owner', distance=16, visible=True)

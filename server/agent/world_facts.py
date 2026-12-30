@@ -9,12 +9,18 @@ def observation_summary(seen):
             return summary
 
 
+def visible_block_names(seen):
+    return list(seen.get('blocks') or ())[:20]
+
+
 def decision_evidence(seen, *, diagnostics=False):
     """Record visible inventory counts and, in diagnostic runs, the surroundings shown."""
     if not isinstance(seen, dict) or not seen.get('connected') or observation_summary(seen):
         return {}
     inventory = seen.get('inventory')
     evidence = {'inventory_before': dict(inventory)} if isinstance(inventory, dict) else {}
+    if isinstance(seen.get('blocks'), dict):
+        evidence['block_names_before'] = visible_block_names(seen)
     owner = seen.get('owner_seen') or {}
     if owner.get('name') and isinstance(owner.get('visible'), bool):
         evidence['owner_visible_before'] = owner['visible']
@@ -52,9 +58,8 @@ def describe_spatial_observation(seen):
     hostiles = seen.get('hostiles') or []
     if hostiles:
         lines.append('近くの敵：' + '、'.join(f"{x['name']}（{x['distance']}ブロック）" for x in hostiles) + '。')
-    blocks = seen.get('blocks') or {}
-    if blocks:
-        names = list(blocks)[:20] if isinstance(blocks, dict) else list(blocks)[:20]
+    names = visible_block_names(seen)
+    if names:
         lines.append('近くのブロック：' + '、'.join(map(str, names)) + '。')
     surroundings = seen.get('surroundings')
     if isinstance(surroundings, str) and surroundings.strip():
