@@ -318,7 +318,7 @@ class WorldLoop:
 
     def __init__(self, world, instructions, *, client=None, on_say=None, trace=None, max_steps=30, clock=time.monotonic,
                  learn=True, reflect_note='', play_note='', on_memory=None, exclude=(), coding=True,
-                 play_style='baseline', play_instructions='', partial_edits=True):
+                 play_style='baseline', play_instructions='', partial_edits=False):
         self.world = world
         self.instructions = instructions
         self.client = client

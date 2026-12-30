@@ -295,6 +295,7 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             hidden, shown = (tasks[f'lab_reread_{material}_{s}'] for s in ('hidden', 'shown'))
             self.assertEqual(hidden | dict(id=shown['id'], show_example=True), shown)
             full = tasks[f'lab_reread_{material}_full']
+            self.assertTrue(shown['partial_edits'])
             self.assertEqual(shown | dict(id=full['id'], partial_edits=False), full)
             for case in (hidden, shown):
                 name, version = case['sample_skill'], case['sample_version']

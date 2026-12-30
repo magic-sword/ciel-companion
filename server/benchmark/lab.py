@@ -82,7 +82,7 @@ def study_tasks(tasks):
         for show in (False, True):
             suffix = 'shown' if show else 'hidden'
             result.append(dict(task, id=f'lab_reread_{label}_{suffix}', prompt=request,
-                               show_example=show, sample_skill='craft_wooden_axe',
+                               show_example=show, partial_edits=True, sample_skill='craft_wooden_axe',
                                sample_version='8373bba95bda620791c6090c4cea5e13f4055d67682150e25251f38159a5aa7f'))
         result.append(dict(result[-1], id=f'lab_reread_{label}_full', partial_edits=False))
     result += [birch, dict(birch, id='lab_recipe_query', modes=['world'], recipe_query=True,

@@ -605,7 +605,7 @@ class LoopDriver:
     navigation_skill = 'command'
 
     def __init__(self, world_url, trace, exclude=(), diagnostics=None, drop_terrain=None, hide_drops=False,
-                 craft_items=False, partial_edits=True, **_):
+                 craft_items=False, partial_edits=False, **_):
         self.partial_edits = partial_edits
         self.craft_items = craft_items
         self.drop_terrain = drop_terrain

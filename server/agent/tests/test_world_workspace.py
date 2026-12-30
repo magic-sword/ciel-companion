@@ -178,7 +178,8 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         path = ws.skill_path('try_it')
         original = ws.skill_code('用途', [], 'async function main() {\n  return 1;\n}')
         events = []
-        world, _, loop = self.make([], files={path: original}, trace=lambda k, **d: events.append((k, d)))
+        world, _, loop = self.make([], files={path: original}, partial_edits=True,
+                                   trace=lambda k, **d: events.append((k, d)))
         await loop.open()
         d = dict(kind='edit_skill', name='try_it', edits=[dict(start=4, end=4, code='  return 2;')])
         self.assertNotIn('edit_skill', json.dumps(loop.format))
@@ -199,7 +200,7 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('edit_skill', json.dumps(loop.format))
 
     async def test_editing_is_not_offered_without_writing_or_when_disabled(self):
-        for flags in (dict(coding=False), dict(partial_edits=False)):
+        for flags in ({}, dict(coding=False, partial_edits=True), dict(partial_edits=False)):
             world, _, loop = self.make([], files={ws.skill_path('try_it'): 'source'}, **flags)
             await loop.open()
             await loop._read_skill('try_it')
