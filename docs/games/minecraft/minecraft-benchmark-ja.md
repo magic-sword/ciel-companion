@@ -164,6 +164,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 `loop --task lab_replay_two_axes_oak --task lab_replay_two_axes_birch --actions assisted-items` は保存した技 craft_wooden_axe に count=2 を渡し、オークまたはシラカバの板材8個から木の斧2本を作れるかを確認する。同じ再生を lab_replay_two_axes_supplied ではオークの板材6枚と棒4本で試す。モデルの判断は挟まない。各90秒。技を自分で選んだかは同じ初期状態の lab_allocate_axe・lab_allocate_birch で別に調べる。
 
+`world --task lab_surface_exit --seed 7101 --blocked-action '!obtainItem'` は浅い研究区画の幅1マスの縦穴で、土4個と石のつるはしを持ち、(1.5, 61, −2.5) に着地してから `goToSurface` を1回だけ実行する。LLM・作業場なし、60秒。操作が成功し、死亡せず穴の列を離れてY64の地面に立ったことをRCONで確認する。足場の消費は所持品の差で確認する。
+
 `world --task lab_search_range --seed 7101 --blocked-action '!obtainItem'` は林なしの研究区画で原木を半径256、511の順に探し、どちらも未発見の通知が返ることを確認する。block_search.seconds は操作発行から完了通知受信まで。続けて下記の照会と製作を行い、全体で課題60秒の上限を使う。
 
 `world --task lab_recipe_query --seed 7101 --blocked-action '!obtainItem'` はシラカバの板材8個と作業台がある研究区画で、木の斧2本の照会結果と照会直後の持ち物を確認する。棒を1回、斧を2回製作し、各操作の増減と最終所持を照合する（60秒）。`loop --task lab_allocate_birch` では同じ依頼・材料でモデル自身が操作を選ぶ（90秒）。

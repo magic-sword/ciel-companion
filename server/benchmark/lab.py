@@ -37,6 +37,9 @@ def study_tasks(tasks):
                            inventory={'stone_pickaxe': 1, 'cobblestone': 8, **extra},
                            milestones=['cobblestone', 'dirt'], item='furnace', count=1,
                            budget={'seconds': 120}, prompt=''))
+    result.append(dict(id='lab_surface_exit', modes=['world'], surface_exit=True,
+                       forest='none', inventory={'dirt': 4, 'stone_pickaxe': 1},
+                       milestones=[], budget={'seconds': 60}, prompt=''))
     result.append(dict(id='lab_craft_results', modes=['world'], craft_results=True,
                        deep=True, play_tables=True, forest='none', inventory={'oak_log': 1},
                        milestones=['oak_log', 'oak_planks'], item='stick', count=4,
@@ -207,7 +210,7 @@ def study_tasks(tasks):
 def validate_lab(args, tasks):
     lab = [task['id'].startswith('lab_') for task in tasks]
     if any(lab) and args.mode == 'world':
-        if not all((t.get('collect_block') or t.get('production_reuse') or t.get('furnace_probe') or t.get('craft_results') or t.get('recipe_query')) and t['id'].startswith('lab_') for t in tasks) or args.seed != [7101]:
+        if not all((t.get('collect_block') or t.get('production_reuse') or t.get('furnace_probe') or t.get('craft_results') or t.get('surface_exit') or t.get('recipe_query')) and t['id'].startswith('lab_') for t in tasks) or args.seed != [7101]:
             raise ValueError('Scripted world trials require layout 7101')
         if args.workspace or args.save_workspace:
             raise ValueError('Scripted trials do not use a workspace')
@@ -425,14 +428,14 @@ def reset_depth(world):
         raise RuntimeError('Items left underground')
 
 
-def build_shaft(world):
+def build_shaft(world, *, bottom=57):
     # Check the two blocks that remained on the return from the first deep valley.
     if not all(world._matches((1, y, -3), 'stone') for y in (61, 62)):
         raise RuntimeError('Previous scaffolding not cleared')
-    world._write('fill 1 57 -3 1 63 -3 minecraft:air')
-    if not all(world._matches((1, y, -3), 'air') for y in range(57, 64)):
+    world._write(f'fill 1 {bottom} -3 1 63 -3 minecraft:air')
+    if not all(world._matches((1, y, -3), 'air') for y in range(bottom, 64)):
         raise RuntimeError('Return shaft blocked')
-    return (1.5, 57, -2.5)
+    return (1.5, bottom, -2.5)
 
 
 def mine_features():

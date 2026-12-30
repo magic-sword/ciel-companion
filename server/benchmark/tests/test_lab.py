@@ -283,6 +283,26 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             await driver._play(task)
         driver.act.assert_awaited_once_with('!getCraftingPlan("wooden_axe", 2)')
 
+    async def test_surface_exit_requires_landing_outside_the_shaft(self):
+        from server.benchmark.world import achieved
+        from server.benchmark.mindcraft_tasks import progress
+        task = next(t for t in load_tasks() if t['id'] == 'lab_surface_exit')
+        validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), [task])
+        driver = WorldDriver('test', Mock())
+        driver.act = AsyncMock(return_value=dict(ok=True))
+        self.assertIsNone(driver.outcome)
+        await driver._play(task)
+        driver.act.assert_awaited_once_with('!goToSurface()')
+        self.assertEqual(driver.outcome, 'surface_done')
+        start = dict(position=[1.5, 61, -2.5], grounded=True, deaths=0)
+        rim = dict(start, position=[2.5, 64, -2.5])
+        for state in (start, dict(rim, grounded=False), dict(rim, deaths=1),
+                      dict(rim, position=[1.5, 64, -2.5])):
+            self.assertFalse(achieved(task, start, state))
+            self.assertEqual(progress(task, [], start, state)['target'], 0)
+        self.assertTrue(achieved(task, start, rim))
+        self.assertEqual(progress(task, [], start, rim)['target'], 1)
+
     async def test_craft_results_require_recipe_counts_and_inventory(self):
         task = next(t for t in load_tasks() if t['id'] == 'lab_craft_results')
         validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), [task])

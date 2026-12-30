@@ -357,6 +357,7 @@ class WorldDriver:
         self.cursor = 0
         self.done = {}
         self.completed_at = None
+        self.outcome = None
         self.was_stopped = False
 
     def _http(self, method, path, body=None, timeout=40):
@@ -443,6 +444,11 @@ class WorldDriver:
         return status == 200 and r.get('result') is True
 
     async def _play(self, task):
+        if task.get('surface_exit'):
+            result = await self.act('!goToSurface()')
+            self.completed_at = time.time()
+            self.outcome = 'surface_done' if result.get('ok') else 'surface_failed'
+            return
         if task.get('recipe_query') or task.get('furnace_probe'):
             # RCON may see the reset before the bot receives its inventory and chunks.
             from .world import PLAY_TABLES

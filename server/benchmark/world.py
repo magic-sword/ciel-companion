@@ -311,7 +311,10 @@ class World:
         landing = None
         spawn = '0.5 64 0.5'
         self.return_craft = deep and task.get('return_craft', False)
-        if self.return_craft:
+        self.surface_exit = task.get('surface_exit', False)
+        if self.surface_exit:
+            landing = build_shaft(self, bottom=61)
+        elif self.return_craft:
             landing = build_shaft(self)
         elif route:
             landing = (0.5, 74, 0.5)
@@ -373,7 +376,7 @@ class World:
                 **({'recipient_x': self.recipient_x} if self.recipient else {}),
                 'layout_seed': seed, 'trees': trees, 'arena': [-48,floor,-48,48,81,48],
                 **({'mine': mine} if mine else {}),
-                **({'shaft_start': landing} if task.get('return_craft') else {}),
+                **({'shaft_start': landing} if self.return_craft or self.surface_exit else {}),
                 **({'route_targets': route} if route else {}),
                 **({'valley': valley} if task.get('valley') else {}),
                 **({'grove': grove} if task.get('grove') else {}),
@@ -429,6 +432,8 @@ class World:
             result['owner_sticks'] = self.scalar('clear Bench_Owner minecraft:stick 0')
         if getattr(self, 'workshop', False):
             result['workshop'] = workshop_state(self)
+        if getattr(self, 'surface_exit', False):
+            result['grounded'] = bool(self.scalar(f'execute if entity @a[name={self.player},nbt={{OnGround:1b}}]', success=True))
         if getattr(self, 'return_craft', False):
             result['shaft'] = {name: [y for y in range(57, 64) if self._matches((1, y, -3), name)]
                                for name in ('cobblestone', 'dirt')}
@@ -495,6 +500,10 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('surface_exit'):
+        x, y, z = current['position']
+        return (initial['position'][1] == 61 and y == 64 and current['grounded']
+                and (math.floor(x), math.floor(z)) != (1, -3) and current['deaths'] == initial['deaths'])
     if task.get('place_here'):
         return (initial['goal_blocks'] == [False] and current['goal_blocks'] == [True]
                 and [math.floor(n) for n in initial['position']] == [0, 64, 0]

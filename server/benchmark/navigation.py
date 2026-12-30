@@ -14,7 +14,7 @@ TOOLS = {'come': ('minecraft_come_here', 'come'), 'follow': ('minecraft_follow_m
 
 def task_items(task):
     items = task.get('milestones', []) + ([task['item']] if 'item' in task else [])
-    if task.get('repair_wall') or task.get('play_tables'):
+    if task.get('repair_wall') or task.get('play_tables') or task.get('surface_exit'):
         return sorted(set(items) | set(task['inventory']))
     return items
 
