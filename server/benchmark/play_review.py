@@ -22,10 +22,29 @@ def pickup_sample(result):
 PICKUP_EVENTS = {"pickup_dig", "pickup_place", "pickup_drop", "pickup_approach", "pickup_arrive", "pickup_notice", "pickup_gone"}
 
 
+def placement_followup(placement, decision):
+    """Match an explicit coordinate selection to the previous direct placement result."""
+    target = placement.get("target")
+    if not isinstance(target, list) or len(target) != 3 or not all(type(v) is int for v in target):
+        return {}
+    choice = decision["do"]
+    same = (choice.get("action") == "placeBlockAt" and
+            choice.get("args") == [placement.get("item"), *target])
+    result = {"after_placement": placement["line"], "repeat_placement": same}
+    view = decision.get("surroundings_before")
+    if isinstance(view, str):
+        for line in view.splitlines():
+            if line.startswith("見える建材の位置（x,y,z）："):
+                result["target_listed"] = "({},{},{})".format(*target) in line
+                break
+    return result
+
+
 def review(trace: Path):
     rounds = []
     start = None
     do_seconds = None
+    previous_placement = None
     skill_operations = defaultdict(list)
     skill_sources = {}
     with trace.open(encoding="utf-8") as stream:
@@ -41,6 +60,8 @@ def review(trace: Path):
             do_seconds = e.get("seconds") if kind == "model_do" else None
             if kind == "model_request" and e.get("purpose") != "reflect" and rounds:
                 rounds[-1]["requests"] += 1
+            if kind in ("fixture", "world_joined", "world_left", "world_act", "skill"):
+                previous_placement = None
             result = {}
             if kind == "world_event":
                 result = e.get("event") or {}
@@ -49,6 +70,7 @@ def review(trace: Path):
                 elif result.get("kind") == "pickup_sample" or result.get("kind") in PICKUP_EVENTS:
                     kind = result["kind"]
                 elif result.get("kind") == "action_done":
+                    previous_placement = None
                     kind = next((key for key in ("collection", "craft", "placement")
                                  if isinstance(result.get(key), dict)), None)
                     if not kind:
@@ -98,6 +120,8 @@ def review(trace: Path):
                 report = result[kind]
                 event.update({key: report[key] for key in fields if key in report})
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
+                if kind == "placement" and result.get("in_skill") is None:
+                    previous_placement = event
                 sync = report.get("drop_sync") if kind == "collection" else None
                 if isinstance(sync, dict):
                     event["drop_sync"] = {k: sync[k] for k in ("appeared", "timeout", "cancelled", "ms", "closer") if k in sync}
@@ -124,6 +148,9 @@ def review(trace: Path):
                 if operations:
                     event["operations"] = operations
             elif kind == "decision":
+                if previous_placement is not None:
+                    event.update(placement_followup(previous_placement, e))
+                    previous_placement = None
                 if isinstance(previous_do, (int, float)):
                     event["do_seconds"] = previous_do
                 choice = e["do"]

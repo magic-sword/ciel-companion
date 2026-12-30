@@ -26,6 +26,27 @@ class ReviewTests(unittest.TestCase):
                          dict(kind="play_memos", line=5, seconds=4, added=3))
         self.assertNotIn("private", json.dumps(rounds))
 
+    def test_placement_followup_uses_next_decision_and_only_material_coordinates(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        result = dict(kind="action_done", action_id=4, placement=dict(
+            item="oak_planks", target=[7, 64, 5], status="placed"))
+        placed = dict(kind="world_event", event=result)
+        action = dict(kind="act", action="placeBlockAt", args=["oak_planks", 7, 64, 5])
+        decision = dict(kind="decision", do=action)
+        view = "private (7,64,5)\n見える建材の位置（x,y,z）：oak_planks (17,64,5)。"
+        rows = [dict(kind="play"), placed, dict(decision, surroundings_before=view), decision,
+                placed, dict(kind="play"), dict(decision, surroundings_before=view.replace("17,", "7,"),
+                                               do=dict(kind="end")),
+                placed, decision, placed, dict(kind="fixture", fixture={}), decision,
+                dict(placed, event=dict(result, in_skill=2)), decision]
+        (self.root / "trace.jsonl").write_text(
+            "\n".join(json.dumps(dict(e, t=i), ensure_ascii=False) for i, e in enumerate(rows)), encoding="utf8")
+        rounds = export(self.root)["rounds"]
+        followups = [e for r in rounds for e in r["events"] if "after_placement" in e]
+        self.assertEqual([(e["after_placement"], e["line"], e["repeat_placement"], e.get("target_listed"))
+                          for e in followups], [(2, 3, True, False), (5, 7, False, True), (8, 9, True, None)])
+        self.assertNotIn("private", json.dumps(rounds))
+
     def test_skill_versions_join_edits_to_executions_without_source(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         rows = [dict(kind="skill_written", base_version="a"*64, version="b"*64, code="private"),
