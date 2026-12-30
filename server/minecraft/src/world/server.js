@@ -58,6 +58,7 @@ export class WorldSession {
     else if (type === 'done') {
       const result = { ok: Boolean(rest.ok), ...(rest.reason ? { reason: rest.reason } : {}), ...(rest.detail ? { detail: rest.detail } : {}),
         ...(rest.note?.output !== undefined ? { output: rest.note.output } : {}) };
+      if (result.ok && rest.note?.break_drop_sync) result.break_drop_sync = rest.note.break_drop_sync;
       if (result.ok && rest.note?.break_sync) result.break_sync = rest.note.break_sync;
       if (result.ok && rest.note?.smelt_sync) result.smelt_sync = rest.note.smelt_sync;
       if (result.ok && rest.note?.placement) {

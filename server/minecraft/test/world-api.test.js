@@ -319,6 +319,29 @@ test('pickup diagnostics sample an existing observation and the next movement wi
   } finally { w.close(); }
 });
 
+test('distant break waits for a matching drop without moving or waiting on the approach', async () => {
+  const command = { breakAt: [0, 62, 1], token: new AbortController() };
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(0.5, 64, 0.5) },
+    collectBlock: { targets: { empty: true } },
+    registry: { blocksByName: { stone: { drops: [1] } }, items: { 1: { name: 'cobblestone' } } },
+    dig: async () => 42,
+  });
+  syncDirectDig(bot, () => command, 30);
+  const stone = { name: 'stone', position: new Vec3(0, 62, 1) };
+  await bot.dig({ ...stone, position: new Vec3(0, 62, 2) });
+  bot.entity.position.y = 62;
+  await bot.dig(stone);
+  assert.equal(command.dropSync, undefined);
+  bot.entity.position.y = 64;
+  const pending = bot.dig(stone);
+  bot.emit('itemDrop', { position: new Vec3(0.5, 62.5, 1.5), getDroppedItem: () => ({ name: 'cobblestone' }) });
+  assert.equal(await pending, 42);
+  assert.equal(command.dropSync.appeared, 1);
+  assert.equal(command.directDrop, undefined);
+  assert.equal(bot.listenerCount('itemDrop'), 0);
+});
+
 test('direct digs synchronize only matching drops and release listeners on every exit', async () => {
   const controller = new AbortController();
   const command = { collection: ['iron_ore', 3], token: controller };

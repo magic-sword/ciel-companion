@@ -406,7 +406,9 @@ export class MindcraftRunner extends BodyCommands {
     const before = (c.collection || c.craft || c.smelt || c.breakAt) && bot?.inventory ? inventory(bot) : null;
     const output = await executeCommand(this.agent, converted?.text ?? c.args.text);
     const note = { output: typeof output === 'string' ? output.slice(0, 4000) : output ?? '' };
-    if (c.breakAt && bot === this.bot && bot?.inventory) {
+    if (c.breakAt && c.dropSync) {
+      note.break_drop_sync = c.dropSync;
+    } else if (c.breakAt && bot === this.bot && bot?.inventory) {
       const sync = await awaitBreakPickup(bot, before, c.breakAt, output, c.token.signal);
       if (sync) note.break_sync = sync;
     }

@@ -35,14 +35,17 @@ export function awaitLastPickup(bot, before, report, signal, limitMs = 700) {
   return awaitInventoryGain(bot, item, (before[item] ?? 0) + report.reported, signal, limitMs, 1);
 }
 
+export function nearFeet(bot, target) {
+  const feet = bot.entity?.position;
+  if (!feet || target?.length !== 3 || !target.every(Number.isInteger)) return false;
+  return [feet.x, feet.y, feet.z].every((v, i) => Math.abs(target[i] - Math.floor(v)) <= 1);
+}
+
 // Direct breaks do not walk to the drop. Only wait near the feet, including
 // the block just removed under the bot before it starts to fall.
 export function awaitBreakPickup(bot, before, target, output, signal, limitMs = 700) {
-  const feet = bot.entity?.position;
-  if (!feet || target?.length !== 3 || !target.every(Number.isInteger) || typeof output !== 'string') return;
+  if (!nearFeet(bot, target) || typeof output !== 'string') return;
   const [x, y, z] = target;
-  if (Math.abs(x - Math.floor(feet.x)) > 1 || Math.abs(y - Math.floor(feet.y)) > 1 ||
-      Math.abs(z - Math.floor(feet.z)) > 1) return;
   const location = ' at x:' + x.toFixed(1) + ', y:' + y.toFixed(1) + ', z:' + z.toFixed(1) + '.';
   const lines = output.split(/\r?\n/).filter(line => line.endsWith(location));
   const block = lines.length === 1 && /^Broke (\w+) at /.exec(lines[0])?.[1];

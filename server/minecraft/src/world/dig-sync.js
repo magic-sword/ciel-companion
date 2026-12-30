@@ -1,5 +1,6 @@
 import pf from 'mineflayer-pathfinder';
 import { droppedItem } from './drops.js';
+import { nearFeet } from './collection.js';
 
 // Bound a direct digDown by loaded terrain. Keep the upstream fluid and fall checks.
 export function depthBeforeBedrock(bot, requested) {
@@ -60,8 +61,13 @@ export function syncDirectDig(bot, current, limitMs = 350) {
   }
   bot.dig = (block, ...args) => {
     const command = current();
-    const target = command?.collection?.[0];
-    if (target) command.directDrop = null;
+    const at = command?.breakAt;
+    // A distant break can expose a drop before the next decision. Only match
+    // the requested block, never a block dug by the pathfinder on the way.
+    const exact = at?.length === 3 && block?.position && at[0] === block.position.x
+      && at[1] === block.position.y && at[2] === block.position.z;
+    const target = exact && !nearFeet(bot, at) ? block.name : command?.collection?.[0];
+    if (command?.collection) command.directDrop = null;
     // The collectblock plugin already subscribes to drops and waits ten ticks.
     if (!target || !bot.collectBlock?.targets?.empty || !block?.position) return dig(block, ...args);
     const drops = bot.registry.blocksByName[block.name]?.drops;
@@ -99,7 +105,7 @@ async function waitForDrop(bot, command, item, center, dig, limitMs) {
     timer = setTimeout(() => finish('timeout'), limitMs);
     const outcome = signal.aborted ? 'cancelled' : await ready;
     const reason = typeof outcome === 'string' ? outcome : 'appeared';
-    if (reason === 'appeared') command.directDrop = outcome;
+    if (reason === 'appeared' && command.collection) command.directDrop = outcome;
     const stats = command.dropSync ??= { appeared: 0, timeout: 0, cancelled: 0, ms: 0 };
     stats[reason]++;
     stats.ms += Math.round(performance.now() - start);
