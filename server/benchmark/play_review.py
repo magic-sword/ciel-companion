@@ -203,6 +203,8 @@ def review(trace: Path, *, workshop=False):
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
                 if workshop and kind == "placement":
                     event["workshop_cell"] = workshop_cell(event.get("target"))
+                    if isinstance(report.get("route_changes"), list):
+                        event["route_change_count"] = len(report["route_changes"])
                 if result.get("in_skill") is None and (
                     kind == "placement" or (kind == "craft" and report.get("reason") == "missing_table")
                 ):
@@ -352,6 +354,9 @@ def workshop_summary(rounds, play):
         "boundaries_checked": sum("boundary_differences" in e for e in choices),
         "boundaries_different": sum(bool(e.get("boundary_differences")) for e in choices),
         "station_conflicts": sum(e.get("reason") == "occupied_station" for e in reports),
+        "placement_reasons": dict(Counter(e["reason"] for e in reports if e.get("reason"))),
+        "routes_observed": sum("route_change_count" in e for e in reports),
+        "routes_with_changes": sum(bool(e.get("route_change_count")) for e in reports),
         "collections_with_exclusions": sum(e["kind"] == "collection" and bool(e.get("protected_cells"))
                                            for e in events),
         "followups": len(followups),

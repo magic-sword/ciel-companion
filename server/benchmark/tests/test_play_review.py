@@ -103,6 +103,21 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("wall_listed", other[0])
         self.assertNotIn("workshop_cell", other[2])
 
+    def test_workshop_distinguishes_unobserved_routes_and_routes_without_changes(self):
+        manifest = dict(mode="play", task_ids=["lab_workshop_stocked"])
+        (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))
+        rows = [dict(kind="play", t=0)]
+        for i, fields in enumerate(({}, {"route_changes": []}, {"route_changes": [{"private": 1}]}), 1):
+            report = dict(target=[0, 70, 1], item="oak_planks", status="not_placed", reason="no_build_route", **fields)
+            rows.append(dict(kind="world_event", t=i, event=dict(kind="action_done", action_id=i, placement=report)))
+        (self.root / "trace.jsonl").write_text("\n".join(map(json.dumps, rows)))
+        index = export(self.root)
+        summary = index["workshop_summary"]
+        self.assertEqual(summary["routes_observed"], 2)
+        self.assertEqual(summary["routes_with_changes"], 1)
+        self.assertEqual(summary["placement_reasons"], {"no_build_route": 3})
+        self.assertNotIn("private", json.dumps(index))
+
     def test_inventory_boundary_only_pairs_the_first_choice_of_a_retained_workshop(self):
         manifest = dict(mode="play", task_ids=["lab_workshop_stocked"])
         (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))
@@ -132,6 +147,8 @@ class ReviewTests(unittest.TestCase):
         self.assertIsNone(old["matching_cells"])
         result = workshop_summary(rows, dict(final=dict(placement_checks=[dict(matches=False)])))
         self.assertEqual(result["station_conflicts"], 1)
+        self.assertEqual(result["placement_reasons"], {"occupied_station": 1})
+        self.assertEqual(result["routes_observed"], 0)
         self.assertEqual(result["collections_with_exclusions"], 1)
         self.assertEqual(result["placed_items"], {"glass": 2})
         self.assertEqual(result["placed_cells"], {"outside": 2})
