@@ -9,12 +9,17 @@ import { PREDICATES } from './checks.js';
 export const EXCLUDED = new Set(['!newAction', '!stop', '!stfu', '!restart', '!clearChat', '!goal', '!endGoal',
   '!startConversation', '!endConversation', '!rememberHere', '!goToRememberedPlace', '!savedPlaces', '!help', '!stay']);
 
-export function allowedCommands(blocked = [], craftItems = false) {
+export function allowedCommands(blocked = [], craftItems = false, inSkill = false) {
   const off = new Set([...EXCLUDED, ...blocked]);
   return [...queryList.map(c => ({ ...c, query: true })), ...actionsList.map(c => ({ ...c, query: false }))]
-    .filter(c => !off.has(c.name) && !(craftItems && c.name === '!craftRecipe' && off.has('!craftItems')))
-    .map(c => craftItems && c.name === '!craftRecipe'
-      ? { ...c, name: '!craftItems', params: { item: c.params.recipe_name, quantity: c.params.num } } : c);
+    .filter(c => !off.has(c.name))
+    .flatMap(c => {
+      if (!craftItems || c.name !== '!craftRecipe') return [c];
+      const variants = inSkill ? [c] : [];
+      if (!off.has('!craftItems'))
+        variants.push({ ...c, name: '!craftItems', params: { item: c.params.recipe_name, quantity: c.params.num } });
+      return variants;
+    });
 }
 
 const TYPES = { float: 'number', int: 'integer', BlockName: 'block', ItemName: 'item', BlockOrItemName: 'block or item', boolean: 'boolean', string: 'string' };
@@ -115,7 +120,7 @@ async function main(args) {
 }
 \`\`\`
 
-${itemMode ? '技の中で製作するときは上の例のように craftRecipe(品名, 製作回数) を使う。\n' : ''}- 1行目の \`// when:\` に使う場面、2行目の \`// args:\` に引数の名前（なければ空）を書く。\`async function main(args)\` の戻り値が結果になる。
+${itemMode ? '技の中では craftItems(品名, 追加個数) と、上の例の craftRecipe(品名, 製作回数) の両方を使える。\n' : ''}- 1行目の \`// when:\` に使う場面、2行目の \`// args:\` に引数の名前（なければ空）を書く。\`async function main(args)\` の戻り値が結果になる。
 - 使えるのは次だけ（ファイル・ネットワーク・import は無い）。
   - \`await act(名前, ...引数)\`：上の操作を1つ行い、終わるまで待つ。\`{ok, output, changed}\` が返る。\`ok\` は操作が最後まで走ったかで、作れた・取れたかではない。作れなかった理由は \`output\` の文に書かれる。\`changed\` は持ち物の増減（例 \`{"oak_planks": 4, "oak_log": -1}\`）で、欲しい物が増えたかはこれで確かめる。調べる操作は \`output\` が答え。
   - \`await observe()\`：\`GET /observe\` と同じ様子（\`pos\`・\`inventory\` など）。

@@ -775,12 +775,15 @@ test('item mode scopes direct actions, query examples and reuse while skills ret
     const request = { action: 'craftItems', args: ['stick', 4], wait_ms: 2000 };
     const r = (await w.call('POST', '/act', request)).json;
     assert.equal((await w.call('POST', '/act', { ...request, reuse_action_id: r.action_id })).json.reused, true);
-    const content = 'async function main() { return await act("craftRecipe", "stick", 1); }';
+    const content = 'async function main() { await act("craftItems", "stick", 3); return await act("craftRecipe", "stick", 1); }';
     await w.call('PUT', '/workspace/game/skills/sticks.js', { content, base_version: null });
     await w.call('POST', '/run', { skill: 'sticks' });
     const [done] = await events(w, 'skill_done');
     assert.equal(done.result.ok, true);
-    assert.deepEqual(received, [['stick', 4], ['stick', 1]]);
+    assert.deepEqual(received, [['stick', 4], ['stick', 3], ['stick', 1]]);
+    assert.ok(!allowedCommands(['!craftRecipe'], true, true).some(c => c.name === '!craftItems'));
+    assert.ok(!allowedCommands(['!craftItems'], true, true).some(c => c.name === '!craftItems'));
+    assert.ok(allowedCommands(['!craftItems'], true, true).some(c => c.name === '!craftRecipe'));
     assert.ok(!allowedCommands(['!craftRecipe'], true).some(c => c.name === '!craftItems'));
   } finally { w.close(); }
 });

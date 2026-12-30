@@ -124,7 +124,7 @@ export function createWorldApi(deps) {
   let session = null;
 
   const exclusions = (s, inSkill = false) => inSkill ? s.excluded : (s?.directExcluded ?? []);
-  const allowed = (s, inSkill) => allowedCommands([...(deps.blocked ?? []), ...exclusions(s, inSkill)], s?.craftItems && !inSkill);
+  const allowed = (s, inSkill) => allowedCommands([...(deps.blocked ?? []), ...exclusions(s, inSkill)], s?.craftItems, inSkill);
 
   function release(reason) {
     const s = session;
@@ -151,7 +151,7 @@ export function createWorldApi(deps) {
       const agent = cmd.recipeQuery && excluded.length
         ? Object.assign(Object.create(runner.agent), { blocked_actions: [...runner.agent.blocked_actions, ...excluded] })
         : runner.agent;
-      const local = cmd.recipeQuery && heldRecipeText(agent.bot, cmd.recipeQuery, s.craftItems && !inSkill);
+      const local = cmd.recipeQuery && heldRecipeText(agent.bot, cmd.recipeQuery, s.craftItems);
       let output = local ?? await executeCommand(agent, cmd.text);
       if (cmd.recipeQuery && !local && typeof output === 'string')
         output = '標準レシピでの見積もり（代替材料によって必要数は変わります）\n' + output;
