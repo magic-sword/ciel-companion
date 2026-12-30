@@ -63,6 +63,22 @@ test('stop reaches the native action manager even while inference cancellation i
   await halt;
 });
 
+test('fast script actions are spaced and a stopped command never reaches Mindcraft', async () => {
+  const runner = new MindcraftRunner(() => {}, null);
+  const starts = [];
+  runner.direct = true;
+  runner.agent = { actions: { async runAction() { starts.push(performance.now()); return { message: 'done' }; } } };
+  const command = () => ({ args: { text: '!goToCoordinates(1, 64, 2, 1)' }, inSkill: 1, token: {} });
+  for (let i = 0; i < 7; i++) await runner.command(command());
+  assert.equal(starts.length, 7);
+  assert.ok(starts.slice(1).every((start, i) => start - starts[i] >= 20));
+  const next = command();
+  const pending = runner.command(next);
+  next.token.cancelled = true;
+  await assert.rejects(pending, /stopped/);
+  assert.equal(starts.length, 7);
+});
+
 test('native collection tolerates Mineflayer palette entries before checking actual blocks', async () => {
   let searches = 0;
   const bot = { registry: minecraftData('1.21.11'), output: '',

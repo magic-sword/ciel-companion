@@ -188,7 +188,9 @@ export function createWorldApi(deps) {
     s.lastProduction = !inSkill && production ? cmd.text : null;
     s.probe?.beforeAction(cmd.name, id);
     if (inSkill) s.skillActs.set(id, inSkill);
-    const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, collection: cmd.collection, placement: cmd.placement, craft: cmd.craft, craftItems: cmd.craftItems, scope: s.bodyScope });
+    const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, inSkill,
+      collection: cmd.collection, placement: cmd.placement, craft: cmd.craft,
+      craftItems: cmd.craftItems, scope: s.bodyScope });
     if (inSkill) {
       await done;
       s.skillActs.delete(id);

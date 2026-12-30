@@ -358,6 +358,16 @@ export class MindcraftRunner extends BodyCommands {
   // Measure only this command's execution window, after the previous command has settled.
   async command(c) {
     if (!this.direct) throw new Failed('not_direct');
+    // A script can finish several no-op placements within one tick. Pace dispatch,
+    // keeping Mindcraft's fast-loop shutdown and the script deadline intact.
+    if (c.inSkill) {
+      const agent = this.agent;
+      const remaining = (this.nextSkillAction ?? 0) - performance.now();
+      if (remaining > 0) await pause(Math.ceil(remaining));
+      if (c.token.cancelled || !this.direct || this.agent !== agent)
+        throw new Failed(c.token.reason ?? 'stopped');
+      this.nextSkillAction = performance.now() + 50;
+    }
     this.agent.shut_up = false;
     this.activity(c, 'executing', c.args.text);
     const bot = this.bot;
