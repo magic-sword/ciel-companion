@@ -12,6 +12,22 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_recipe_runs_and_item_delta_are_distinct_from_decisions(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        result = dict(kind="action_done", action_id=8, in_skill=3, summary="private", output="private",
+                      craft=dict(item="oak_planks", requested=2, reported=1, status="partial",
+                                 reason="missing_materials", limiting="oak_log", log="private"),
+                      changed={"oak_planks": 4, "oak_log": -1})
+        events = [dict(kind="play", t=100), dict(kind="world_event", t=105, event=result)]
+        (self.root / "trace.jsonl").write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+        index = export(self.root)
+        self.assertEqual(index["direct_choices"]["decisions"], 0)
+        event = index["rounds"][0]["events"][-1]
+        self.assertEqual((event["kind"], event["reported"], event["limiting"], event["in_skill"]),
+                         ("craft", 1, "oak_log", 3))
+        self.assertEqual(event["changed"], result["changed"])
+        self.assertNotIn("private", json.dumps(index))
+
     def test_collection_evidence_does_not_count_as_a_choice_or_include_raw_output(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         result = dict(kind="action_done", action_id=7, in_skill=2, output="private", summary="private",

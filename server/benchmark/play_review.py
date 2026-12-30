@@ -44,6 +44,8 @@ def review(trace: Path):
                     kind = result["kind"]
                 elif result.get("kind") == "action_done" and isinstance(result.get("collection"), dict):
                     kind = "collection"
+                elif result.get("kind") == "action_done" and isinstance(result.get("craft"), dict):
+                    kind = "craft"
                 else:
                     continue
             elif kind == "world_joined":
@@ -69,11 +71,13 @@ def review(trace: Path):
                 event.update(action_id=e.get("action_id"), run_id=e.get("run_id"))
             elif kind in ("world_continued", "world_already_done"):
                 event["action_id"] = e["action_id"]
-            elif kind == "collection":
-                fields = ("block", "requested", "reported", "status", "reason", "tool")
-                event.update({key: result["collection"][key] for key in fields if key in result["collection"]})
+            elif kind in ("collection", "craft"):
+                fields = ("requested", "reported", "status", "reason")
+                fields += ("block", "tool") if kind == "collection" else ("item", "limiting")
+                report = result[kind]
+                event.update({key: report[key] for key in fields if key in report})
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
-                sync = result["collection"].get("drop_sync")
+                sync = report.get("drop_sync") if kind == "collection" else None
                 if isinstance(sync, dict):
                     event["drop_sync"] = {k: sync[k] for k in ("appeared", "timeout", "cancelled", "ms", "closer") if k in sync}
                 if "in_skill" in result:
