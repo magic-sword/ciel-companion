@@ -227,7 +227,7 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
             raise ValueError('Run manual drop tasks separately')
         code = code.replace("os.environ.update(", "os.environ.update(CIEL_BENCH_MANUAL_DROPS='1', ")
     if any(lab):
-        scripted = mode == 'world' and set(selected_tasks) <= {'lab_iron_1', 'lab_iron_3'} and list(seeds) == [7101]
+        scripted = mode == 'world' and all(re.fullmatch(r'lab_iron_(?:ready_)?[13]', t) for t in selected_tasks) and list(seeds) == [7101]
         if not all(lab) or all_tasks or (mode not in ('play', 'loop') and not scripted):
             raise ValueError('Use only named lab tasks in one run')
         code = code.replace("os.environ.update(", "os.environ.update(CIEL_BENCH_LEVEL='ciel-research-v1', CIEL_BENCH_STRUCTURES='false', ")

@@ -25,7 +25,7 @@ class Lab(unittest.IsolatedAsyncioTestCase):
 
     async def test_single_scripted_iron_operation(self):
         tasks = [t for t in load_tasks() if t.get('iron_probe')]
-        self.assertEqual([t['count'] for t in tasks], [1, 3])
+        self.assertEqual([t['count'] for t in tasks], [1, 1, 3, 3])
         args = SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101])
         validate_lab(args, tasks)
         args.seed = [11]
@@ -34,9 +34,12 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         for task in tasks:
             driver = WorldDriver('test', Mock(), diagnostics=task['diagnostics'])
             driver.act, driver.call, driver._events = AsyncMock(), AsyncMock(), AsyncMock()
+            driver.call.return_value = 200, {'held': 'stone_pickaxe'}
             await driver._play(task)
-            driver.act.assert_awaited_once_with(f'!collectBlocks("iron_ore", {task["count"]})')
-            driver.call.assert_awaited_once_with('GET', '/observe')
+            expected = ['!equip("stone_pickaxe")'] if task.get('equip_first') else []
+            expected.append(f'!collectBlocks("iron_ore", {task["count"]})')
+            self.assertEqual([c.args[0] for c in driver.act.await_args_list], expected)
+            driver.call.assert_awaited_with('GET', '/observe')
             driver._events.assert_awaited_once()
 
     def test_drop_fixture(self):

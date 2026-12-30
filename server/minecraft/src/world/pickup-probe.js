@@ -24,6 +24,12 @@ export class PickupProbe {
       this.events.push('pickup_gone', { action_id: this.active.id, entity: entity.id,
         position: position(entity), bot_position: position(bot.entity), during: this.active.nextId ?? null });
     };
+    this.dug = block => {
+      if (!this.active || this.active.done) return;
+      this.events.push('pickup_dig', { action_id: this.active.id, position: position(block),
+        held: bot.heldItem?.name ?? null, bot_position: position(bot.entity) });
+    };
+    bot.on('diggingCompleted', this.dug);
     bot.on('entityGone', this.gone);
     bot.on('itemDrop', this.drop);
     bot.on('playerCollect', this.collect);
@@ -75,6 +81,7 @@ export class PickupProbe {
   }
 
   close() {
+    this.bot.off('diggingCompleted', this.dug);
     this.bot.off('entityGone', this.gone);
     this.bot.off('itemDrop', this.drop);
     this.bot.off('playerCollect', this.collect);

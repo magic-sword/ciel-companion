@@ -428,6 +428,11 @@ class WorldDriver:
 
     async def _play(self, task):
         if task.get('iron_probe'):
+            if task.get('equip_first'):
+                await self.act('!equip("stone_pickaxe")')
+                status, seen = await self.call('GET', '/observe')
+                if status != 200 or seen.get('held') != 'stone_pickaxe':
+                    raise RuntimeError('Iron trial requires a held stone pickaxe')
             await self.act(f'!collectBlocks("iron_ore", {task["count"]})')
             await self.call('GET', '/observe')
             await self._events()

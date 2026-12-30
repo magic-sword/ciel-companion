@@ -132,7 +132,10 @@ test('observation separates nearby drops from inventory and limits them by dista
 test('pickup diagnostics sample an existing observation and the next movement without changing either', async () => {
   let count = 0;
   const w = await setup({ run: async c => {
-    if (c.collection) count = 7;
+    if (c.collection) {
+      w.bot.emit('diggingCompleted', { position: new Vec3(10, 63, -5) });
+      count = 7;
+    }
     else {
       w.bot.entity.position = new Vec3(14, 64, -5);
       w.bot.emit('playerCollect', w.bot.entity, { id: 4, getDroppedItem: () => ({ name: 'cobblestone' }) });
@@ -150,6 +153,7 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     b.emit('playerCollect', b.entity, { id: 2 });
     assert.equal((await events(w, 'pickup_notice'))[0].action_id, null);
     const action = await w.call('POST', '/act', { action: 'collectBlocks', args: ['cobblestone', 8], wait_ms: 1000 });
+    assert.deepEqual((await events(w, 'pickup_dig'))[0].position, [10, 63, -5]);
     const drop = { name: 'item', id: 3, position: b.entity.position, getDroppedItem: () => ({ name: 'cobblestone', count: 1 }) };
     b.entities[3] = drop;
     b.emit('itemDrop', drop);
@@ -183,6 +187,7 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     assert.equal(b.listenerCount('playerCollect'), 0);
     assert.equal(b.listenerCount('itemDrop'), 0);
     assert.equal(b.listenerCount('entityGone'), 0);
+    assert.equal(b.listenerCount('diggingCompleted'), 0);
   } finally { w.close(); }
 });
 

@@ -15,6 +15,7 @@ def study_tasks(tasks):
                            valley=True, forest=meadow['forest'], ores=meadow['ores'], mobs=meadow['mobs'],
                            play_tables=True, inventory={'stone_pickaxe': 1}, milestones=['raw_iron'],
                            item='raw_iron', count=count, budget={'seconds': 120}, prompt=''))
+        result.append(dict(result[-1], id=f'lab_iron_ready_{count}', equip_first=True))
     result.append(dict(id='lab_pickup_logs', modes=['loop'], diagnostics='pickup', valley=True,
                        forest='near', inventory={}, milestones=['oak_log', 'oak_planks', 'crafting_table'],
                        item='crafting_table', count=1, budget={'seconds': 120},
