@@ -84,6 +84,16 @@ class MergeTests(unittest.TestCase):
         book.sources.clear()
         self.assertEqual(ws.skill_argument_counts(book, 'make_it', 'v2', args), {})
 
+    def test_only_leading_argument_names_fill_an_empty_declaration(self):
+        body = 'async function main(args) {\n// args: inside\n  return args.width;\n}'
+        for header in ('// when: build\r\n// args: width, base_y\r\n', '// args: width, base_y\n'):
+            source = ws.skill_code('build', [], header + body)
+            self.assertEqual(ws.skill_info(source), ('build', ['width', 'base_y']))
+            self.assertTrue(source.endswith(body + '\n'))
+            self.assertEqual(ws.skill_info(ws.skill_code('build', ['height'], header + body))[1], ['height'])
+        for header in ('', '// args: width, bad name\n', '// args: undefined,\n'):
+            self.assertEqual(ws.skill_info(ws.skill_code('build', [], header + body))[1], [])
+
     def test_skill_files_carry_when_and_args_in_their_first_lines(self):
         code = ws.skill_code('木を集めるとき', ['count'], '// when: 古い\nasync function main(args) {\n  return 1;\n}')
         self.assertTrue(code.startswith('// when: 木を集めるとき\n// args: count\nasync function main'))
@@ -136,6 +146,20 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await loop.reflect())
         self.assertEqual(len(model.seen), 1)
         self.assertEqual(set(world.files), {'game/KNOWLEDGE.md'})
+
+    async def test_header_only_arguments_survive_write_and_reload(self):
+        world, _, loop = self.make([])
+        await loop.open()
+        code = ('// when: build\n// args: left_base, right_base\n'
+                'async function main(args) { return [args.left_base, args.right_base]; }')
+        await loop._write_skill(dict(name='stone_gate', when='build', args=[], code=code))
+        path = ws.skill_path('stone_gate')
+        self.assertEqual(world.files[path], code + '\n')
+        for book in (loop.book, await ws.load(world)):
+            self.assertIn('stone_gate(left_base, right_base)', ws.render(book))
+            self.assertEqual(ws.skill_argument_counts(book, 'stone_gate', book.versions[path],
+                                                     dict(left_base={}, right_base={})),
+                             dict(declared_args=2, undeclared_args=0))
 
     async def test_a_written_skill_can_be_run_at_once_and_reports_its_result(self):
         write = {'do': {'kind': 'write_skill', 'name': 'get_logs', 'when': '原木を集めるとき', 'args': ['count'],

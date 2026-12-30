@@ -118,8 +118,16 @@ def skill_argument_counts(book: Workbook, name: str, version, args: dict) -> dic
 
 
 def skill_code(when: str, args: list[str], code: str) -> str:
-    """頭の `// when:`・`// args:` を、決めた内容に置き換えて付ける"""
-    body = re.sub(r'^//[ \t]*(when|args):.*\n?', '', code or '', flags=re.M).lstrip('\n')
+    """Prefer structured names, falling back to the script's leading declaration."""
+    body = (code or '').lstrip('\r\n')
+    body = re.sub(r'\A//[ \t]*when:.*(?:\n|\Z)', '', body)
+    header = re.match(r'//[ \t]*args:(.*)(?:\n|\Z)', body)
+    if header:
+        if not args:
+            names = [name.strip() for name in header[1].split(',')]
+            if all(name.replace('$', '_').isidentifier() for name in names):
+                args = names
+        body = body[header.end():].lstrip('\r\n')
     when = ' '.join((when or '').split())
     return f'// when: {when}\n// args: {", ".join(args)}\n{body.rstrip()}\n'
 
