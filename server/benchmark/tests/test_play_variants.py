@@ -74,11 +74,22 @@ class Variants(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(blocks[0, 64, -19], 'air')
         self.assertEqual(blocks[0, 62, 24], 'sandstone')
 
-    async def test_rounds(self):
+    async def test_only_continuous_timed_play_carries_at_the_step_limit(self):
         import httpx
         from openai import APITimeoutError
-        for keep in (True, False):
-            args = SimpleNamespace(seed=[11], world_url='', play_seconds=60, keep_arena=keep, trace_pickups=keep)
+        cases = [
+            (True, 'inline', 'timeout', 46, None, False),
+            (False, 'baseline', 'end', None, None, False),
+            (True, 'inline', 'step_budget', 46, None, True),
+            (True, 'timed', 'step_budget', None, (7, 'cook'), True),
+            (True, 'inline', 'stopped', 46, None, False),
+            (True, 'inline', 'step_budget', None, None, False),
+            (True, 'baseline', 'step_budget', 46, None, False),
+            (False, 'inline', 'step_budget', 46, None, False),
+        ]
+        for keep, style, outcome, action_id, skill, carry in cases:
+            args = SimpleNamespace(seed=[11], world_url='', play_seconds=60, keep_arena=keep, play_style=style,
+                                   trace_pickups=keep)
             arena, trace, manifest = Mock(), Mock(), {}
             arena.snapshot.return_value = {'inventory': {}}
             now = 0
@@ -86,22 +97,29 @@ class Variants(unittest.IsolatedAsyncioTestCase):
             async def action(max_steps):
                 nonlocal now
                 now += 30
-                if keep and now == 30:
+                if outcome == 'timeout' and now == 30:
                     raise APITimeoutError(request=httpx.Request('POST', 'http://example.invalid'))
-                return 'end'
+                return outcome if now == 30 else 'end'
 
             with tempfile.TemporaryDirectory() as tmp, patch.object(play, 'PlayDriver') as factory, \
                     patch.object(play, 'summary', return_value={}):
-                loop = SimpleNamespace(world=SimpleNamespace(stop=AsyncMock()), play=action,
-                                       play_note='test', reflect=AsyncMock(return_value=None))
-                factory.return_value = SimpleNamespace(open=AsyncMock(), close=AsyncMock(), loop=loop,
-                                                       decisions=0, reflections=0, memories=[])
+                loop = SimpleNamespace(world=SimpleNamespace(stop=AsyncMock()), play=action, running=action_id,
+                                       running_skill=skill, play_note='test', policy=SimpleNamespace(note=''),
+                                       reflect=AsyncMock(return_value=None))
+                driver = factory.return_value = SimpleNamespace(open=AsyncMock(), close=AsyncMock(), loop=loop,
+                                                              decisions=0, reflections=0, memories=[])
                 await play.run_play(args, {'id': 'lab_valley'}, arena, trace, Path(tmp), manifest, clock=lambda: now)
+            driver.close.assert_awaited_once()
+            self.assertEqual(loop.world.stop.await_count, int(not carry))
+            carried = [c.kwargs for c in trace.call_args_list if c.args[0] == 'round_carry']
+            self.assertEqual(carried, [dict(action_id=action_id, run_id=skill[0] if skill else None)] if carry else [])
+
             self.assertEqual([call.args[1] for call in arena.reset.call_args_list], [11] if keep else [11, 12])
             self.assertEqual(arena.snapshot.call_count, 3)
-            self.assertEqual(manifest['play']['rounds_detail'][0]['model_timeouts'], ['play'] if keep else [])
+            self.assertEqual(manifest['play']['rounds_detail'][0]['model_timeouts'], ['play'] if outcome == 'timeout' else [])
             self.assertEqual(loop.reflect.await_count, 2)
             self.assertEqual(manifest['play_conditions']['keep_arena'], keep)
+            self.assertEqual(manifest['play_conditions']['carry_actions'], keep and style != 'baseline')
             self.assertEqual(manifest['play_conditions']['trace_pickups'], keep)
             self.assertEqual(factory.call_args.kwargs['trace_pickups'], keep)
             self.assertEqual(len(manifest['play']['round_inventories']), 2)

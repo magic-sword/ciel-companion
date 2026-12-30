@@ -152,13 +152,15 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     trace_pickups = getattr(args, 'trace_pickups', False)
     driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')],
                         omit_examples=omit, style=style, single_wait=single_wait, trace_pickups=trace_pickups)
-    manifest['play_conditions'] = {'keep_arena': keep, 'omit_examples': omit, 'steps': PLAY_STEPS, 'style': style,
+    carry_actions = keep and style != 'baseline'
+    manifest['play_conditions'] = {'keep_arena': keep, 'carry_actions': carry_actions, 'omit_examples': omit, 'steps': PLAY_STEPS, 'style': style,
                                    'single_wait': single_wait, 'trace_pickups': trace_pickups}
     marker = LIVE.parent / "view-until"
     recording = getattr(args, "record_view", False)
     finals = []
     rounds = []
     previous_timeout = False
+    carry_next = False
     try:
         await driver.open()
         cue = driver.loop.play_note
@@ -177,7 +179,12 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
         while clock() < end - 5:
             if rounds:
                 finals.append(await asyncio.to_thread(world.snapshot, items))
-                await driver.loop.world.stop()
+                # A step limit bounds the conversation history, not a long-running operation.
+                if carry_next:
+                    trace('round_carry', action_id=driver.loop.running,
+                          run_id=driver.loop.running_skill[0] if driver.loop.running_skill else None)
+                else:
+                    await driver.loop.world.stop()
                 if keep:
                     trace('arena_retained', round=len(rounds) + 1, state=finals[-1])
                 else:
@@ -198,8 +205,11 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
             except TimeoutError:
                 pass
             applied = None
+            carry_next = False
             try:
                 applied = await asyncio.wait_for(driver.loop.reflect(), 240)
+                carry_next = (carry_actions and outcome == 'step_budget'
+                              and (driver.loop.running is not None or driver.loop.running_skill is not None))
             except APITimeoutError:
                 if not task.get('id', '').startswith('lab_') or previous_timeout or missed:
                     raise
