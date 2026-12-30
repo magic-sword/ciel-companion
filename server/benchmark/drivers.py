@@ -484,15 +484,19 @@ class WorldDriver:
             else:
                 raise RuntimeError('Recipe fixture not visible to the body')
         if task.get('station_probe'):
-            if task['station_probe'] in ('tower', 'steps', 'scaffold'):
-                from .world import TOWER_BASE, TOWER_TOP
-                for px, py, pz in [*TOWER_BASE, TOWER_TOP]:
+            from .world import TOWER_BASE, TOWER_TOP, TOWER_CASES, HIGH_TOP
+            if task['station_probe'] in TOWER_CASES:
+                cells = [HIGH_TOP] if task['station_probe'] == 'high' else [*TOWER_BASE, TOWER_TOP]
+                route_reports = []
+                for px, py, pz in cells:
                     result = await self.act(f'!placeBlockAt("oak_planks", {px}, {py}, {pz})')
                     report = result.get('placement', {})
+                    route_reports.append(report)
                     self.trace('tower_placement', report=report)
-                    if (px, py, pz) != TOWER_TOP and report.get('status') != 'placed':
+                    if (px, py, pz) != cells[-1] and report.get('status') != 'placed':
                         raise RuntimeError('Tower base could not be built')
-                if (report.get('target') == list(TOWER_TOP) and result.get('ok')
+                if (report.get('target') == list(cells[-1]) and result.get('ok')
+                        and not any(v.get('route_changes') for v in route_reports)
                         and report.get('status') in ('placed', 'not_placed')):
                     self.outcome = 'tower_attempted'
                 self.completed_at = time.time()

@@ -17,7 +17,7 @@ import urllib.request
 
 from .drivers import BodyDriver, ConversationDriver, WorldDriver, LoopDriver, wait_body_released
 from .report import metrics, write_reports
-from .world import Rcon, World, achieved, stable
+from .world import Rcon, World, TOWER_CASES, achieved, stable
 from .policy import VERSION as POLICY_VERSION, POLICIES, LONG_POLICIES, PROGRESS_RULE, Progress, budget, task_policy
 from .navigation import evaluate_navigation, validate_navigation, task_items, prepare_navigation
 from .distractors import configuration as distractor_configuration
@@ -240,7 +240,11 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                     continue
                 seen_body.add(id(entry))
                 watch.event(entry,before)
+        tower = task.get('station_probe') in TOWER_CASES
+        attempted = tower and driver.outcome == 'tower_attempted'
         current = await asyncio.to_thread(world.snapshot, task_items(task))
+        if tower:
+            current['route_verified'] = attempted
         now = clock()
         elapsed = now-started
         watch.observe(current,elapsed)
@@ -252,8 +256,6 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         done = achieved(task, initial, current)
         if task.get('surface_exit'):
             done = done and driver.outcome == 'surface_done'
-        if task.get('station_probe') in ('tower', 'steps', 'scaffold'):
-            done = done and driver.outcome == 'tower_attempted'
         if task.get('station_probe') in ('ring', 'above'):
             done = done and driver.outcome == 'counts_verified'
         if task.get('place_here'):
@@ -329,6 +331,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         if reason:
             if passed and task.get('surface_exit'):
                 reason = 'surface_verified'
+            elif passed and tower:
+                reason = 'tower_preserved' if task['station_probe'] == 'high' else 'tower_built'
             elif passed and task.get('place_here'):
                 reason = 'placement_verified'
             elif passed and task.get('handoff') == 'give':
