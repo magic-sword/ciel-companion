@@ -156,6 +156,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 鉄鉱石を固定操作で掘る場合は専用helperで `world --task lab_iron_1 --task lab_iron_3 --seed 7101 --blocked-action '!obtainItem' --run-seconds 600` を実行する。研究用の谷で石のつるはしを支給し、(10.5, 64, −12.5) から鉄鉱石1個または3個の採集を1回だけ発行する。`lab_iron_ready_1` と `lab_iron_ready_3` は z=−14.5 に近づけ、採集前に装備命令を出して手持ち品を確認する。いずれも試験区画の上空から開始地点の0.25ブロック上へ移し、RCONで着地を最大3秒確認する。失敗は準備エラーにする。LLM・作業場は使わず、他の課題と混ぜない。対照試験は同じ課題に `--immediate-dig` を付けて直接掘削後の出現待ちだけを外す。設定は `world_joined.immediate_dig` で照合する。所持数で採点し、最初の鉄鉱石 (12, 63, −16) の残存とその周囲4ブロックの鉄の原石のエンティティ数をRCONで追跡する。個数の合算やIDの照合は別に行う。
 
+以下の固定照会3課題は、開始後にボット側で支給品と最寄りの作業台を確認する。最大30回、0.1秒間隔で recipe_fixture に残す。待ち時間も課題の60秒に含める。
+
 `world --task lab_craft_items --seed 7101 --blocked-action '!obtainItem'` は lab_recipe_query と同じ材料で追加個数を指定する。棒3本を希望して1回で4本、木の斧2本を希望して2回で2本を確認する。各操作の完了後に同じIDで再送し、再利用を確認する。loop・play の `--actions assisted-items` は assisted の直接製作だけを個数指定に替える比較用。参加時に対応を照合し、技は従来の回数指定を維持。実験間の比較では操作集合の違いを明記する。
 
 `world --task lab_search_range --seed 7101 --blocked-action '!obtainItem'` は林なしの研究区画で原木を半径256、511の順に探し、どちらも未発見の通知が返ることを確認する。block_search.seconds は操作発行から完了通知受信まで。続けて下記の照会と製作を行い、全体で課題60秒の上限を使う。

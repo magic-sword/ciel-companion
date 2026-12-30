@@ -443,6 +443,23 @@ class WorldDriver:
         return status == 200 and r.get('result') is True
 
     async def _play(self, task):
+        if task.get('recipe_query'):
+            # RCON may see the reset before the bot receives its inventory and chunks.
+            from .world import PLAY_TABLES
+            x, y, z = PLAY_TABLES[0]
+            for attempt in range(30):
+                status, seen = await self.call('GET', '/observe')
+                check, table = await self.call('POST', '/check', {'predicate': 'block_at',
+                    'args': dict(x=x, y=y, z=z, name='crafting_table')})
+                ready = (status == check == 200 and seen.get('inventory') == task['inventory']
+                         and table.get('result') is True)
+                self.trace('recipe_fixture', attempt=attempt, inventory=seen.get('inventory'),
+                           table=table.get('result'), ready=ready)
+                if ready:
+                    break
+                await asyncio.sleep(0.1)
+            else:
+                raise RuntimeError('Recipe fixture not visible to the body')
         if task.get('search_range'):
             for radius in (256, 511):
                 started = time.monotonic()

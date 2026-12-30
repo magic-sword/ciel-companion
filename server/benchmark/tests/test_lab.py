@@ -39,7 +39,9 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         driver = WorldDriver('test', Mock())
         output = 'craftRecipe("stick", 1) birch_planks ×2 → stick ×4\ncraftRecipe("wooden_axe", 2) birch_planks ×6'
         driver.act = AsyncMock(return_value=dict(query=True, output=output))
-        driver.call = AsyncMock(return_value=(200, dict(inventory={'stick': 4, 'birch_planks': 6})))
+        driver.call = AsyncMock(side_effect=[(200, dict(inventory={})), (200, dict(result='unknown')),
+                                            (200, dict(inventory=task['inventory'])), (200, dict(result=True)),
+                                            (200, dict(inventory={'stick': 4, 'birch_planks': 6}))])
         with self.assertRaisesRegex(RuntimeError, 'Inventory changed'):
             await driver._play(task)
         driver.act.assert_awaited_once_with('!getCraftingPlan("wooden_axe", 2)')
