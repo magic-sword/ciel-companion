@@ -11,13 +11,19 @@ export function protectCraftMaterials(bot, crafting) {
     const id = bot.registry.itemsByName[craft[0]]?.id;
     const recipe = id && bot.recipesFor(id, null, 1, true)[0];
     if (!recipe) return go(goal, ...args);
-    const blocks = original.scafoldingBlocks.filter(type =>
-      !recipe.delta.some(d => d.id === type && d.count < 0));
-    if (blocks.length === original.scafoldingBlocks.length) return go(goal, ...args);
+    const reserve = new Map(recipe.delta
+      .filter(d => d.count < 0 && original.scafoldingBlocks.includes(d.id))
+      .map(d => [d.id, -d.count * (craft[1] ?? 1)]));
+    if (!reserve.size) return go(goal, ...args);
 
     // Keep all existing restrictions and avoid cutting through built structures.
     const route = Object.create(original);
-    route.scafoldingBlocks = blocks;
+    const available = type => Math.max(0, bot.inventory.count(type) - (reserve.get(type) ?? 0));
+    route.countScaffoldingItems = () => route.scafoldingBlocks.reduce((n, type) => n + available(type), 0);
+    route.getScaffoldingItem = () => {
+      const type = route.scafoldingBlocks.find(id => available(id) > 0);
+      return bot.inventory.items().find(item => item.type === type) ?? null;
+    };
     route.exclusionAreasBreak = [...original.exclusionAreasBreak,
       block => ['stone', 'dirt', 'grass_block'].includes(block.name) ? 0 : 100];
     const plan = pf.getPathFromTo(route, bot.entity.position, goal,

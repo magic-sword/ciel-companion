@@ -13,7 +13,7 @@ def study_tasks(tasks):
     result = [meadow, workshop, dict(meadow, id='lab_valley', valley=True),
               dict(meadow, id='lab_deep_valley', valley=True, deep=True,
                    milestones=meadow['milestones'] + ['iron_pickaxe', 'diamond'])]
-    for label, extra in [('stone', {}), ('dirt', {'dirt': 8})]:
+    for label, extra in [('stone', {}), ('dirt', {'dirt': 8}), ('surplus', {'cobblestone': 13})]:
         result.append(dict(id=f'lab_return_{label}', modes=['world'], diagnostics='pickup',
                            deep=True, return_craft=True, play_tables=True, forest='none',
                            collect_block='cobblestone', equip_first='stone_pickaxe',
