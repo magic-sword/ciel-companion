@@ -435,6 +435,8 @@ class WorldDriver:
                     raise RuntimeError(f'Pickup trial requires a held {tool}')
             await self.act(f'!collectBlocks("{task["collect_block"]}", {task["count"]})')
             await self.call('GET', '/observe')
+            if task.get('return_craft'):
+                await self.act('!craftRecipe("furnace", 1)')
             await self._events()
             self.completed_at = time.time()
             return

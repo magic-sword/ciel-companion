@@ -156,6 +156,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 鉄鉱石を固定操作で掘る場合は専用helperで `world --task lab_iron_1 --task lab_iron_3 --seed 7101 --blocked-action '!obtainItem' --run-seconds 600` を実行する。研究用の谷で石のつるはしを支給し、(10.5, 64, −12.5) から鉄鉱石1個または3個の採集を1回だけ発行する。`lab_iron_ready_1` と `lab_iron_ready_3` は z=−14.5 に近づけ、採集前に装備命令を出して手持ち品を確認する。いずれも試験区画の上空から開始地点の0.25ブロック上へ移し、RCONで着地を最大3秒確認する。失敗は準備エラーにする。LLM・作業場は使わず、他の課題と混ぜない。対照試験は同じ課題に `--immediate-dig` を付けて直接掘削後の出現待ちだけを外す。設定は `world_joined.immediate_dig` で照合する。所持数で採点し、最初の鉄鉱石 (12, 63, −16) の残存とその周囲4ブロックの鉄の原石のエンティティ数をRCONで追跡する。個数の合算やIDの照合は別に行う。
 
+帰路の材料消費は `world` の `lab_return_stone` と `lab_return_dirt` で調べる。専用の地下探索ワールドを初期化し、過去の足場2か所が石に戻ったことを確認する。縦穴の底に丸石8個と石のつるはしを持って立ち、丸石1個を採集してから地上の作業台でかまど1個の製作を試みる。dirtだけ土8個を追加する。設置通知と所持数を照合し、かまどの所持で採点する。
+
 原木と丸石の比較も同じ `world` の指定で、課題を `lab_route_log_near`・`lab_route_log_far`・`lab_route_log_turn` と、log を stone に替えた3課題から選ぶ。石の斧または石のつるはしを装備し、地下の石より対象が近くなる高さ74の試験台で3個を1命令で採集する。x=0.5 から始め、対象のブロックx座標は near が3・11・19、far が8・16・24、turn が3・−5・−13。丸石は石を掘って得る。各配置で `--immediate-dig` の有無を比べ、経路は `pickup_dig.plugin` で照合する。
 
 落下物の観測は専用helperの `loop --task lab_drop_flat --task lab_drop_flat_hidden --task lab_drop_steps --task lab_drop_steps_hidden --seed 7101 --workspace empty --workspace-scope game --actions assisted --blocked-action '!obtainItem'` で比べる。各120秒、全体600秒。石のつるはし1本、丸石6個、固定作業台、東4ブロックの同じ高さまたは2段下に丸石2個を置き、かまど1個の製作を依頼する。これらの課題だけで実行し、専用の体で `item_collecting` を無効にして参加時に照合する。接触による拾得は残る。`_hidden` は診断を残してループに渡す観測文から落下物だけを外す。かまどの取得、タグ付きの初期落下物の残存（`drop_present`）、拾得通知、採掘と移動を別々に確認する。

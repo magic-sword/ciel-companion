@@ -5,7 +5,7 @@ from unittest.mock import Mock, AsyncMock
 from server.benchmark.drivers import LoopDriver, WorldDriver
 from server.benchmark.lab import build_route, clear_loose_items, drop_trial_client, place_drop, check_isolation, build_workshop, workshop_state, GAPS, validate_lab
 from server.benchmark.run import load_tasks
-from server.benchmark.lab import build_mine, reset_depth
+from server.benchmark.lab import build_mine, build_shaft, reset_depth
 from server.benchmark.world import World
 
 
@@ -41,6 +41,8 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             await driver._play(task)
             expected = [f'!equip("{tool}")'] if tool else []
             expected.append(f'!collectBlocks("{task["collect_block"]}", {task["count"]})')
+            if task.get('return_craft'):
+                expected.append('!craftRecipe("furnace", 1)')
             self.assertEqual([c.args[0] for c in driver.act.await_args_list], expected)
             driver.call.assert_awaited_with('GET', '/observe')
             driver._events.assert_awaited_once()
@@ -107,6 +109,16 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         world.scalar.return_value = 1
         with self.assertRaisesRegex(RuntimeError, 'Items'):
             reset_depth(world)
+
+    def test_shaft_verifies_previous_scaffolding_before_opening(self):
+        world = Mock()
+        world._matches.return_value = False
+        with self.assertRaisesRegex(RuntimeError, 'scaffolding'):
+            build_shaft(world)
+        world._write.assert_not_called()
+        world._matches.return_value = True
+        self.assertEqual(build_shaft(world), (1.5, 57, -2.5))
+        world._write.assert_called_once_with('fill 1 57 -3 1 63 -3 minecraft:air')
 
     def test_mine_staircase_and_resources(self):
         world = Mock()

@@ -237,8 +237,11 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
     if any(lab):
         if not all(lab) or all_tasks or (mode not in ('play', 'loop') and not scripted):
             raise ValueError('Use only named lab tasks in one run')
-        deep = 'lab_deep_valley' in selected_tasks
-        if deep and (mode != 'play' or list(selected_tasks) != ['lab_deep_valley']):
+        deep_tasks = {t['id'] for t in load_tasks() if t.get('deep')}
+        deep = bool(deep_tasks.intersection(selected_tasks))
+        if deep and not set(selected_tasks) <= deep_tasks:
+            raise ValueError('Run deep and shallow tasks separately')
+        if 'lab_deep_valley' in selected_tasks and (mode != 'play' or list(selected_tasks) != ['lab_deep_valley']):
             raise ValueError('Run deep valley play separately')
         level = 'ciel-deep-v1' if deep else 'ciel-research-v1'
         code = code.replace("os.environ.update(", f"os.environ.update(CIEL_BENCH_LEVEL='{level}', CIEL_BENCH_STRUCTURES='false', ")

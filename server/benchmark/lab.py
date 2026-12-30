@@ -11,8 +11,15 @@ def study_tasks(tasks):
     workshop = dict(meadow, id='lab_workshop', workshop=True,
                     inventory={'stone_bricks': 4, 'oak_planks': 6, 'wooden_pickaxe': 1})
     result = [meadow, workshop, dict(meadow, id='lab_valley', valley=True),
-              dict(meadow, id='lab_deep_valley', valley=True,
+              dict(meadow, id='lab_deep_valley', valley=True, deep=True,
                    milestones=meadow['milestones'] + ['iron_pickaxe', 'diamond'])]
+    for label, extra in [('stone', {}), ('dirt', {'dirt': 8})]:
+        result.append(dict(id=f'lab_return_{label}', modes=['world'], diagnostics='pickup',
+                           deep=True, return_craft=True, play_tables=True, forest='none',
+                           collect_block='cobblestone', equip_first='stone_pickaxe',
+                           inventory={'stone_pickaxe': 1, 'cobblestone': 8, **extra},
+                           milestones=['cobblestone', 'dirt'], item='furnace', count=1,
+                           budget={'seconds': 120}, prompt=''))
     for count in (1, 3):
         result.append(dict(id=f'lab_iron_{count}', modes=['world'], diagnostics='pickup', collect_block='iron_ore',
                            valley=True, forest=meadow['forest'], ores=meadow['ores'], mobs=meadow['mobs'],
@@ -139,6 +146,16 @@ def reset_depth(world):
     world._write(f'kill @e[type=minecraft:item,{region}]')
     if world.scalar(f'execute if entity @e[type=minecraft:item,{region}]'):
         raise RuntimeError('Items left underground')
+
+
+def build_shaft(world):
+    # Check the two blocks that remained on the return from the first deep valley.
+    if not all(world._matches((1, y, -3), 'stone') for y in (61, 62)):
+        raise RuntimeError('Previous scaffolding not cleared')
+    world._write('fill 1 57 -3 1 63 -3 minecraft:air')
+    if not all(world._matches((1, y, -3), 'air') for y in range(57, 64)):
+        raise RuntimeError('Return shaft blocked')
+    return (1.5, 57, -2.5)
 
 
 def mine_features():

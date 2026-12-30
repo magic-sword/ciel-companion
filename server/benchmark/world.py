@@ -12,7 +12,7 @@ import time
 import uuid
 
 from .play_variants import build_grove, build_valley
-from .lab import DEEP_FLOOR, build_mine, reset_depth, build_route, clear_loose_items, place_drop, check_isolation, build_workshop, workshop_state
+from .lab import DEEP_FLOOR, build_mine, reset_depth, build_shaft, build_route, clear_loose_items, place_drop, check_isolation, build_workshop, workshop_state
 from .farm import layout as farm_layout, commands as farm_commands, checks as farm_checks
 from .house import layout as house_layout, commands as house_commands, checks as house_checks, mob_spot as pasture_spot, LAND as PASTURE_LAND, far_ore_spots
 
@@ -154,7 +154,7 @@ class World:
         self.guard()
         if not self.lease:
             raise RuntimeError('Fixture reset requires the world lease')
-        deep = task.get('id') == 'lab_deep_valley'
+        deep = task.get('deep', False)
         if deep and not self.rcon.command('data get storage ciel_benchmark:meta level').rstrip().endswith('"ciel-deep-v1"'):
             raise RuntimeError('Deep reset requires the isolated deep level')
         floor = DEEP_FLOOR if deep else 60
@@ -220,8 +220,7 @@ class World:
             self._write(f'fill {x} 64 {z} {x} 67 {z} minecraft:oak_log[axis=y]')
         if task.get('valley'):
             valley = build_valley(self, trees)
-        if deep:
-            mine = build_mine(self)
+        mine = build_mine(self) if deep and task.get('valley') else None
         if task.get('grove'):
             grove = build_grove(self, trees)
         # Ore blocks set into the ground surface, away from the trees and the spawn point.
@@ -283,7 +282,9 @@ class World:
         self.iron_probe = study and task.get('collect_block') == 'iron_ore'
         landing = None
         spawn = '0.5 64 0.5'
-        if route:
+        if task.get('return_craft') and deep:
+            landing = build_shaft(self)
+        elif route:
             landing = (0.5, 74, 0.5)
         elif self.iron_probe:
             z = -15 if task.get('equip_first') else -13
@@ -337,7 +338,8 @@ class World:
         self._check_owner()
         return {'owner': 'target' if self.navigation else ('spectator' if self.owner_online else 'offline'),
                 'layout_seed': seed, 'trees': trees, 'arena': [-48,floor,-48,48,81,48],
-                **({'mine': mine} if deep else {}),
+                **({'mine': mine} if mine else {}),
+                **({'shaft_start': landing} if task.get('return_craft') else {}),
                 **({'route_targets': route} if route else {}),
                 **({'valley': valley} if task.get('valley') else {}),
                 **({'grove': grove} if task.get('grove') else {}),
