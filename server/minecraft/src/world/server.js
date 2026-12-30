@@ -57,7 +57,10 @@ export class WorldSession {
         if (rest.note.craft) result.craft = rest.note.craft;
         else result.collection = rest.note.collection;
         result.changed = rest.note.changed ?? null;
-        result.summary = actionSummary(id, result.craft ? craftSummary(result) : collectionSummary(result), result);
+        const report = result.craft ? craftSummary(result) : collectionSummary(result);
+        // Keep raw output for diagnostics, but do not mix the default recipe with the selected variant.
+        const evidence = result.craft?.materials ? { changed: result.changed, output: '' } : result;
+        result.summary = actionSummary(id, report, evidence).trimEnd();
       }
       this.probe?.finish(id, result.ok);
       this.results.set(id, result);
@@ -210,7 +213,8 @@ export function createWorldApi(deps) {
     const id = ++s.nextSkill;
     const trail = [];   // 技の中の操作と結果の文（最後の12件）。結果の文に失敗の理由が書かれていることがある
     const note = (action, args, out) => {
-      trail.push({ action, args, ...out, ...(typeof out.output === 'string' ? { output: out.output.replace(/^Action output:\n/, '').trim().slice(0, 240) } : {}) });
+      const output = out.craft?.materials ? craftSummary(out) : out.output;
+      trail.push({ action, args, ...out, ...(typeof output === 'string' ? { output: output.replace(/^Action output:\n/, '').trim().slice(0, 240) } : {}) });
       if (trail.length > 12) trail.shift();
       return out;
     };

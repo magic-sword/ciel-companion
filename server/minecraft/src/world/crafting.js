@@ -25,27 +25,42 @@ export function craftReport([item, requested], output) {
   return matches.length === 1 ? { item, requested, ...matches[0] } : unknown;
 }
 
-// Match the example recipe printed by Mindcraft on missing materials. Only
-// show one-step batch yields whose ingredients were already in the inventory.
-export function ingredientBatches(craft, inventory, recipes) {
-  if (!inventory || craft.status !== 'blocked' || craft.reason !== 'missing_materials') return [];
-  const example = recipes(craft.item)?.[0];
-  if (!example) return [];
+// Compare the same batch size across material variants. These are direct
+// ingredient counts, not a promise that all subrecipes can run together.
+export function materialEvidence(craft, inventory, recipes) {
+  if (!inventory || craft.status !== 'blocked' || craft.reason !== 'missing_materials') return {};
+  const variants = recipes(craft.item);
+  if (!variants?.length) return {};
+  let materials, best = Infinity;
+  for (const [inputs, result] of variants) {
+    if (result.craftedCount !== variants[0][1].craftedCount) continue;
+    const candidate = Object.entries(inputs).map(([item, count]) => {
+      const required = count * craft.requested;
+      const held = inventory[item] ?? 0;
+      return { item, required, held, missing: Math.max(0, required - held) };
+    });
+    if (!candidate.length || candidate.some(m => !Number.isSafeInteger(m.required))) continue;
+    const deficit = candidate.reduce((sum, m) => sum + m.missing, 0);
+    if (deficit < best) { best = deficit; materials = candidate; }
+  }
+  if (!materials) return {};
   const batches = [];
-  for (const [item, count] of Object.entries(example[0])) {
-    if ((inventory[item] ?? 0) >= count * craft.requested) continue;
+  for (const { item, missing } of materials) {
+    if (!missing) continue;
     const recipe = recipes(item)?.find(([inputs, result]) =>
       Number.isSafeInteger(result.craftedCount) && result.craftedCount > 1 &&
       Object.keys(inputs).length && Object.entries(inputs).every(([name, n]) => (inventory[name] ?? 0) >= n));
     if (recipe) batches.push({ item, inputs: recipe[0], output: recipe[1].craftedCount });
   }
-  return batches;
+  return { materials, ...(batches.length ? { batches } : {}) };
 }
 
 export function craftSummary({ craft: c }) {
   const reason = { missing_materials: '材料不足', missing_table: '作業台不足', no_recipe: 'レシピなし' }[c.reason];
   const batches = (c.batches ?? []).map(({ item, inputs, output }) =>
     Object.entries(inputs).map(([name, n]) => `${name} ${n}個`).join(' + ') + ` → ${item} ${output}個`);
+  const amounts = (c.materials ?? []).map(m => `${m.item} 必要${m.required}個・所持${m.held}個・不足${m.missing}個`);
+  const totals = amounts.length ? `。${c.requested}回分の材料例：${amounts.join('、')}` : '';
   const details = batches.length ? `。craftRecipe 1回分の例：${batches.join('、')}` : '';
-  return `${c.item} の製作報告 ${c.reported ?? '不明'}/${c.requested}回${reason ? '、' + reason : ''}${details}`;
+  return `${c.item} の製作報告 ${c.reported ?? '不明'}/${c.requested}回${reason ? '、' + reason : ''}${totals}${details}`;
 }

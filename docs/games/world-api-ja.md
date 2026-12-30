@@ -105,7 +105,7 @@ Minecraftでは、固定版Mindcraftの命令をそのまま操作として出�
 
 `craftRecipe` の正常終了時は `action_done`、待ち合わせた結果、技の act の戻り値に `craft` と `changed` を添える。craft の item は対象、requested と reported は依頼回数とMindcraftが報告した製作回数。status は complete・partial・blocked・unknown。材料不足（missing_materials）、作業台不足（missing_table）、レシピなし（no_recipe）は reason に入る。判別不能・報告の重複は unknown で reported は null。changed は持ち物の増減で、1回で複数個できる場合もある。操作の終了を示す ok と分け、シエルには summary を通して回数・理由・増減と元の出力を渡す。
 
-材料不足で製作が0回だった場合、Mindcraftが例示した先頭レシピの材料のうち、依頼回数に足りず、操作開始時の持ち物で1回分の材料が揃い、1回で複数個できるものは `craft.batches` に品名 item・材料 inputs・産出数 output を添える。ゲームのレシピに基づく1回分の例で、作業台への到達や複数レシピの同時実行は保証しない。操作の引数や製作回数は変更しない。
+材料不足で製作が0回だった場合、先頭レシピと産出数が同じ候補から直接材料の不足個数の合計が最小の例を選ぶ。`craft.materials` は依頼回数分の材料ごとの品名 item・必要数 required・操作開始時の所持数 held・不足数 missing。材料例があるときは summary と技の履歴 trail にこの数量を表示し、先頭レシピの出力は操作結果の output に保持する。選んだ例の材料のうち、依頼回数に足りず、操作開始時の持ち物で1回分の材料が揃い、1回で複数個できるものは `craft.batches` に品名 item・材料 inputs・産出数 output を添える。ゲームのレシピに基づく1回分の例で、作業台への到達や複数レシピの同時実行は保証しない。操作の引数や製作回数は変更しない。
 
 世界APIの `craftRecipe` の移動時、作れる先頭レシピの材料が足場候補と重なる場合は、指定した製作回数に必要な分を残し、余った分だけ足場に使える経路を最大150ミリ秒探索する。既存の制限に加え掘削対象を石・土・草ブロックに絞る。経路を確定できない場合は退路を優先して通常の移動を使う。製作成功は所持品で確認する。
 
