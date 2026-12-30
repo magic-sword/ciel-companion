@@ -182,6 +182,8 @@ def review(trace: Path):
                 if label in {"craftRecipe", "craftItems", "collectBlocks", "obtainItem"} and isinstance(args, list) and args:
                     label += ":" + str(args[0])
                 event["choice"] = label
+                if label == "digDown" and isinstance(args, list) and len(args) == 1 and type(args[0]) is int:
+                    event["requested_depth"] = args[0]
                 if label == "breakBlockAt" and isinstance(args, list) and len(args) == 3 and all(type(n) is int for n in args):
                     event["target"] = args
                 if isinstance(e.get("inventory_before"), dict):
@@ -414,16 +416,21 @@ def mining_preparation(rounds, trial):
 
 def mining_evidence(rounds, trial):
     """Keep decisions, observed tool gains and shortage reports as separate evidence."""
-    attempt = mining_preparation(rounds, trial)
-    if not attempt:
+    if not rounds or not trial["task"].startswith("lab_transfer_"):
         return {}
+    attempt = mining_preparation(rounds, trial)
+    events = [event for row in rounds for event in row["events"]]
+    digging = [{"line": e["line"], "requested_depth": e.get("requested_depth"),
+                "before_first_ore": e["line"] < attempt["line"] if attempt else None}
+               for e in events if e.get("choice") == "digDown"]
+    if not attempt:
+        return {"dig_down_choices": digging}
     tool = attempt["tool"]
     block = trial["fixture"]["ores"][0][0]
-    events = [event for row in rounds for event in row["events"]]
     gains = [e["line"] for e in events if e["kind"] == "craft" and e.get("item") == tool
              and (e.get("changed") or {}).get(tool, 0) > 0]
     shortages = [e["line"] for e in events if e.get("block") == block and e.get("reason") == "missing_tool"]
-    return {"first_ore_attempt": attempt, "tool_craft_gain_lines": gains,
+    return {"first_ore_attempt": attempt, "dig_down_choices": digging, "tool_craft_gain_lines": gains,
             "ore_tool_shortage_lines": shortages, "completion_observed": trial.get("completion_observed")}
 
 

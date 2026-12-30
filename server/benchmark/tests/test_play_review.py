@@ -191,6 +191,22 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(result["tool"], "iron_pickaxe")
         self.assertNotIn("private", json.dumps(index))
 
+    def test_dig_down_choice_records_requested_depth_and_order_only(self):
+        trial = dict(task="lab_transfer_iron", seed=1, repeat=0, fixture=dict(ores=[["iron_ore", 1, 63, 2]]))
+        (self.root / "report.json").write_text(json.dumps(dict(manifest=dict(mode="loop"), trials=[trial])))
+        folder = self.root / "lab_transfer_iron-s1-r0"
+        folder.mkdir()
+        rows = [dict(t=i, kind="decision", do=dict(kind="act", action=action, args=args))
+                for i, (action, args) in enumerate([("digDown", [20]), ("collectBlocks", ["iron_ore", 1]),
+                                                    ("digDown", ["private"])])]
+        for count, timing in [(1, [None]), (3, [True, False])]:
+            (folder / "trace.jsonl").write_text("\n".join(map(json.dumps, rows[:count])))
+            trial_view = export(self.root)["trials"][0]
+            digs = trial_view["dig_down_choices"]
+            self.assertEqual([d["before_first_ore"] for d in digs], timing)
+            self.assertEqual(digs[0]["requested_depth"], 20)
+            self.assertNotIn("private", json.dumps(trial_view))
+
     def test_first_ore_attempt_excludes_search_other_cells_and_later_retries(self):
         trial = dict(task="lab_transfer_gold", seed=1, repeat=0, fixture=dict(ores=[["gold_ore", 8, 63, -12]]))
         (self.root / "report.json").write_text(json.dumps(dict(manifest=dict(mode="loop"), trials=[trial])))
