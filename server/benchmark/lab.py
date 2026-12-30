@@ -11,11 +11,17 @@ def study_tasks(tasks):
                     inventory={'stone_bricks': 4, 'oak_planks': 6, 'wooden_pickaxe': 1})
     result = [meadow, workshop, dict(meadow, id='lab_valley', valley=True)]
     for count in (1, 3):
-        result.append(dict(id=f'lab_iron_{count}', modes=['world'], diagnostics='pickup', iron_probe=True,
+        result.append(dict(id=f'lab_iron_{count}', modes=['world'], diagnostics='pickup', collect_block='iron_ore',
                            valley=True, forest=meadow['forest'], ores=meadow['ores'], mobs=meadow['mobs'],
                            play_tables=True, inventory={'stone_pickaxe': 1}, milestones=['raw_iron'],
                            item='raw_iron', count=count, budget={'seconds': 120}, prompt=''))
-        result.append(dict(result[-1], id=f'lab_iron_ready_{count}', equip_first=True))
+        result.append(dict(result[-1], id=f'lab_iron_ready_{count}', equip_first='stone_pickaxe'))
+    for name, item, tool in [('log', 'oak_log', 'stone_axe'), ('stone', 'cobblestone', 'stone_pickaxe')]:
+        for route, first in [('near', 3), ('far', 8)]:
+            result.append(dict(id=f'lab_route_{name}_{route}', modes=['world'], diagnostics='pickup',
+                               collect_block=item, equip_first=tool, first_target=first, forest='none',
+                               inventory={tool: 1}, milestones=[item], item=item, count=3,
+                               budget={'seconds': 120}, prompt=''))
     result.append(dict(id='lab_pickup_logs', modes=['loop'], diagnostics='pickup', valley=True,
                        forest='near', inventory={}, milestones=['oak_log', 'oak_planks', 'crafting_table'],
                        item='crafting_table', count=1, budget={'seconds': 120},
@@ -52,8 +58,8 @@ def study_tasks(tasks):
 def validate_lab(args, tasks):
     lab = [task['id'].startswith('lab_') for task in tasks]
     if any(lab) and args.mode == 'world':
-        if not all(t.get('iron_probe') and t['id'].startswith('lab_') for t in tasks) or args.seed != [7101]:
-            raise ValueError('Iron pickup trials require the dedicated valley layout 7101')
+        if not all(t.get('collect_block') and t['id'].startswith('lab_') for t in tasks) or args.seed != [7101]:
+            raise ValueError('Scripted pickup trials require layout 7101')
         if args.workspace or args.save_workspace:
             raise ValueError('Scripted trials do not use a workspace')
         return
@@ -102,6 +108,18 @@ def place_drop(world, terrain):
     target = f'@e[type=item,tag=lab_drop,x=4.5,y={y},z=0.5,distance=..0.5,limit=1]'
     if world.scalar(f'data get entity {target} Item.count') != 2:
         raise RuntimeError('Missing cobblestone drop')
+
+
+def build_route(world, task):
+    # Keep underground stone farther away than each intended target.
+    world._write('fill -8 64 -8 32 73 8 minecraft:dirt')
+    block = {'oak_log': 'oak_log', 'cobblestone': 'stone'}[task['collect_block']]
+    targets = [(task['first_target'] + 8 * i, 74, 0) for i in range(task['count'])]
+    for x, y, z in targets:
+        world._write(f'setblock {x} {y} {z} minecraft:{block}')
+    if not all(world._matches(cell, block) for cell in targets) or not world._matches((0, 73, 0), 'dirt'):
+        raise RuntimeError('Unexpected pickup route layout')
+    return targets
 
 
 def clear_loose_items(world):

@@ -226,12 +226,15 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
         if not all(drops) or mode != 'loop':
             raise ValueError('Run manual drop tasks separately')
         code = code.replace("os.environ.update(", "os.environ.update(CIEL_BENCH_MANUAL_DROPS='1', ")
+    scripted = False
+    if mode == 'world' and any(lab):
+        probes = {t['id'] for t in load_tasks() if t.get('collect_block')}
+        scripted = set(selected_tasks) <= probes and list(seeds) == [7101]
     if immediate_dig:
-        if mode != 'world' or not all(t.startswith('lab_iron_') for t in selected_tasks):
-            raise ValueError('Immediate dig is only for scripted iron trials')
+        if not scripted:
+            raise ValueError('Immediate dig is only for scripted pickup trials')
         code = code.replace("os.environ.update(", "os.environ.update(CIEL_BENCH_IMMEDIATE_DIG='1', ")
     if any(lab):
-        scripted = mode == 'world' and all(re.fullmatch(r'lab_iron_(?:ready_)?[13]', t) for t in selected_tasks) and list(seeds) == [7101]
         if not all(lab) or all_tasks or (mode not in ('play', 'loop') and not scripted):
             raise ValueError('Use only named lab tasks in one run')
         code = code.replace("os.environ.update(", "os.environ.update(CIEL_BENCH_LEVEL='ciel-research-v1', CIEL_BENCH_STRUCTURES='false', ")
@@ -247,7 +250,7 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
 if __name__ == '__main__':
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('action',choices=['inspect','stage','body','conversation','world','loop','play','logs','status','pull','recover','stop'])
-    ap.add_argument('--immediate-dig',action='store_true',help='world lab_iron_* only: omit direct drop synchronization')
+    ap.add_argument('--immediate-dig',action='store_true',help='scripted world pickup trials only: omit direct drop synchronization')
     ap.add_argument('--workspace',help='loop/play: saved workspace name under benchmark/data/workspaces, or empty')
     ap.add_argument('--workspace-scope',choices=['all','game'],default='all')
     ap.add_argument('--committed',action='store_true',help='stage: send only the server files from HEAD')

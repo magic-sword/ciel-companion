@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, AsyncMock
 
 from server.benchmark.drivers import LoopDriver, WorldDriver
-from server.benchmark.lab import clear_loose_items, drop_trial_client, place_drop, check_isolation, build_workshop, workshop_state, GAPS, validate_lab
+from server.benchmark.lab import build_route, clear_loose_items, drop_trial_client, place_drop, check_isolation, build_workshop, workshop_state, GAPS, validate_lab
 from server.benchmark.run import load_tasks
 
 
@@ -23,9 +23,9 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await hidden.observe(), {'inventory': {'stone': 1}})
         self.assertIn('surroundings', await drop_trial_client(Client, False)().observe())
 
-    async def test_single_scripted_iron_operation(self):
-        tasks = [t for t in load_tasks() if t.get('iron_probe')]
-        self.assertEqual([t['count'] for t in tasks], [1, 1, 3, 3])
+    async def test_single_scripted_collection(self):
+        tasks = [t for t in load_tasks() if t.get('collect_block')]
+        self.assertEqual([t['count'] for t in tasks], [1, 1, 3, 3, 3, 3, 3, 3])
         args = SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101])
         validate_lab(args, tasks)
         args.seed = [11]
@@ -34,13 +34,29 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         for task in tasks:
             driver = WorldDriver('test', Mock(), diagnostics=task['diagnostics'])
             driver.act, driver.call, driver._events = AsyncMock(), AsyncMock(), AsyncMock()
-            driver.call.return_value = 200, {'held': 'stone_pickaxe'}
+            tool = task.get('equip_first')
+            driver.call.return_value = 200, {'held': tool}
             await driver._play(task)
-            expected = ['!equip("stone_pickaxe")'] if task.get('equip_first') else []
-            expected.append(f'!collectBlocks("iron_ore", {task["count"]})')
+            expected = [f'!equip("{tool}")'] if tool else []
+            expected.append(f'!collectBlocks("{task["collect_block"]}", {task["count"]})')
             self.assertEqual([c.args[0] for c in driver.act.await_args_list], expected)
             driver.call.assert_awaited_with('GET', '/observe')
             driver._events.assert_awaited_once()
+
+    def test_routes_have_one_near_or_distant_start_and_two_distant_targets(self):
+        routes = [t for t in load_tasks() if t.get('first_target')]
+        self.assertEqual(len(routes), 4)
+        for task in routes:
+            world = Mock()
+            start = 3 if task['id'].endswith('near') else 8
+            block = 'stone' if task['item'] == 'cobblestone' else 'oak_log'
+            cells = build_route(world, task)
+            self.assertEqual(cells, [(start + 8 * i, 74, 0) for i in range(3)])
+            for cell in cells:
+                world._matches.assert_any_call(cell, block)
+            world._matches.return_value = False
+            with self.assertRaises(RuntimeError):
+                build_route(world, task)
 
     def test_drop_fixture(self):
         for terrain, height in [('flat', 64), ('steps', 62)]:

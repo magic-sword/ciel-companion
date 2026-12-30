@@ -12,7 +12,7 @@ import time
 import uuid
 
 from .play_variants import build_grove, build_valley
-from .lab import clear_loose_items, place_drop, check_isolation, build_workshop, workshop_state
+from .lab import build_route, clear_loose_items, place_drop, check_isolation, build_workshop, workshop_state
 from .farm import layout as farm_layout, commands as farm_commands, checks as farm_checks
 from .house import layout as house_layout, commands as house_commands, checks as house_checks, mob_spot as pasture_spot, LAND as PASTURE_LAND, far_ore_spots
 
@@ -258,33 +258,40 @@ class World:
                 name = 'stone_bricks' if group == 'original' else 'air'
                 if not all(self._matches(cell, name) for cell in cells):
                     raise RuntimeError('Fixture wall placement failed')
+        route = build_route(self, task) if study and task.get('first_target') else None
         if study:
             self.removed_items = clear_loose_items(self)
         for item, count in task['inventory'].items():
             if not ITEM.fullmatch(item) or not 1 <= count <= 64:
                 raise ValueError('Invalid fixture inventory')
             self._write(f'give {self.player} minecraft:{item} {count}')
-        self.iron_probe = study and task.get('iron_probe', False)
+        self.iron_probe = study and task.get('collect_block') == 'iron_ore'
+        landing = None
         spawn = '0.5 64 0.5'
-        if self.iron_probe:
+        if route:
+            landing = (0.5, 74, 0.5)
+        elif self.iron_probe:
             z = -15 if task.get('equip_first') else -13
             if ('iron_ore', 12, -16) not in ores or not self._matches((10, 64, z), 'air'):
                 raise RuntimeError('Unexpected iron trial layout')
-            spawn = f'10.5 64.25 {z + 0.5}'
+            landing = (10.5, 64, z + 0.5)
+        if landing:
+            sx, sy, sz = landing
+            spawn = f'{sx} {sy + 0.25} {sz}'
         for command in ['time set noon', 'weather clear', 'difficulty peaceful',
                         f'effect give {self.player} minecraft:saturation 1 10 true',
                         f'effect give {self.player} minecraft:instant_health 1 10 true',
                         f'spawnpoint {self.player} 0 64 0', f'tp {self.player} {spawn} 0 0',
                         f'gamemode survival {self.player}']:
             self._write(command)
-        if self.iron_probe:
+        if landing:
             # A teleport resets the client ground flag. Verify landing before the timed trial.
-            check = (f'execute if entity @a[name={self.player},x=10.5,y=64,z={z + 0.5},'
+            check = (f'execute if entity @a[name={self.player},x={sx},y={sy},z={sz},'
                      'distance=..0.1,nbt={OnGround:1b}]')
             deadline = time.monotonic() + 3
             while not self.scalar(check, success=True):
                 if time.monotonic() >= deadline:
-                    raise RuntimeError('Iron trial bot did not land at start')
+                    raise RuntimeError('Pickup trial bot did not land at start')
                 time.sleep(0.05)
         self.drop_terrain = task.get('drop_terrain') if study else None
         if self.drop_terrain:
@@ -313,6 +320,7 @@ class World:
         if self.navigation:
             self.move_target(self.navigation['targets'][0])
         return {'layout_seed': seed, 'trees': trees, 'arena': [-48,60,-48,48,81,48],
+                **({'route_targets': route} if route else {}),
                 **({'valley': valley} if task.get('valley') else {}),
                 **({'grove': grove} if task.get('grove') else {}),
                 **({'ores': [[name, x, 63, z] for name, x, z in ores]} if ores else {}),
