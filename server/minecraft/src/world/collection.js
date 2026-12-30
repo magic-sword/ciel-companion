@@ -1,4 +1,5 @@
 import { awaitInventoryGain } from './inventory-sync.js';
+import { nearbyDrops } from './drops.js';
 
 // Mindcraft reports blocks worked, not items picked up. Only recognize its pinned log lines.
 export function collectionReport([block, requested], output) {
@@ -50,6 +51,14 @@ export function awaitBreakPickup(bot, before, target, output, signal, limitMs = 
   const lines = output.split(/\r?\n/).filter(line => line.endsWith(location));
   const block = lines.length === 1 && /^Broke (\w+) at /.exec(lines[0])?.[1];
   if (block) return awaitLastPickup(bot, before, { block, reported: 1 }, signal, limitMs);
+}
+
+// An item at the requested destination can still be visible on the arrival tick.
+export function awaitArrivalPickup(bot, before, [x, y, z], signal, limitMs = 200) {
+  if (!before || signal.aborted) return;
+  const drop = nearbyDrops(bot).find(d => d.item && d.count > 0 && d.distance <= 1.5 &&
+    Math.hypot(d.position[0] - x, d.position[1] - y, d.position[2] - z) <= 0.1);
+  if (drop) return awaitInventoryGain(bot, drop.item, (before[drop.item] ?? 0) + 1, signal, limitMs, 1);
 }
 
 export function actionSummary(id, report, { changed, output }) {

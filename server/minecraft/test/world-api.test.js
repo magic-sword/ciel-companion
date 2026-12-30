@@ -15,7 +15,7 @@ import { awaitSmeltOutput, smeltShortage } from '../src/world/smelting.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
 import { beginPlacement, placementReport, reviewPlacements } from '../src/world/placement.js';
-import { awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
+import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { worldId } from '../src/world-id.js';
 import { Workspace } from '../src/world/workspace.js';
@@ -474,6 +474,29 @@ test('successful smelting waits only for the reported gain and releases listener
   assert.equal((await wait(success, 5)).reason, 'timeout');
   assert.equal(inv.listenerCount('updateSlot'), 0);
   assert.equal(bot.listenerCount('end'), 0);
+});
+
+test('arrival synchronizes only a nearby item at the chosen coordinates', async () => {
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(0.5, 64, 0.5) },
+    entities: { 7: { name: 'item', position: new Vec3(0.5, 62, 1.5),
+      getDroppedItem: () => ({ name: 'cobblestone', count: 1 }) } },
+    inventory: new EventEmitter(),
+  });
+  const cmd = commandText({ action: 'goToCoordinates', args: [0.5, 62, 1.5, 1] }, allowedCommands([]));
+  assert.deepEqual(cmd.destination, [0.5, 62, 1.5]);
+  const controller = new AbortController();
+  const wait = (target = cmd.destination) => awaitArrivalPickup(bot, {}, target, controller.signal);
+  bot.inventory.items = () => [];
+  assert.equal(wait(), undefined);
+  bot.entity.position = new Vec3(0.5, 62.9, 1.5);
+  assert.equal(wait([0.5, 62, 2.5]), undefined);
+  const pending = wait();
+  bot.inventory.items = () => [{ name: 'cobblestone', count: 1 }];
+  bot.inventory.emit('updateSlot');
+  assert.equal((await pending).reason, 'updated');
+  assert.equal(wait(), undefined);
+  assert.equal(bot.inventory.listenerCount('updateSlot'), 0);
 });
 
 test('direct break waits for a nearby matching inventory gain only', async () => {
