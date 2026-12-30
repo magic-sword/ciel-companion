@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { ActionScope } from '../src/mindcraft/action-scope.js';
 import { MindcraftRunner, blockedActions, nativeExit } from '../src/mindcraft/runtime.js';
 import { EventEmitter } from 'node:events';
-import { PlacedBlocks } from '../src/world/placement.js';
+import pf from 'mineflayer-pathfinder';
+import { PlacedBlocks, protectPlacementRoute, placementReport, placementSummary } from '../src/world/placement.js';
 import { collectionSummary } from '../src/world/collection.js';
 import { Vec3 } from 'vec3';
 import { parseCommand } from '../src/protocol.js';
@@ -159,6 +160,46 @@ test('fast script actions are spaced and a stopped command never reaches Mindcra
   next.token.cancelled = true;
   await assert.rejects(pending, /stopped/);
   assert.equal(starts.length, 7);
+});
+
+test('placement movement preserves blocks, records route changes and restores the original movement', async () => {
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(0.5, 64, 0.5) }, blockAt: () => ({ name: 'air' })
+  });
+  const original = new pf.Movements({ registry: minecraftData('1.21.11') });
+  const goal = new pf.goals.GoalNear(2, 69, 0, 4);
+  let start, blocked = false;
+  const path = bot.pathfinder = {
+    movements: original,
+    setMovements(m) { this.movements = m; },
+    setGoal(g) { this.goal = g; },
+    async goto(g) {
+      if (!start) return this.movements;
+      assert.equal(this.movements.safeToBreak({}), false);
+      assert.deepEqual(this.movements.scafoldingBlocks, []);
+      assert.equal(g.isEnd(new Vec3(1, 65, 1)), true);
+      this.goal = g;
+      if (blocked) throw Object.assign(new Error('No path'), { name: 'NoPath' });
+      bot.emit('blockUpdate', { name: 'oak_planks' }, { name: 'air', position: new Vec3(2, 66, 0) });
+    }
+  };
+  protectPlacementRoute(bot, () => start);
+  assert.equal(await path.goto(goal), original);
+  start = { target: [2, 69, 0], item: 'oak_planks', before: 'air' };
+  await path.goto(goal);
+  assert.deepEqual(start.route_changes, [{ target: [2, 66, 0], before: 'oak_planks', after: 'air' }]);
+  assert.equal(goal.rangeSq, 16);
+  assert.equal(path.goal, null);
+  assert.equal(path.movements, original);
+  blocked = true;
+  await assert.rejects(path.goto(goal), /No path/);
+  assert.equal(path.movements, original);
+  assert.equal(bot.listenerCount('blockUpdate'), 0);
+  const report = placementReport(bot, start);
+  assert.equal(report.reason, 'no_build_route');
+  assert.match(placementSummary(report), /経路/);
+  start = null;
+  assert.equal(await path.goto(goal), original);
 });
 
 test('only confirmed self-placements are reserved during collection', async () => {

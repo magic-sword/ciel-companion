@@ -3,24 +3,39 @@ import { blockSources } from '../vendor/mindcraft/src/agent/library/skills.js';
 
 // Observe only the movement phase. The subsequent intentional block edit is
 // outside goto, so its target is not mistaken for a change along the route.
-export function observePlacementRoute(bot, current) {
+export function protectPlacementRoute(bot, current) {
   const pf = bot.pathfinder;
   if (!pf?.goto) return;
   const go = pf.goto.bind(pf);
   pf.goto = async (goal, ...args) => {
     const start = current();
     if (!start) return go(goal, ...args);
+    const original = pf.movements;
+    const route = Object.create(original);
+    route.canDig = false;
+    route.scafoldingBlocks = []; // Mineflayer-pathfinder's spelling.
+    // For elevated placements use the same 4.5-block approach threshold as
+    // placeBlock itself. An existing ledge may be just outside GoalNear(4).
+    const approach = goal.rangeSq === 16 && goal.y > bot.entity.position.y &&
+      start.target?.every((n, i) => n === [goal.x, goal.y, goal.z][i])
+      ? Object.assign(Object.create(goal), { rangeSq: 4.5 ** 2 }) : goal;
     const changes = start.route_changes ??= [];
     const observe = (before, after) => {
       if (!before || !after || before.name === after.name || changes.length >= 16) return;
       const { x, y, z } = after.position;
       changes.push({ target: [x, y, z], before: before.name, after: after.name });
     };
+    pf.setMovements(route);
     bot.on('blockUpdate', observe);
     try {
-      return await go(goal, ...args);
+      return await go(approach, ...args);
+    } catch (error) {
+      if (error.name === 'NoPath') start.route_blocked = true;
+      throw error;
     } finally {
       bot.off('blockUpdate', observe);
+      if (pf.goal === approach) pf.setGoal(null);
+      if (pf.movements === route) pf.setMovements(original);
     }
   };
 }
@@ -98,6 +113,7 @@ export function placementReport(bot, start, output) {
     else if (before === after) {
       status = 'not_placed';
       if (protectsStation(start)) reason = 'occupied_station';
+      else if (start.route_blocked) reason = 'no_build_route';
       else if (String(output).includes('Cannot place ' + item + ' at ' + at + ': nothing to place on.'))
         reason = 'no_support';
     }
@@ -111,6 +127,7 @@ export function placementSummary(p) {
   const at = p.target ? '(' + p.target.join(', ') + ')' : '座標不明';
   return p.item + ' ' + at + ' ' + state[p.status] + '（' + (p.before ?? '不明') + ' → ' +
     (p.after ?? '不明') + '）' + (p.reason === 'occupied_station' ? '。設備を保持した' :
+      p.reason === 'no_build_route' ? '。掘削や足場の追加なしで届く経路が見つからない' :
       p.reason === 'no_support' ? '。隣接する6面に支えがない' : '');
 }
 
@@ -135,6 +152,7 @@ export function reviewPlacements(reports) {
   if (!remaining.length) return { placement_review: review };
   const details = review.pending.map(p => p.item + ' ' + (p.target ? '(' + p.target.join(', ') + ')' : '座標不明')
     + (p.status === 'unknown' ? ' 未確認' : p.reason === 'no_support' ? ' 支え不足' :
+      p.reason === 'no_build_route' ? ' 設置位置への経路なし' :
       p.reason === 'occupied_station' ? ' 設備を保持（' + p.before + '）' : ' 未設置'));
   if (remaining.length > details.length) details.push('ほか' + (remaining.length - details.length) + '件');
   return { placement_review: review, observation_note:
