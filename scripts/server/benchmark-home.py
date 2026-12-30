@@ -221,6 +221,11 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
     selected_tasks = [task_id] if isinstance(task_id, str) else task_id
     task_args = '' if all_tasks else ''.join("'--task',"+repr(name)+',' for name in selected_tasks)
     lab = [name.startswith('lab_') for name in selected_tasks]
+    drops = [name.startswith('lab_drop_') for name in selected_tasks]
+    if any(drops):
+        if not all(drops) or mode != 'loop':
+            raise ValueError('Run manual drop tasks separately')
+        code = code.replace("os.environ.update(", "os.environ.update(CIEL_BENCH_MANUAL_DROPS='1', ")
     if any(lab):
         if not all(lab) or all_tasks or mode not in ('play', 'loop'):
             raise ValueError('Use only named lab tasks in one run')

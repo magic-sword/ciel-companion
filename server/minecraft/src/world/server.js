@@ -295,7 +295,9 @@ export function createWorldApi(deps) {
         s.probe = new PickupProbe(deps.bot(), s.events);
       }
       log('世界APIが体を受け持った');
-      return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, ...(s.probe && { diagnostics: 'pickup' }) }];
+      return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, ...(s.probe && {
+        diagnostics: 'pickup', idle_pickup: deps.bot().modes?.isOn('item_collecting'),
+      }) }];
     }
     const s = session;
     if (!s || !sameToken(bearer, s.token)) return [401, { error: 'unauthorized' }];

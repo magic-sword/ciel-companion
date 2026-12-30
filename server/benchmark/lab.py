@@ -24,6 +24,7 @@ def study_tasks(tasks):
                            inventory={'stone_pickaxe': 1, 'cobblestone': 6},
                            milestones=['cobblestone', 'furnace'], item='furnace', count=1,
                            budget={'seconds': 120}, prompt='作業台でかまどを1個作ってください。'))
+        result.append(dict(result[-1], id='lab_drop_' + terrain + '_hidden', hide_drops=True))
     result.extend(dict(task, id='lab_' + name) for name, task in base.items()
                   if name.startswith('transfer_'))
     for label, skill, item in [('01', 'craft_wooden_pickaxe', 'wooden_pickaxe'),
@@ -56,6 +57,25 @@ def validate_lab(args, tasks):
                 or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.save_workspace)
                 or args.save_workspace == 'empty' or (SNAPSHOTS / args.save_workspace).exists()):
             raise ValueError('Save a single lab loop trial under a fresh name')
+
+
+def drop_trial_client(base, hidden):
+    # Keep raw observations in the probe. Mask only the input to the decision loop.
+    class DropTrialClient(base):
+        async def join(self, exclude=()):
+            joined = await super().join(exclude)
+            if joined is not None and joined.get('idle_pickup') is not False:
+                await self.leave()
+                raise RuntimeError('Manual drop trial requires idle pickup disabled')
+            return joined
+
+        async def observe(self):
+            seen = await super().observe()
+            if hidden:
+                seen.pop('surroundings', None)
+            return seen
+
+    return DropTrialClient
 
 
 def place_drop(world, terrain):

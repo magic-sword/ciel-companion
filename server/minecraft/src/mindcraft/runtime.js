@@ -226,6 +226,8 @@ export class MindcraftRunner extends BodyCommands {
       return pending;
     };
     initModes(agent);
+    // Only the dedicated drop study isolates deliberate movement from idle pickups.
+    if (process.env.CIEL_BENCH_MANUAL_DROPS === '1') bot.modes.setOn('item_collecting', false);
     agent.npc.init();
     bot.on('idle',()=>{
       if((this.coreModel || this.direct)&&!agent.shut_up){bot.clearControlStates();bot.modes.unPauseAll();}

@@ -3,11 +3,26 @@ from types import SimpleNamespace
 from unittest.mock import Mock, AsyncMock
 
 from server.benchmark.drivers import LoopDriver
-from server.benchmark.lab import place_drop, check_isolation, build_workshop, workshop_state, GAPS, validate_lab
+from server.benchmark.lab import drop_trial_client, place_drop, check_isolation, build_workshop, workshop_state, GAPS, validate_lab
 from server.benchmark.run import load_tasks
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
+    async def test_drop_observation_control(self):
+        class Client:
+            join = AsyncMock(return_value={'idle_pickup': True})
+            leave = AsyncMock()
+            observe = AsyncMock(side_effect=lambda: dict(surroundings='drops', inventory={'stone': 1}))
+
+        hidden = drop_trial_client(Client, True)()
+        with self.assertRaises(RuntimeError):
+            await hidden.join([])
+        Client.leave.assert_awaited_once()
+        Client.join.return_value = {'idle_pickup': False}
+        await hidden.join([])
+        self.assertEqual(await hidden.observe(), {'inventory': {'stone': 1}})
+        self.assertIn('surroundings', await drop_trial_client(Client, False)().observe())
+
     def test_drop_fixture(self):
         for terrain, height in [('flat', 64), ('steps', 62)]:
             world = Mock()
