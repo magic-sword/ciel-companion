@@ -156,6 +156,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 専用環境の `world --task lab_break_surface --task lab_break_lower --seed 7101 --blocked-action '!obtainItem' --blocked-action '!collectBlocks' --run-seconds 600` は、石のつるはしで (0,62,1) を1回だけ直接壊す。立つ列だけを変え、地表 y=64 と足元2マスを取り除いた y=62 で比較。破壊完了通知後、最長約2秒間、体の手持ちを約0.1秒間隔で記録する（break_inventory）。独立観測の stone_air、半径3以内の丸石の落下物数 stone_drops、手持ちを照合する。課題の達成は丸石1個の入手。
 
+索引は `goToCoordinates` の移動先3座標を `target` に残し、`break_drop_sync`（出現待ち）、`break_sync`（破壊後の手持ち更新待ち）、`arrival_sync`（移動後の手持ち更新待ち）を判断回数に含めずに記録する。拾得と操作の前後関係は体の時計 `body_seconds` を使う。記録の受信順は実際の発生順と異なる場合がある。
+
 同じ world 条件の `lab_break_bedrock` は y=61 で足元の岩盤 (0,60,0) を指定してから隣の石を掘る。手持ちによる達成と、最初の操作が `ok=false, reason=bedrock` を返したかは別々に確認する。地表からの破壊後は `break_inventory` の surroundings と手持ちを照合する。
 
 専用環境の `loop --task lab_drop_buried --task lab_drop_buried_hidden --seed 7101 --workspace empty --workspace-scope game --actions assisted-items --blocked-action '!obtainItem' --blocked-action '!collectBlocks' --run-seconds 600` は、草の下 (0,62,1) に丸石1個を置き、手持ちに丸石1個を得るまでを測る（60秒）。待機中の自動回収は無効。hidden は判断に渡す周囲の説明を除く。開始時の落下物を拾ったか、別の石を掘ったかは `drop_present`、拾得の記録、操作と手持ちから区別する。

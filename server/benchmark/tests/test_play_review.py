@@ -213,6 +213,22 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(index["activity"]["skills"], {"failed": 1, "restored": 1, "restore_failed": 1})
         self.assertNotIn("private", json.dumps(index))
 
+    def test_pickup_waits_are_not_choices_and_keep_body_clock(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        rows = [dict(t=1, kind="decision", do=dict(kind="act", action="goToCoordinates", args=[0.5, 62, 1.5, 1]))]
+        for i, name in enumerate(("arrival_sync", "break_sync", "break_drop_sync"), 1):
+            event = dict(kind="action_done", action_id=i, at=1 + i, output="private")
+            event[name] = dict(ms=50, extra="private", **({"appeared": 1} if i == 3 else {"reason": "updated"}))
+            rows.append(dict(t=2 + i, kind="world_event", event=event))
+        (self.root / "trace.jsonl").write_text("\n".join(map(json.dumps, rows)))
+        row = export(self.root)["rounds"][0]
+        self.assertEqual(row["choices"], {"goToCoordinates": 1})
+        move, arrival, gain, drop = row["events"]
+        self.assertEqual(move["target"], [0.5, 62, 1.5])
+        self.assertEqual((arrival["kind"], arrival["body_seconds"], arrival["seconds"]), ("arrival_sync", 1, 2))
+        self.assertEqual((gain["reason"], drop["appeared"], drop["ms"]), ("updated", 1, 50))
+        self.assertNotIn("private", json.dumps(row))
+
     def test_tool_shortage_preserves_action_kind_without_exporting_raw_output(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         message = "Don't have right tools to break gold_ore. It needs a iron_pickaxe or better."

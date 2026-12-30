@@ -6,6 +6,13 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 
+SYNC_FIELDS = {
+    "break_sync": ("item", "initial", "target", "reason", "ms"),
+    "arrival_sync": ("item", "initial", "target", "reason", "ms"),
+    "break_drop_sync": ("appeared", "timeout", "cancelled", "ms"),
+}
+
+
 def pickup_sample(result):
     """Index a point in time. Never add up repeated entity notifications or successive samples."""
     fields = ('action_id', 'phase', 'position', 'inventory', 'next', 'next_id', 'held', 'grounded')
@@ -116,7 +123,7 @@ def review(trace: Path, *, workshop=False):
                     kind = result["kind"]
                 elif result.get("kind") == "action_done":
                     previous_result = None
-                    kind = next((key for key in ("collection", "craft", "placement")
+                    kind = next((key for key in ("collection", "craft", "placement", *SYNC_FIELDS)
                                  if isinstance(result.get(key), dict)), None)
                     if not kind:
                         shortage = break_tool_shortage(result)
@@ -138,7 +145,13 @@ def review(trace: Path, *, workshop=False):
             event = {"line": line, "seconds": round(e["t"] - start, 3), "kind": kind}
             if isinstance(result.get("at"), (float, int)):
                 event["body_seconds"] = round(result["at"] - start, 3)
-            if kind == "break_block":
+            if kind in SYNC_FIELDS:
+                event["action_id"] = result["action_id"]
+                sync = result[kind]
+                event.update({k: sync[k] for k in SYNC_FIELDS[kind] if k in sync})
+                if "in_skill" in result:
+                    event["in_skill"] = result["in_skill"]
+            elif kind == "break_block":
                 event.update(shortage, action_id=result["action_id"], reason="missing_tool")
                 if "in_skill" in result:
                     event["in_skill"] = result["in_skill"]
@@ -238,6 +251,9 @@ def review(trace: Path, *, workshop=False):
                     event["table_search"] = True
                 if label == "digDown" and isinstance(args, list) and len(args) == 1 and type(args[0]) is int:
                     event["requested_depth"] = args[0]
+                if (label == "goToCoordinates" and isinstance(args, list) and len(args) >= 3
+                        and all(type(n) in (float, int) for n in args[:3])):
+                    event["target"] = args[:3]
                 if label == "breakBlockAt" and isinstance(args, list) and len(args) == 3 and all(type(n) is int for n in args):
                     event["target"] = args
                 if isinstance(e.get("inventory_before"), dict):
