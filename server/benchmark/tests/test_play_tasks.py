@@ -273,6 +273,18 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
             del self.blocks[layout['original'][-1]]
             self.assertFalse(achieved(task, initial, self.world.snapshot(task_items(task))))
 
+    def test_compass_control_changes_only_the_fact_and_task_id(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        for base in ('lab_gate_beam', 'lab_gate_beam_tall'):
+            control = tasks[base + '_compass']
+            vertical = tasks[base + '_vertical']
+            note = control['study_knowledge']
+            self.assertEqual(control, dict(vertical, id=control['id'], study_knowledge=note))
+            self.assertEqual(note, tasks['lab_gate_beam_compass']['study_knowledge'])
+            self.assertEqual(len(note), len(vertical['study_knowledge']))
+            self.assertNotIn('y', note)
+            self.assertNotIn('高さ', note)
+
     def test_taller_beam_reuses_the_note_without_exposing_targets(self):
         tasks = {t['id']: t for t in load_tasks()}
         tall = tasks['lab_gate_beam_tall']
