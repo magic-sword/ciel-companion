@@ -87,7 +87,8 @@ def summary(root: Path) -> dict:
 class PlayDriver:
     """The loop with learning on, playing by itself. Counts decisions and reflections."""
 
-    def __init__(self, world_url, trace, exclude=(), *, omit_examples=False, style='baseline', single_wait=False):
+    def __init__(self, world_url, trace, exclude=(), *, omit_examples=False, style='baseline', single_wait=False, trace_pickups=False):
+        self.trace_pickups = trace_pickups
         self.single_wait = single_wait
         self.style = style
         self.omit_examples = omit_examples
@@ -112,7 +113,8 @@ class PlayDriver:
             raise RuntimeError('Play requires the shared local model')
         persona = load_persona()
         instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
-        client = world_loop.WorldClient(self.url, exclude_direct=['wait'] if self.single_wait else [])
+        client = world_loop.WorldClient(self.url, exclude_direct=['wait'] if self.single_wait else [],
+                                        diagnostics='pickup' if self.trace_pickups else None)
         self.loop = world_loop.WorldLoop(client, instructions, trace=self.record, learn=True,
                                          play_style=self.style, play_instructions=persona.world_autonomy,
                                          reflect_note=persona.world_reflect_note,
@@ -147,10 +149,11 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     omit = getattr(args, 'no_play_examples', False)
     style = getattr(args, 'play_style', 'baseline')
     single_wait = getattr(args, 'single_wait', False)
+    trace_pickups = getattr(args, 'trace_pickups', False)
     driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')],
-                        omit_examples=omit, style=style, single_wait=single_wait)
+                        omit_examples=omit, style=style, single_wait=single_wait, trace_pickups=trace_pickups)
     manifest['play_conditions'] = {'keep_arena': keep, 'omit_examples': omit, 'steps': PLAY_STEPS, 'style': style,
-                                   'single_wait': single_wait}
+                                   'single_wait': single_wait, 'trace_pickups': trace_pickups}
     marker = LIVE.parent / "view-until"
     recording = getattr(args, "record_view", False)
     finals = []

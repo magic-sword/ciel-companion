@@ -2,6 +2,7 @@
 import hashlib
 
 FLAGS = {
+    'trace_pickups': 'record drop and pickup timing without changing play instructions',
     'single_wait': 'reserve body wait for skill scripts during play',
     'keep_arena': 'retain the world and inventory across reflections',
     'no_play_examples': 'omit the activity examples from the cue',

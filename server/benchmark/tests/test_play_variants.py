@@ -30,6 +30,8 @@ class Variants(unittest.IsolatedAsyncioTestCase):
         args.single_wait = True
         self.assertIn('--single-wait', play_variants.selected(args, 'play', parser))
         args.single_wait = False
+        args.trace_pickups = True
+        self.assertIn('--trace-pickups', play_variants.selected(args, 'play', parser))
         args.play_style = 'inline'
         self.assertEqual(play_variants.selected(args, 'play', parser)[-2:], ['--play-style', 'inline'])
         arena = Mock()
@@ -76,7 +78,7 @@ class Variants(unittest.IsolatedAsyncioTestCase):
         import httpx
         from openai import APITimeoutError
         for keep in (True, False):
-            args = SimpleNamespace(seed=[11], world_url='', play_seconds=60, keep_arena=keep)
+            args = SimpleNamespace(seed=[11], world_url='', play_seconds=60, keep_arena=keep, trace_pickups=keep)
             arena, trace, manifest = Mock(), Mock(), {}
             arena.snapshot.return_value = {'inventory': {}}
             now = 0
@@ -100,5 +102,7 @@ class Variants(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(manifest['play']['rounds_detail'][0]['model_timeouts'], ['play'] if keep else [])
             self.assertEqual(loop.reflect.await_count, 2)
             self.assertEqual(manifest['play_conditions']['keep_arena'], keep)
+            self.assertEqual(manifest['play_conditions']['trace_pickups'], keep)
+            self.assertEqual(factory.call_args.kwargs['trace_pickups'], keep)
             self.assertEqual(len(manifest['play']['round_inventories']), 2)
             self.assertEqual(sum(c.args[0] == 'arena_retained' for c in trace.call_args_list), int(keep))
