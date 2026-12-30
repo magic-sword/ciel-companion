@@ -62,6 +62,47 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, 'isolation'):
             self.world.snapshot([])
 
+    def test_place_here_requires_the_original_cell_and_one_consumed_block(self):
+        task = next(t for t in load_tasks() if t['id'] == 'lab_place_here')
+        wall = self.world.reset(dict(task, id='test'), 7101)['wall']
+        self.assertEqual(wall['holes'], [(0, 64, 0)])
+        items = task_items(task)
+        initial = dict(self.world.snapshot(items), position=[0.5, 64, 0.5], inventory={'stone_bricks': 1})
+        self.blocks[0, 64, 1] = 'minecraft:stone_bricks'
+        self.assertFalse(achieved(task, initial, self.world.snapshot(items)))
+        self.blocks[0, 64, 0] = 'minecraft:stone_bricks'
+        final = self.world.snapshot(items)
+        self.assertTrue(achieved(task, initial, final))
+        self.assertFalse(achieved(task, initial, dict(final, inventory=initial['inventory'])))
+        self.assertFalse(achieved(task, dict(initial, position=[-0.1, 64, 0]), final))
+
+    async def test_place_here_requires_reload_and_matching_skill_evidence(self):
+        driver = LoopDriver('', Mock())
+        book = SimpleNamespace(skills=[], versions={}, sources={})
+        async def write(d):
+            self.assertEqual(d['args'], [])
+            path = 'game/skills/place_at_feet.js'
+            book.sources[path] = d['code'] + '\n'
+            book.versions[path] = 'rev'
+        p = dict(status='placed', before='air', after='stone_bricks', item='stone_bricks', target=[0, 64, 0])
+        async def run(name, args):
+            driver.last_skill = dict(skill=name, version='rev', ok=True, acts=1,
+                result=dict(p, target=[0, 64, 0]), trail=[dict(action='placeHere', args=[args['item']],
+                ok=True, changed={'stone_bricks': -1}, placement=p)])
+        driver.loop = SimpleNamespace(learn=False, book=book, _write_skill=write,
+                                      _load_workspace=AsyncMock(), _skill=run)
+        with self.assertRaisesRegex(ValueError, 'lost on reload'):
+            await driver._place_here()
+        def reload_book():
+            book.skills = [SimpleNamespace(name='place_at_feet', args=['item'])]
+        driver.loop._load_workspace.side_effect = reload_book
+        await driver._place_here()
+        self.assertEqual(driver.outcome, 'placement_verified')
+        book.skills = []
+        p['target'] = [0, 64, 1]
+        await driver._place_here()
+        self.assertEqual(driver.failure_reason(), 'placement_mismatch')
+
     def test_wall_partial_complete_and_damage(self):
         items = task_items(self.wall)
         fixture = self.world.reset(self.wall, 11)

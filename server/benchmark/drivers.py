@@ -699,6 +699,9 @@ class LoopDriver:
             self.followup.clear()
 
     async def submit(self, task):
+        if task.get('place_here'):
+            self.task = asyncio.create_task(self._place_here())
+            return
         if task.get('replay'):
             self.task = asyncio.create_task(self.loop._skill(task['replay'], task.get('replay_args', {'wood': 'oak'})))
             return
@@ -710,6 +713,36 @@ class LoopDriver:
         else:
             self.loop.hear(task['prompt'])
             self.task = asyncio.create_task(self._run())
+
+    async def _place_here(self):
+        # Exercise the same write/reload/run path as an autonomous decision without a model.
+        name = 'place_at_feet'
+        if self.loop.learn or self.loop.book.skills:
+            raise ValueError('Placement check needs a fresh workspace')
+        code = ("// when: 足元に置く\n// args: item\n"
+                "async function main(args) { return (await act('placeHere', args.item)).placement; }")
+        await self.loop._write_skill(dict(name=name, when='足元に置く', args=[], code=code))
+        path = f'game/skills/{name}.js'
+        version = self.loop.book.versions.get(path)
+        await self.loop._load_workspace()
+        book = self.loop.book
+        if (not version or book.versions.get(path) != version or book.sources.get(path) != code + '\n'
+                or not any(s.name == name and s.args == ['item'] for s in book.skills)):
+            raise ValueError('Placement skill declaration lost on reload')
+        self.last_skill = {}
+        await self.loop._skill(name, {'item': 'stone_bricks'})
+        event = self.last_skill
+        trail = event.get('trail', [])
+        step = trail[0] if len(trail) == 1 else {}
+        p = step.get('placement') or {}
+        verified = (event.get('ok') and event.get('version') == version and event.get('skill') == name
+                    and event.get('acts') == 1 and step.get('action') == 'placeHere' and step.get('ok')
+                    and step.get('args') == ['stone_bricks'] and step.get('changed') == {'stone_bricks': -1}
+                    and p == event.get('result') and p.get('target') == [0, 64, 0]
+                    and p.get('before') == 'air' and p.get('after') == p.get('item') == 'stone_bricks'
+                    and p.get('status') == 'placed')
+        self.trace('place_here_sample', version=version, reloaded=True, verified=bool(verified))
+        self.outcome = 'placement_verified' if verified else 'placement_mismatch'
 
     async def _replay_gate(self, filename, revision, args):
         script = json.loads((Path(__file__).parent / filename).read_text(encoding='utf8'))
@@ -824,7 +857,7 @@ class LoopDriver:
         return bool(s and s[1] and self.stop_asked and s[0] >= self.stop_asked)
 
     def failure_reason(self):
-        return 'step_budget' if self.outcome == 'step_budget' else None
+        return self.outcome if self.outcome in ('step_budget', 'placement_mismatch') else None
 
     def report_complete(self, after):
         end = self.loop.last_end if self.loop else None

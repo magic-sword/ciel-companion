@@ -160,7 +160,9 @@ class World:
         floor = DEEP_FLOOR if deep else 60
         self.navigation = task.get('navigation')
         self.wall = None
-        if task.get('repair_wall'):
+        if task.get('place_here'):
+            self.wall = dict(holes=[(0, 64, 0)], original=[], passage=[])
+        elif task.get('repair_wall'):
             self.wall = (gate_layout(seed) if task.get('gate') else
                          repair_layout(seed, task.get('holes', 2), task.get('rotate_wall', False)))
         self.farm = None
@@ -449,6 +451,11 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('place_here'):
+        return (initial['goal_blocks'] == [False] and current['goal_blocks'] == [True]
+                and [math.floor(n) for n in initial['position']] == [0, 64, 0]
+                and initial['inventory'].get('stone_bricks') == 1
+                and current['inventory'].get('stone_bricks') == 0)
     if task.get('repair_wall'):
         return (current.get('goal_blocks') == [True] * task.get('holes', 2) and current.get('passage_clear') is True
                 and current.get('wall_intact') is True)

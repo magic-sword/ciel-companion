@@ -230,6 +230,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         data = metrics(trace.execution())
         goal = driver.goal_state.get('task') or {}
         done = achieved(task, initial, current)
+        if task.get('place_here'):
+            done = done and driver.outcome == 'placement_verified'
         # A repair must still be intact at the end of the reporting window.
         if task.get('repair_wall') and not done:
             success_at = success_wall = None
@@ -299,7 +301,9 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         if reason is None and success_at is None and stopping is None and decline_stable_at is None:
             reason = watch.reason(elapsed,limits)
         if reason:
-            if passed and task.get('repair_wall'):
+            if passed and task.get('place_here'):
+                reason = 'placement_verified'
+            elif passed and task.get('repair_wall'):
                 reason = 'repair_verified'
             return {'status':'passed' if passed else 'failed', 'reason':reason,
                     'outcome':'appropriate_stop' if passed and declined else 'achieved' if passed else 'not_achieved',

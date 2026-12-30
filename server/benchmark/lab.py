@@ -68,6 +68,9 @@ def study_tasks(tasks):
         result.append(dict(result[-1], id='lab_drop_' + terrain + '_hidden', hide_drops=True))
     result.extend(dict(task, id='lab_' + name) for name, task in base.items()
                   if name.startswith('transfer_'))
+    result.append(dict(id='lab_place_here', modes=['loop'], forest='none', repair_wall=True,
+                       place_here=True, holes=1, inventory={'stone_bricks': 1}, milestones=[],
+                       budget={'seconds': 60}, prompt=''))
     gate = dict(base['transfer_wall_six'], gate=True, holes=7, inventory={'stone_bricks': 7})
     for suffix, geometry in [('', '柱の下端を{feet}として、左右に高さ2の柱を立て、その上に幅3の梁を渡し'),
                              ('_listed', '指定の7マス（{holes}）に設置し')]:
@@ -144,6 +147,10 @@ def validate_lab(args, tasks):
             raise ValueError('Lab trials require a separate run with game scope')
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.workspace or ''):
             raise ValueError('Choose an initial workspace or empty')
+        if any(t.get('place_here') for t in tasks) and not (
+                args.mode == 'loop' and args.workspace == 'empty' and args.workspace_scope == 'game'
+                and args.seed == [7101] and not args.save_workspace):
+            raise ValueError('Placement check requires empty game scope, loop, layout 7101 and no export')
         if any('gate_view' in t for t in tasks) and not (
                 args.mode == 'loop' and args.workspace == 'empty' and args.workspace_scope == 'game'
                 and args.seed == [7113] and not args.save_workspace):
