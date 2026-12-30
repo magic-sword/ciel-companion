@@ -6,7 +6,7 @@ import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
 import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
 import { protectCraftMaterials } from '../world/craft-route.js';
-import { awaitSmeltOutput, closeSmeltWindow, smeltShortage } from '../world/smelting.js';
+import { awaitSmeltOutput, smeltShortage } from '../world/smelting.js';
 import { depthBeforeBedrock, shaftExit, syncDirectDig } from '../world/dig-sync.js';
 import { ActionScope } from './action-scope.js';
 import { alignPlayerCollision } from '../player-physics.js';
@@ -22,6 +22,19 @@ import { getItemCraftingRecipes, initBot } from '../vendor/mindcraft/src/utils/m
 import { initModes } from '../vendor/mindcraft/src/agent/modes.js';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// A right click while placing can open the supporting block's UI. Mindcraft
+// can also return from smelting without closing the furnace on missing fuel.
+// Mineflayer updates the open window instead of bot.inventory until it closes.
+export async function closeActionWindow(bot, previous, command) {
+  const current = bot?.currentWindow;
+  if (!current || current === previous) return;
+  const furnace = ['minecraft:furnace', 'minecraft:blast_furnace', 'minecraft:smoker'].includes(current.type);
+  if (command.placementStart || (command.smelt && furnace)) {
+    await bot.closeWindow(current);
+    return current.type;
+  }
+}
+
 const inventory = bot => {
   const counts = {};
   for (const item of bot?.inventory?.items() ?? []) counts[item.name] = (counts[item.name] ?? 0) + item.count;
@@ -412,13 +425,13 @@ export class MindcraftRunner extends BodyCommands {
     const before = (c.collection || c.craft || c.smelt || c.breakAt || c.destination) && bot?.inventory ? inventory(bot) : null;
     const reserved = c.collection && this.placedBlocks?.reserve(c.collection[0]);
     const previousWindow = bot?.currentWindow;
-    let output;
+    let output, openedWindow;
     try {
       output = await executeCommand(this.agent, converted?.text ?? c.args.text);
     } finally {
       reserved?.release();
-      if (c.smelt && bot === this.bot && !c.token.cancelled)
-        await closeSmeltWindow(bot, previousWindow);
+      if ((c.placementStart || c.smelt) && bot === this.bot && !c.token.cancelled)
+        openedWindow = await closeActionWindow(bot, previousWindow, c);
     }
     const note = { output: typeof output === 'string' ? output.slice(0, 4000) : output ?? '' };
     if (c.destination && bot === this.bot && bot?.inventory) {
@@ -437,8 +450,7 @@ export class MindcraftRunner extends BodyCommands {
     }
     if (c.placementStart) {
       note.placement = placementReport(bot === this.bot ? bot : null, c.placementStart, output);
-      if (bot === this.bot && bot?.currentWindow && bot.currentWindow !== previousWindow)
-        note.placement.opened_window = bot.currentWindow.type;
+      if (openedWindow) note.placement.opened_window = openedWindow;
       this.placedBlocks?.record(note.placement);
     }
     if (c.collection) {

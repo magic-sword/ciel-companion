@@ -14,7 +14,7 @@ import { describeMaterials } from '../src/world/materials.js';
 import { awaitSmeltOutput, smeltShortage } from '../src/world/smelting.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
-import { closeSmeltWindow } from '../src/world/smelting.js';
+import { closeActionWindow } from '../src/mindcraft/runtime.js';
 import { beginPlacement, placementReport, placementSummary, protectsStation, reviewPlacements } from '../src/world/placement.js';
 import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
@@ -1342,11 +1342,22 @@ test('smelting only closes a newly opened furnace window once', async () => {
   const closed = [];
   const furnace = { type: 'minecraft:furnace' };
   const bot = { currentWindow: furnace, closeWindow(w) { closed.push(w); this.currentWindow = null; } };
-  await closeSmeltWindow(bot, furnace);
+  await closeActionWindow(bot, furnace, { smelt: true });
   assert.equal(closed.length, 0);
-  await closeSmeltWindow(bot, null);
-  await closeSmeltWindow(bot, null);
+  await closeActionWindow(bot, null, { smelt: true });
+  await closeActionWindow(bot, null, { smelt: true });
   bot.currentWindow = { type: 'minecraft:chest' };
-  await closeSmeltWindow(bot, null);
+  await closeActionWindow(bot, null, { smelt: true });
   assert.deepEqual(closed, [furnace]);
+});
+
+test('placement closes a newly opened support UI without changing inventory itself', async () => {
+  const table = { type: 'minecraft:crafting' };
+  const bot = { currentWindow: table, closeWindow(w) { assert.equal(w, table); this.currentWindow = null; } };
+  const command = { placementStart: { item: 'oak_planks' } };
+  assert.equal(await closeActionWindow(bot, table, command), undefined);
+  assert.equal(await closeActionWindow(bot, null, {}), undefined);
+  assert.equal(bot.currentWindow, table);
+  assert.equal(await closeActionWindow(bot, null, command), 'minecraft:crafting');
+  assert.equal(bot.currentWindow, null);
 });
