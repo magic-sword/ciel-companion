@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, AsyncMock
 
-from server.benchmark.drivers import LoopDriver
+from server.benchmark.drivers import LoopDriver, WorldDriver
 from server.benchmark.lab import drop_trial_client, place_drop, check_isolation, build_workshop, workshop_state, GAPS, validate_lab
 from server.benchmark.run import load_tasks
 
@@ -22,6 +22,22 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         await hidden.join([])
         self.assertEqual(await hidden.observe(), {'inventory': {'stone': 1}})
         self.assertIn('surroundings', await drop_trial_client(Client, False)().observe())
+
+    async def test_single_scripted_iron_operation(self):
+        tasks = [t for t in load_tasks() if t.get('iron_probe')]
+        self.assertEqual([t['count'] for t in tasks], [1, 3])
+        args = SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101])
+        validate_lab(args, tasks)
+        args.seed = [11]
+        with self.assertRaises(ValueError):
+            validate_lab(args, tasks)
+        for task in tasks:
+            driver = WorldDriver('test', Mock(), diagnostics=task['diagnostics'])
+            driver.act, driver.call, driver._events = AsyncMock(), AsyncMock(), AsyncMock()
+            await driver._play(task)
+            driver.act.assert_awaited_once_with(f'!collectBlocks("iron_ore", {task["count"]})')
+            driver.call.assert_awaited_once_with('GET', '/observe')
+            driver._events.assert_awaited_once()
 
     def test_drop_fixture(self):
         for terrain, height in [('flat', 64), ('steps', 62)]:

@@ -156,6 +156,10 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     b.emit('playerCollect', { id: 2 }, drop);
     b.emit('playerCollect', b.entity, drop);
     count++;
+    b.emit('entityGone', drop);
+    b.emit('entityGone', drop);
+    b.emit('entityGone', { id: 99 });
+    assert.deepEqual((await events(w, 'pickup_gone')).map(e => e.entity), [3]);
     delete b.entities[3];
     await w.call('GET', '/observe');
     const next = await w.call('POST', '/act', { action: 'goToCoordinates', args: [14, 64, -5, 1], wait_ms: 1000 });
@@ -177,6 +181,7 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     await w.call('POST', '/leave');
     assert.equal(b.listenerCount('playerCollect'), 0);
     assert.equal(b.listenerCount('itemDrop'), 0);
+    assert.equal(b.listenerCount('entityGone'), 0);
   } finally { w.close(); }
 });
 

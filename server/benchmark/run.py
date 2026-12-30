@@ -338,13 +338,15 @@ async def run(args, *, clock=time.monotonic):
     elif args.mode == 'play':
         raise ValueError('Name the play arena with --task')
     else:
-        # Long tasks and loop-only research probes run only when named.
-        tasks = [t for t in tasks if task_policy(t) not in LONG_POLICIES and t.get('modes') != ['loop']]
+        # Long tasks and research probes run only when named.
+        tasks = [t for t in tasks if task_policy(t) not in LONG_POLICIES and t.get('modes') not in (['loop'], ['world'])]
     # The world API (no model) runs the body's tasks: it checks that its operations are enough.
     # The new loop (stage 2) takes both the owner's words and the body's own tasks.
-    task_mode = 'body' if args.mode == 'world' else args.mode
-    modes = lambda t: t.get('modes',['body','conversation'])
-    fits = lambda t: bool({'body','conversation','loop'} & set(modes(t))) if args.mode == 'loop' else task_mode in modes(t)
+    accepted = {'world': {'body', 'world'}, 'loop': {'body', 'conversation', 'loop'}}.get(args.mode, {args.mode})
+
+    def fits(task):
+        return not accepted.isdisjoint(task.get('modes', ['body', 'conversation']))
+
     if args.mode == 'play' and (len(tasks) != 1 or len(args.seed) != 1 or args.repeats != 1 or not args.save_workspace
                                 or not 60 <= args.play_seconds <= args.run_seconds - 300):
         raise ValueError('Play takes one arena task, one seed, --save-workspace, and play time within the run less 300 seconds')

@@ -10,6 +10,11 @@ def study_tasks(tasks):
     workshop = dict(meadow, id='lab_workshop', workshop=True,
                     inventory={'stone_bricks': 4, 'oak_planks': 6, 'wooden_pickaxe': 1})
     result = [meadow, workshop, dict(meadow, id='lab_valley', valley=True)]
+    for count in (1, 3):
+        result.append(dict(id=f'lab_iron_{count}', modes=['world'], diagnostics='pickup', iron_probe=True,
+                           valley=True, forest=meadow['forest'], ores=meadow['ores'], mobs=meadow['mobs'],
+                           play_tables=True, inventory={'stone_pickaxe': 1}, milestones=['raw_iron'],
+                           item='raw_iron', count=count, budget={'seconds': 120}, prompt=''))
     result.append(dict(id='lab_pickup_logs', modes=['loop'], diagnostics='pickup', valley=True,
                        forest='near', inventory={}, milestones=['oak_log', 'oak_planks', 'crafting_table'],
                        item='crafting_table', count=1, budget={'seconds': 120},
@@ -45,6 +50,12 @@ def study_tasks(tasks):
 
 def validate_lab(args, tasks):
     lab = [task['id'].startswith('lab_') for task in tasks]
+    if any(lab) and args.mode == 'world':
+        if not all(t.get('iron_probe') and t['id'].startswith('lab_') for t in tasks) or args.seed != [7101]:
+            raise ValueError('Iron pickup trials require the dedicated valley layout 7101')
+        if args.workspace or args.save_workspace:
+            raise ValueError('Scripted trials do not use a workspace')
+        return
     if any(lab):
         if not all(lab) or args.mode not in ('play', 'loop') or args.workspace_scope != 'game':
             raise ValueError('Lab trials require a separate run with game scope')

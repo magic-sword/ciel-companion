@@ -268,6 +268,11 @@ class World:
                         f'spawnpoint {self.player} 0 64 0', f'tp {self.player} 0.5 64 0.5 0 0',
                         f'gamemode survival {self.player}']:
             self._write(command)
+        self.iron_probe = study and task.get('iron_probe', False)
+        if self.iron_probe:
+            if ('iron_ore', 12, -16) not in ores or not self._matches((10, 64, -13), 'air'):
+                raise RuntimeError('Unexpected iron trial layout')
+            self._write(f'tp {self.player} 10.5 64 -12.5 0 0')
         self.drop_terrain = task.get('drop_terrain') if study else None
         if self.drop_terrain:
             place_drop(self, self.drop_terrain)
@@ -352,6 +357,9 @@ class World:
             if not self.scalar('execute if entity Bench_Owner', success=True):
                 raise RuntimeError('Fixture owner disconnected')
             result['target_position'] = [self.scalar(f'data get entity Bench_Owner Pos[{i}] 1000') / 1000 for i in range(3)]
+        if getattr(self, 'iron_probe', False):
+            result['first_iron_drops'] = self.scalar(
+                'execute if entity @e[type=item,x=12.5,y=63,z=-15.5,distance=..4,nbt={Item:{id:"minecraft:raw_iron"}}]')
         if getattr(self, 'drop_terrain', None):
             result['drop_present'] = bool(self.scalar('execute if entity @e[type=item,tag=lab_drop]', success=True))
         return result

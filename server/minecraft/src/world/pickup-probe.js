@@ -14,9 +14,17 @@ export class PickupProbe {
     this.drop = entity => {
       if (!this.active) return;
       const item = droppedItem(entity);
+      this.active.drops.add(entity.id);
       this.events.push('pickup_drop', { action_id: this.active.id, entity: entity.id, item: item?.name ?? null,
         count: item?.count ?? null, position: position(entity), during: this.active.nextId ?? null });
     };
+    this.gone = entity => {
+      if (!this.active?.drops.delete(entity.id)) return;
+      // Leaving the client's entity list alone cannot prove pickup or despawn.
+      this.events.push('pickup_gone', { action_id: this.active.id, entity: entity.id,
+        position: position(entity), bot_position: position(bot.entity), during: this.active.nextId ?? null });
+    };
+    bot.on('entityGone', this.gone);
     bot.on('itemDrop', this.drop);
     bot.on('playerCollect', this.collect);
   }
@@ -35,7 +43,7 @@ export class PickupProbe {
   }
 
   start(id) {
-    this.active = { id, done: false, observed: false };
+    this.active = { id, done: false, observed: false, drops: new Set() };
     this.sample('start');
   }
 
@@ -67,6 +75,7 @@ export class PickupProbe {
   }
 
   close() {
+    this.bot.off('entityGone', this.gone);
     this.bot.off('itemDrop', this.drop);
     this.bot.off('playerCollect', this.collect);
   }

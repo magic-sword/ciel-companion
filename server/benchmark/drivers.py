@@ -347,7 +347,8 @@ class WorldDriver:
     it does not measure judgement. The same scorer decides success."""
     navigation_skill = 'command'
 
-    def __init__(self, world_url, trace, **_):
+    def __init__(self, world_url, trace, diagnostics=None, **_):
+        self.diagnostics = diagnostics
         self.url, self.trace = world_url.rstrip('/'), trace
         self.token = self.owner = None
         self.task = None
@@ -377,13 +378,17 @@ class WorldDriver:
             raise RuntimeError('Benchmark body is not spawned')
         # The scorer's own MCP check of the body may still be letting go of it.
         for _ in range(20):
-            status, joined = await self.call('POST', '/join')
+            options = {'diagnostics': self.diagnostics} if self.diagnostics else None
+            status, joined = await self.call('POST', '/join', options)
             if status != 409:
                 break
             await asyncio.sleep(0.5)
         if status != 200:
             raise RuntimeError('World API refused to join: ' + str(joined))
         self.token, self.owner = joined['token'], joined['owner']
+        if self.diagnostics and joined.get('diagnostics') != self.diagnostics:
+            await self.close()
+            raise RuntimeError('World diagnostics unavailable')
         self.trace('world_joined', world=joined.get('world'))
 
     async def _events(self, wait_ms=0):
@@ -422,6 +427,12 @@ class WorldDriver:
         return status == 200 and r.get('result') is True
 
     async def _play(self, task):
+        if task.get('iron_probe'):
+            await self.act(f'!collectBlocks("iron_ore", {task["count"]})')
+            await self.call('GET', '/observe')
+            await self._events()
+            self.completed_at = time.time()
+            return
         if task.get('navigation'):
             nav = task['navigation']
             if nav['kind'] == 'come':
