@@ -140,9 +140,9 @@ export function createWorldApi(deps) {
       const output = await executeCommand(agent, cmd.text);
       return [200, { status: 'done', query: true, output: typeof output === 'string' ? output.slice(0, 8000) : output ?? '' }];
     }
-    s.probe?.beforeAction(cmd.name);
     if (!inSkill) stopSkill(s, '次の操作で止めた');
     const id = ++s.nextId;
+    s.probe?.beforeAction(cmd.name, id);
     if (inSkill) s.skillActs.set(id, inSkill);
     const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, collection: cmd.collection, scope: s.bodyScope });
     if (inSkill) {

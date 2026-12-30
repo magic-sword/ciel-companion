@@ -4,6 +4,11 @@ function droppedItem(entity) {
   try { return entity.getDroppedItem?.(); } catch { return null; }
 }
 
+function position(entity) {
+  const p = entity?.position;
+  return p ? [p.x, p.y, p.z].map(x => +x.toFixed(2)) : null;
+}
+
 export class PickupProbe {
   constructor(bot, events) {
     this.bot = bot;
@@ -11,8 +16,16 @@ export class PickupProbe {
     this.collect = (who, drop) => {
       if (who?.id !== bot.entity?.id || !this.active) return;
       const item = droppedItem(drop);
-      this.events.push('pickup_notice', { action_id: this.active.id, entity: drop.id, item: item?.name ?? null });
+      this.events.push('pickup_notice', { action_id: this.active.id, entity: drop.id, item: item?.name ?? null,
+        position: position(bot.entity), during: this.active.nextId ?? null });
     };
+    this.drop = entity => {
+      if (!this.active) return;
+      const item = droppedItem(entity);
+      this.events.push('pickup_drop', { action_id: this.active.id, entity: entity.id, item: item?.name ?? null,
+        count: item?.count ?? null, position: position(entity), during: this.active.nextId ?? null });
+    };
+    bot.on('itemDrop', this.drop);
     bot.on('playerCollect', this.collect);
   }
 
@@ -30,9 +43,10 @@ export class PickupProbe {
       const distance = bot.entity.position.distanceTo(entity.position);
       if (distance > 8) continue;
       const item = droppedItem(entity);
-      nearby.push({ id: entity.id, distance: +distance.toFixed(2), item: item?.name ?? null, count: item?.count ?? null });
+      nearby.push({ id: entity.id, position: position(entity), distance: +distance.toFixed(2), item: item?.name ?? null, count: item?.count ?? null });
     }
-    this.events.push('pickup_sample', { action_id: active.id, phase, inventory, nearby, ...(next && { next }) });
+    this.events.push('pickup_sample', { action_id: active.id, phase, inventory, nearby, position: position(bot.entity),
+      ...(active.nextId && { next_id: active.nextId }), ...(next && { next }) });
   }
 
   start(id) {
@@ -41,6 +55,11 @@ export class PickupProbe {
   }
 
   finish(id, ok) {
+    if (this.active?.nextId === id) {
+      this.sample('after_action');
+      this.active = null;
+      return;
+    }
     if (this.active?.id !== id) return;
     this.sample('finish');
     if (ok) this.active.done = true;
@@ -48,18 +67,21 @@ export class PickupProbe {
   }
 
   observe() {
-    if (!this.active?.done || this.active.observed) return;
+    if (!this.active?.done || this.active.observed || this.active.nextId) return;
     this.active.observed = true;
     this.sample('observe');
   }
 
-  beforeAction(name) {
-    if (!this.active?.done) return;
+  beforeAction(name, id) {
+    if (!this.active?.done || this.active.nextId) return;
+    this.active.nextId = id;
     this.sample('before_action', name);
-    this.active = null;
+    // Another collection starts its own window. Never credit its pickups to the previous one.
+    if (name === '!collectBlocks') this.active = null;
   }
 
   close() {
+    this.bot.off('itemDrop', this.drop);
     this.bot.off('playerCollect', this.collect);
   }
 }

@@ -113,6 +113,11 @@ test('pickup diagnostics sample an existing observation and the next movement wi
   let count = 0;
   const w = await setup({ run: async c => {
     if (c.collection) count = 7;
+    else {
+      w.bot.entity.position = new Vec3(14, 64, -5);
+      w.bot.emit('playerCollect', w.bot.entity, { id: 4, getDroppedItem: () => ({ name: 'cobblestone' }) });
+      count++;
+    }
     return { ok: true };
   } });
   try {
@@ -125,23 +130,29 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     const action = await w.call('POST', '/act', { action: 'collectBlocks', args: ['cobblestone', 8], wait_ms: 1000 });
     const drop = { name: 'item', id: 3, position: b.entity.position, getDroppedItem: () => ({ name: 'cobblestone', count: 1 }) };
     b.entities[3] = drop;
+    b.emit('itemDrop', drop);
     await w.call('GET', '/observe');
     b.emit('playerCollect', { id: 2 }, drop);
     b.emit('playerCollect', b.entity, drop);
     count++;
     delete b.entities[3];
     await w.call('GET', '/observe');
-    await w.call('POST', '/act', { action: 'craftRecipe', args: ['furnace', 1] });
+    const next = await w.call('POST', '/act', { action: 'goToCoordinates', args: [14, 64, -5, 1], wait_ms: 1000 });
     const samples = await events(w, 'pickup_sample');
     assert.deepEqual(samples.map(e => [e.phase, e.inventory.cobblestone]), [
-      ['start', 0], ['finish', 7], ['observe', 7], ['before_action', 8],
+      ['start', 0], ['finish', 7], ['observe', 7], ['before_action', 8], ['after_action', 9],
     ]);
     assert.ok(samples.every(e => e.action_id === action.json.action_id));
     assert.equal(samples[2].nearby[0].id, 3);
-    assert.equal(samples[3].next, '!craftRecipe');
-    assert.equal((await events(w, 'pickup_notice')).length, 1);
+    assert.equal((await events(w, 'pickup_drop'))[0].entity, 3);
+    assert.equal(samples[3].next, '!goToCoordinates');
+    assert.equal(samples[4].next_id, next.json.action_id);
+    assert.deepEqual(samples[4].position, [14, 64, -5]);
+    assert.deepEqual((await events(w, 'pickup_notice')).map(e => [e.entity, e.during]),
+      [[3, null], [4, next.json.action_id]]);
     await w.call('POST', '/leave');
     assert.equal(b.listenerCount('playerCollect'), 0);
+    assert.equal(b.listenerCount('itemDrop'), 0);
   } finally { w.close(); }
 });
 
