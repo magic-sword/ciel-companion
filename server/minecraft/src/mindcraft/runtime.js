@@ -1,7 +1,7 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
 import { Vec3 } from 'vec3';
-import { beginPlacement, placementReport, protectsStation } from '../world/placement.js';
+import { beginPlacement, placementReport, protectsStation, PlacedBlocks } from '../world/placement.js';
 import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
 import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
@@ -156,6 +156,7 @@ export class MindcraftRunner extends BodyCommands {
     clearInterval(this.timer);
     this.bot = bot;
     if (!bot) return;
+    this.placedBlocks = new PlacedBlocks(bot);
     alignPlayerCollision(bot);
     indexUniformSections(bot);
     confirmedCrafting(bot);
@@ -409,11 +410,13 @@ export class MindcraftRunner extends BodyCommands {
     const converted = c.craftItems && itemCraft(bot, c.craftItems, getItemCraftingRecipes);
     if (converted) c.craft = converted.craft;
     const before = (c.collection || c.craft || c.smelt || c.breakAt || c.destination) && bot?.inventory ? inventory(bot) : null;
+    const reserved = c.collection && this.placedBlocks?.reserve(c.collection[0]);
     const previousWindow = c.smelt && bot?.currentWindow;
     let output;
     try {
       output = await executeCommand(this.agent, converted?.text ?? c.args.text);
     } finally {
+      reserved?.release();
       if (c.smelt && bot === this.bot && !c.token.cancelled)
         await closeSmeltWindow(bot, previousWindow);
     }
@@ -432,10 +435,13 @@ export class MindcraftRunner extends BodyCommands {
       const sync = await awaitSmeltOutput(bot, before, c.smelt, output, c.token.signal);
       if (sync) note.smelt_sync = sync;
     }
-    if (c.placementStart)
+    if (c.placementStart) {
       note.placement = placementReport(bot === this.bot ? bot : null, c.placementStart, output);
+      this.placedBlocks?.record(note.placement);
+    }
     if (c.collection) {
       note.collection = collectionReport(c.collection, output);
+      if (reserved) note.collection.protected_cells = reserved.count;
       if (c.dropSync) note.collection.drop_sync = c.dropSync;
       if (bot === this.bot && bot?.inventory) {
         const pickup = await awaitLastPickup(bot, before, note.collection, c.token.signal);

@@ -1,4 +1,48 @@
 import { Vec3 } from 'vec3';
+import { blockSources } from '../vendor/mindcraft/src/agent/library/skills.js';
+
+// Track only confirmed placements on the current connection. Mindcraft checks
+// reserved boxes when choosing collection targets, not for explicit edits.
+export class PlacedBlocks {
+  cells = new Map();
+
+  constructor(bot) {
+    this.bot = bot;
+    bot.on('respawn', () => this.cells.clear());
+    bot.on('blockUpdate', (old, next) => {
+      const pos = next?.position ?? old?.position;
+      if (!pos || !this.cells.size) return;
+      const key = [pos.x, pos.y, pos.z].join(',');
+      if (this.cells.get(key)?.item !== next?.name) this.cells.delete(key);
+    });
+  }
+
+  record(report) {
+    if (report.status === 'placed') this.cells.set(report.target.join(','), report);
+  }
+
+  reserve(block) {
+    const bot = this.bot;
+    const sources = blockSources(block);
+    const boxes = [];
+    for (const [key, { item, target }] of this.cells) {
+      if (!sources.includes(item)) continue;
+      const pos = new Vec3(...target);
+      if (pos.distanceTo(bot.entity.position) > 64) continue;
+      const current = bot.blockAt(pos);
+      if (!current) continue;
+      if (current.name !== item) this.cells.delete(key);
+      else boxes.push({ min: target, max: target });
+    }
+    if (!boxes.length) return;
+    const original = bot.reserved;
+    const combined = [...(original ?? []), ...boxes];
+    bot.reserved = combined;
+    return { count: boxes.length, release() {
+      if (bot.reserved === combined) bot.reserved = original;
+    } };
+  }
+}
 
 // Observe the cell Mindcraft uses, including the floored position at placeHere execution.
 function blockName(bot, target) {

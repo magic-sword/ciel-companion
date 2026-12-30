@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ActionScope } from '../src/mindcraft/action-scope.js';
 import { MindcraftRunner, blockedActions, nativeExit } from '../src/mindcraft/runtime.js';
+import { EventEmitter } from 'node:events';
+import { PlacedBlocks } from '../src/world/placement.js';
+import { collectionSummary } from '../src/world/collection.js';
 import { Vec3 } from 'vec3';
 import { parseCommand } from '../src/protocol.js';
 import minecraftData from 'minecraft-data';
@@ -156,6 +159,42 @@ test('fast script actions are spaced and a stopped command never reaches Mindcra
   next.token.cancelled = true;
   await assert.rejects(pending, /stopped/);
   assert.equal(starts.length, 7);
+});
+
+test('only confirmed self-placements are reserved during collection', async () => {
+  const existing = [{ min: [9, 64, 0], max: [9, 64, 0] }];
+  const position = new Vec3(2, 64, 1);
+  const plank = { name: 'oak_planks', position };
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(0, 64, 0) }, registry: minecraftData('1.21.11'),
+    pathfinder: { setMovements() {} }, reserved: existing, output: '',
+    blockAt: () => plank,
+    findBlocks({ matching }) {
+      assert.equal(matching({ name: plank.name, position: null }), true);
+      assert.equal(matching(plank), false);
+      return [];
+    }
+  });
+  const built = new PlacedBlocks(bot);
+  const cell = { item: plank.name, target: [2, 64, 1] };
+  built.record({ ...cell, status: 'already_present' });
+  assert.equal(built.reserve(plank.name), undefined);
+  built.record({ ...cell, status: 'placed' });
+  assert.equal(built.reserve('oak_log'), undefined);
+  const reserved = built.reserve(plank.name);
+  assert.equal(reserved.count, 1);
+  assert.equal(bot.reserved[0], existing[0]);
+  await collectBlock(bot, plank.name, 1);
+  assert.match(bot.output, /No oak_planks nearby/);
+  assert.match(collectionSummary({ collection: { block: plank.name, requested: 1,
+    reason: 'no_nearby_block', protected_cells: 1 } }), /自分で置いた1マス/);
+  reserved.release();
+  assert.equal(bot.reserved, existing);
+  bot.emit('blockUpdate', plank, { name: 'air', position });
+  assert.equal(built.reserve(plank.name), undefined);
+  built.record({ ...cell, status: 'placed' });
+  bot.emit('respawn');
+  assert.equal(built.reserve(plank.name), undefined);
 });
 
 test('native collection tolerates Mineflayer palette entries before checking actual blocks', async () => {
