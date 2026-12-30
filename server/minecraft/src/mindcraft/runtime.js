@@ -6,7 +6,7 @@ import { awaitLastPickup, collectionReport, inventoryDelta } from '../world/coll
 import { BodyCommands } from '../body-command.js';
 import { protectCraftMaterials } from '../world/craft-route.js';
 import { awaitSmeltOutput, smeltShortage } from '../world/smelting.js';
-import { depthBeforeBedrock, syncDirectDig } from '../world/dig-sync.js';
+import { depthBeforeBedrock, shaftExit, syncDirectDig } from '../world/dig-sync.js';
 import { ActionScope } from './action-scope.js';
 import { alignPlayerCollision } from '../player-physics.js';
 import { indexUniformSections } from '../search-palette.js';
@@ -384,6 +384,14 @@ export class MindcraftRunner extends BodyCommands {
           return { output: output?.slice(0, 4000) ?? '' };
         throw new Failed('bedrock', { output: `${output || 'Action output:'}\nStopped at bedrock. Requested depth: ${c.digDown}, limit: ${depth}.\n` });
       }
+    }
+    const rim = c.checkShaft && shaftExit(bot);
+    if (rim) {
+      const output = await executeCommand(this.agent, `!goToCoordinates(${rim.x}, ${rim.y}, ${rim.z}, 0)`);
+      if (bot !== this.bot || !bot.entity?.onGround || !bot.entity.position.floored().equals(rim)) {
+        throw new Failed('surface_not_reached', { output: `${output ?? ''}\nShaft rim not reached at ${rim}.` });
+      }
+      return { output: `${output ?? ''}\nReached shaft rim at ${rim}.` };
     }
     const converted = c.craftItems && itemCraft(bot, c.craftItems, getItemCraftingRecipes);
     if (converted) c.craft = converted.craft;

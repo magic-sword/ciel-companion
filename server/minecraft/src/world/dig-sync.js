@@ -15,6 +15,29 @@ export function depthBeforeBedrock(bot, requested) {
   return null;
 }
 
+// In a vertical shaft the highest block in the bot's own column is its floor.
+// Only redirect an open, single-cell shaft with a level, walkable rim.
+const shaftWalls = new Set(['grass_block', 'dirt', 'stone', 'deepslate', 'cobblestone', 'andesite', 'diorite', 'granite']);
+export function shaftExit(bot) {
+  const feet = bot.entity.position.floored();
+  const { minY, height } = bot.game ?? {};
+  if (!Number.isInteger(minY) || !Number.isInteger(height)) return null;
+  const sides = [feet.offset(1, 0, 0), feet.offset(-1, 0, 0), feet.offset(0, 0, 1), feet.offset(0, 0, -1)];
+  const air = b => b?.name === 'air' || b?.name === 'cave_air';
+  for (let dy = 0; dy <= 16; dy++) {
+    const ring = sides.map(p => bot.blockAt(p.offset(0, dy, 0)));
+    if (ring.every(air)) {
+      if (!dy || !sides.every(p => air(bot.blockAt(p.offset(0, dy + 1, 0))))) return null;
+      for (let y = feet.y; y < minY + height; y++) {
+        if (!air(bot.blockAt(feet.offset(0, y - feet.y, 0)))) return null;
+      }
+      return sides[0].offset(0, dy, 0);
+    }
+    if (!ring.every(b => shaftWalls.has(b?.name))) return null;
+  }
+  return null;
+}
+
 // Mineflayer predicts air before the server sends the dropped entity. Mindcraft's
 // in-reach path looks for nearby items immediately after dig() resolves.
 export function syncDirectDig(bot, current, limitMs = 350) {

@@ -7,6 +7,24 @@ import { parseCommand } from '../src/protocol.js';
 import minecraftData from 'minecraft-data';
 import { collectBlock } from '../src/vendor/mindcraft/src/agent/library/skills.js';
 
+test('surface exit checks the position and landing even when navigation reports success', async () => {
+  const runner = new MindcraftRunner(() => {}, null);
+  runner.direct = true;
+  runner.interrupt = () => {};
+  const entity = { position: new Vec3(1.5, 61, -2.5), onGround: true };
+  runner.bot = { entity, game: { minY: -64, height: 384 },
+    blockAt: p => ({ name: p.y >= 64 || (p.x === 1 && p.z === -3) ? 'air' : 'stone' }) };
+  let arrive = () => {};
+  runner.agent = { actions: { runAction: async () => { arrive(); return { message: 'Reached.' }; } } };
+  const exit = () => runner.execute({ skill: 'command', args: { text: '!goToSurface()' }, checkShaft: true, token: {} });
+  assert.equal((await exit()).reason, 'surface_not_reached');
+  arrive = () => { entity.position = new Vec3(2.5, 64, -2.5); };
+  assert.equal((await exit()).ok, true);
+  entity.position = new Vec3(1.5, 61, -2.5);
+  entity.onGround = false;
+  assert.equal((await exit()).reason, 'surface_not_reached');
+});
+
 test('direct vertical digging stops before bedrock and preserves earlier failures', async () => {
   const runner = new MindcraftRunner(() => {}, null);
   runner.direct = true;

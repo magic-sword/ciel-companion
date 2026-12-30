@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import pf from 'mineflayer-pathfinder';
 import { Vec3 } from 'vec3';
-import { depthBeforeBedrock, syncDirectDig } from '../src/world/dig-sync.js';
+import { depthBeforeBedrock, shaftExit, syncDirectDig } from '../src/world/dig-sync.js';
 import { BodyCommands } from '../src/body-command.js';
 import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
@@ -379,6 +379,29 @@ test('only the direct drop on a clear level landing gets a closer approach once'
   bot.blockAt = () => ({ name: 'air' });
   assert.equal(await follow(drop), 1);
   assert.equal(command.dropSync.closer, 1);
+});
+
+test('only leave a straight open shaft when coordinates are allowed and the rim is clear', () => {
+  const surface = { action: 'goToSurface', args: [] };
+  assert.equal(commandText(surface, allowedCommands([])).checkShaft, true);
+  assert.equal(commandText(surface, allowedCommands(['!goToCoordinates'])).checkShaft, false);
+  const feet = new Vec3(-5.45, 61, -12.5);
+  const air = { name: 'air', boundingBox: 'empty' };
+  const solid = { name: 'stone', boundingBox: 'block' };
+  let obstacle;
+  const bot = { entity: { position: feet }, game: { minY: -64, height: 384 },
+    blockAt(p) {
+      if (p.equals(obstacle ?? feet)) return solid;
+      return p.y >= 64 || (p.x === -6 && p.z === -13) ? air : solid;
+    } };
+  assert.deepEqual(shaftExit(bot), new Vec3(-5, 64, -13));
+  for (obstacle of [new Vec3(-6, 82, -13), new Vec3(-5, 65, -13)]) {
+    assert.equal(shaftExit(bot), null);
+  }
+  bot.blockAt = () => null;
+  assert.equal(shaftExit(bot), null);
+  bot.blockAt = () => air;
+  assert.equal(shaftExit(bot), null);
 });
 
 test('only limit vertical digging when bedrock occurs within the requested loaded column', () => {
