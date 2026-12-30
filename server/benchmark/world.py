@@ -416,6 +416,25 @@ class World:
         x, y, z = cell
         return bool(self.scalar(f'execute if block {x} {y} {z} minecraft:{name}', success=True))
 
+    def check_placements(self, events):
+        # Check only the last successful placement per cell in the current arena.
+        placed = {}
+        for row in events:
+            if row['kind'] == 'fixture':
+                placed.clear()
+            if row['kind'] != 'world_event':
+                continue
+            result = row['event']
+            report = result.get('placement') or {}
+            if result.get('kind') != 'action_done' or report.get('status') != 'placed':
+                continue
+            target, item = report.get('target'), report.get('item')
+            if (isinstance(target, list) and len(target) == 3 and all(type(n) is int for n in target)
+                    and isinstance(item, str) and ITEM.fullmatch(item)):
+                placed[tuple(target)] = item
+        return [dict(target=list(cell), item=item, matches=self._matches(cell, item))
+                for cell, item in placed.items()]
+
     def _check_owner(self):
         if self.recipient:
             if not self.scalar(f'execute if entity @a[name=Bench_Owner,gamemode=creative,x={self.recipient_x},y=64,z=0.5,distance=..1]', success=True):

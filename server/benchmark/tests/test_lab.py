@@ -10,6 +10,26 @@ from server.benchmark.world import World
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
+    def test_stocked_workshop_changes_only_the_supplies(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        base, stocked = tasks['lab_workshop'], tasks['lab_workshop_stocked']
+        self.assertEqual(stocked, dict(base, id=stocked['id'], inventory=stocked['inventory']))
+        self.assertEqual(stocked['inventory']['wooden_pickaxe'], base['inventory']['wooden_pickaxe'])
+        self.assertLessEqual(set(stocked['inventory']), set(base['milestones']))
+
+    def test_workshop_rechecks_only_last_placed_material_in_current_arena(self):
+        world = World(Mock())
+        world._matches = Mock(side_effect=[True, False])
+        def place(x, item, status='placed'):
+            report = dict(target=[x, 64, 0], item=item, status=status)
+            return dict(kind='world_event', event=dict(kind='action_done', placement=report))
+        checks = world.check_placements([place(0, 'glass'), dict(kind='fixture'),
+                                         place(1, 'glass'), place(1, 'oak_planks'),
+                                         place(1, 'glass', 'not_placed'), place(2, 'stone_bricks'),
+                                         place(True, 'glass'), place(3, 'invalid id')])
+        self.assertEqual(checks, [dict(target=[1, 64, 0], item='oak_planks', matches=True),
+                                  dict(target=[2, 64, 0], item='stone_bricks', matches=False)])
+
     def test_cobblestone_probe_leaves_knowledge_to_the_selected_workspace(self):
         task = next(t for t in load_tasks() if t['id'] == 'lab_cobblestone')
         self.assertNotIn('study_knowledge', task)

@@ -28,7 +28,12 @@ def study_tasks(tasks):
     meadow = dict(base['play_meadow'], id='lab_meadow')
     workshop = dict(meadow, id='lab_workshop', workshop=True,
                     inventory={'stone_bricks': 4, 'oak_planks': 6, 'wooden_pickaxe': 1})
-    result = [meadow, workshop, dict(meadow, id='lab_valley', valley=True),
+    stocked = dict(workshop, id='lab_workshop_stocked',
+                   inventory=dict(workshop['inventory'], stone_bricks=32, oak_planks=32,
+                                  oak_stairs=12, glass=8, oak_door=1))
+    tracked = list(dict.fromkeys([*workshop['milestones'], *stocked['inventory']]))
+    workshop['milestones'] = stocked['milestones'] = tracked
+    result = [meadow, workshop, stocked, dict(meadow, id='lab_valley', valley=True),
               dict(meadow, id='lab_deep_valley', valley=True, deep=True,
                    milestones=meadow['milestones'] + ['iron_pickaxe', 'diamond'])]
     for label, extra in [('stone', {}), ('dirt', {'dirt': 8}), ('surplus', {'cobblestone': 13})]:

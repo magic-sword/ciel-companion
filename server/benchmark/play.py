@@ -276,6 +276,8 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
         trace.phase = 'cleanup'
         await asyncio.wait_for(driver.close(), 10)
     final = await asyncio.to_thread(world.snapshot, items)
+    if task.get('workshop'):
+        final['placement_checks'] = await asyncio.to_thread(world.check_placements, trace.execution())
     if len(finals) < len(rounds):
         finals.append(final)
     manifest.update(play={

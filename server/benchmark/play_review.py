@@ -546,7 +546,7 @@ def export(root: Path):
                                   "suite_sha256", "actions", "completion", "workspace",
                                   "task_ids", "seeds", "body_blocked_actions", "play_conditions")}
     if m["mode"] == "play":
-        index["rounds"] = review(root / "trace.jsonl", workshop=m.get("task_ids") == ["lab_workshop"])
+        index["rounds"] = review(root / "trace.jsonl", workshop=m.get("task_ids") in (["lab_workshop"], ["lab_workshop_stocked"]))
         index["direct_choices"] = play_choices(index["rounds"])
         index["activity"] = play_activity(root / "trace.jsonl", index["rounds"])
         play = m.get("play") or {}
