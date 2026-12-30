@@ -291,6 +291,17 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         ])
         self.assertEqual(world.acts, [('inventory', [])])
 
+    async def test_owner_words_only_repeated_for_current_run_and_not_saved(self):
+        _, model, loop, _ = self.make([act('inventory'), end('done'), act('inventory'), end('done')])
+        await loop.open()
+        for words in ('道具の確認', '材料の確認'):
+            loop.hear(words)
+            await loop.run()
+            self.assertNotIn('再掲', model.seen[-2])
+            self.assertTrue(model.seen[-1].endswith('博士の言葉（再掲）：' + words))
+        self.assertNotIn('道具の確認', model.seen[-1])
+        self.assertFalse(any('再掲' in m['content'] for m in loop.history))
+
     def test_owner_distance_is_only_recorded_when_shown(self):
         from world_facts import decision_evidence
         owner = dict(name='owner', distance=16, visible=True)

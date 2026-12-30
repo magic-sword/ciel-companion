@@ -498,7 +498,7 @@ class WorldLoop:
         self.inbox = []
         return '\n\n'.join(parts)
 
-    async def _decide(self, message):
+    async def _decide(self, message, *, reminder=''):
         """決める。`do` が書けた時点で返し、話す言葉は続きの生成を待つ rest で受け取る。"""
         if self._rest is not None:
             await asyncio.gather(self._rest, return_exceptions=True)   # 前の返事を履歴へ入れ終える
@@ -507,6 +507,9 @@ class WorldLoop:
         while self.history and self.history[0]['role'] != 'user':
             self.history.pop(0)
         messages = [{'role': 'system', 'content': self.system}, *self.history]
+        if reminder:
+            # Only the current inference sees the quote, never the saved conversation.
+            messages[-1] = {'role': 'user', 'content': message + '\n\n博士の言葉（再掲）：' + reminder}
         client = self.client or models.client_for(ROLE, models.create_client(ROLE))
         started = time.monotonic()
         self.trace('model_request', role=ROLE, model=models.model(ROLE))
@@ -734,6 +737,7 @@ class WorldLoop:
     async def run(self, max_steps=None):
         """博士の言葉か出来事が来るたびに決める。end を選んだら、次の言葉まで返る。"""
         self.steps = 0
+        latest_words = ''
         while self.steps < (max_steps or self.max_steps):
             if not self.inbox and not self.notes and self.running is None and self.running_skill is None and self.last_end is not None:
                 return self.last_end[1]
@@ -743,7 +747,13 @@ class WorldLoop:
             if self.playing and self.inbox:
                 return 'interrupted'
             evidence = decision_evidence(seen, diagnostics=bool(getattr(self.world, 'diagnostics', None)))
-            d, rest = await self._decide(self._message(seen))
+            reminder = latest_words
+            if self.inbox:
+                latest_words = '' if self.playing else '\n'.join(self.inbox)
+                reminder = ''
+            if reminder:
+                evidence['owner_words_repeated'] = True
+            d, rest = await self._decide(self._message(seen), reminder=reminder)
             self.steps += 1
             self.since_reflect += 1
             if d is None:
