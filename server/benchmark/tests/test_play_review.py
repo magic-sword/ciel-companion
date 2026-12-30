@@ -108,11 +108,15 @@ class ReviewTests(unittest.TestCase):
         placed = dict(kind="placement", item="glass", status="placed", workshop_cell="outside")
         decision = dict(kind="decision", choice="placeBlockAt", wall_listed=2, floor_listed=0)
         rows = [dict(events=[decision, placed, dict(decision, repeat_placement=True),
-                             dict(placed, status="already_present"), placed])]
+                             dict(placed, status="already_present"), placed,
+                             dict(placed, status="not_placed", reason="occupied_station"),
+                             dict(kind="collection", protected_cells=4), dict(kind="collection")])]
         old = workshop_summary(rows, {})
         self.assertIsNone(old["checked_cells"])
         self.assertIsNone(old["matching_cells"])
         result = workshop_summary(rows, dict(final=dict(placement_checks=[dict(matches=False)])))
+        self.assertEqual(result["station_conflicts"], 1)
+        self.assertEqual(result["collections_with_exclusions"], 1)
         self.assertEqual(result["placed_items"], {"glass": 2})
         self.assertEqual(result["placed_cells"], {"outside": 2})
         self.assertEqual((result["checked_cells"], result["matching_cells"]), (1, 0))
@@ -411,7 +415,7 @@ class ReviewTests(unittest.TestCase):
     def test_collection_evidence_does_not_count_as_a_choice_or_include_raw_output(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         result = dict(kind="action_done", action_id=7, in_skill=2, output="private", summary="private",
-                      collection=dict(block="gold_ore", requested=3, reported=1, status="partial", log="private"),
+                      collection=dict(block="gold_ore", requested=3, reported=1, status="partial", protected_cells=2, log="private"),
                       changed={"raw_gold": 1})
         events = [dict(kind="play", t=100), dict(kind="world_event", t=105, event=result)]
         (self.root / "trace.jsonl").write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
@@ -419,7 +423,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(index["direct_choices"]["decisions"], 0)
         self.assertEqual(index["rounds"][0]["events"][-1],
                          dict(kind="collection", line=2, seconds=5, action_id=7, in_skill=2,
-                              block="gold_ore", requested=3, reported=1, status="partial", changed={"raw_gold": 1}))
+                              block="gold_ore", requested=3, reported=1, status="partial", protected_cells=2, changed={"raw_gold": 1}))
         self.assertNotIn("private", json.dumps(index))
 
     def test_pairs_across_resets_exclude_commands_split_by_reset(self):

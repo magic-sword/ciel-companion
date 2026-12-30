@@ -186,7 +186,7 @@ def review(trace: Path, *, workshop=False):
             elif kind in ("collection", "craft", "placement"):
                 fields = ("status", "reason") + {
                     "placement": ("item", "target", "before", "after"),
-                    "collection": ("requested", "reported", "block", "tool"),
+                    "collection": ("requested", "reported", "block", "tool", "protected_cells"),
                     "craft": ("requested", "reported", "item", "limiting", "quantity", "per_run"),
                 }[kind]
                 report = result[kind]
@@ -334,6 +334,9 @@ def workshop_summary(rounds, play):
         "placement_status": dict(Counter(e.get("status", "unknown") for e in reports)),
         "placed_items": dict(Counter(e.get("item") for e in placed)),
         "placed_cells": dict(Counter(e["workshop_cell"] for e in placed)),
+        "station_conflicts": sum(e.get("reason") == "occupied_station" for e in reports),
+        "collections_with_exclusions": sum(e["kind"] == "collection" and bool(e.get("protected_cells"))
+                                           for e in events),
         "followups": len(followups),
         "repeated_targets": sum(e["repeat_placement"] for e in followups),
         "final_workshop": final.get("workshop"),
