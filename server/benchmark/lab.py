@@ -48,6 +48,15 @@ def study_tasks(tasks):
         result.append(dict(id='lab_sticks_' + label, modes=['loop'], handoff=label,
                            forest='none', inventory={'oak_planks': 2}, item='stick', count=4,
                            milestones=[], budget={'seconds': 60}, prompt=prompt))
+    for ore, target, weak, material, tool in [
+        ('iron', '鉄', 'wooden_pickaxe', 'cobblestone', 'stone_pickaxe'),
+        ('gold', '金', 'stone_pickaxe', 'iron_ingot', 'iron_pickaxe'),
+    ]:
+        result.append(dict(id='lab_transfer_' + ore, modes=['loop'], forest='near',
+                           play_tables=True, ores={ore + '_ore': 1},
+                           inventory={weak: 1, material: 3, 'stick': 2},
+                           item='raw_' + ore, count=1, milestones=[tool],
+                           budget={'seconds': 120}, prompt=f'{target}の原石を1個手に入れてください。'))
     result.append(dict(id='lab_production_reuse', modes=['world'], production_reuse=True,
                        deep=True, play_tables=True, forest='none',
                        inventory={'cobblestone': 8, 'raw_iron': 2, 'coal': 2},

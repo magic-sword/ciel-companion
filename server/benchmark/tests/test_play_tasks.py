@@ -24,6 +24,8 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
         self.world.scalar = self.scalar
 
     def write(self, cmd):
+        if cmd.startswith('fill ') and cmd.endswith('minecraft:oak_log[axis=y]'):
+            self.blocks[tuple(map(int, cmd.split()[1:4]))] = 'minecraft:oak_log'
         if cmd.startswith('setblock '):
             _, x, y, z, name = cmd.split()
             self.blocks[int(x), int(y), int(z)] = name
@@ -35,6 +37,20 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
         if cmd.endswith(' Health 1000'):
             return 20000
         return int(cmd in ('execute if entity Ciel_Debug', 'execute unless entity Bench_Owner'))
+
+    def test_transfer_starts_with_one_ore_and_materials_for_a_better_tool(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        for ore, weak, material, tool in [('iron', 'wooden', 'cobblestone', 'stone'),
+                                          ('gold', 'stone', 'iron_ingot', 'iron')]:
+            task = tasks['lab_transfer_' + ore]
+            fixture = self.world.reset(dict(task, id='test'), 7217)
+            self.assertEqual([o[0] for o in fixture['ores']], [ore + '_ore'])
+            self.assertTrue(fixture['play_tables'])
+            self.assertEqual(task['inventory'], {weak + '_pickaxe': 1, material: 3, 'stick': 2})
+            self.assertEqual(task['milestones'], [tool + '_pickaxe'])
+            initial = dict(inventory=task['inventory'])
+            self.assertFalse(achieved(task, initial, dict(inventory={tool + '_pickaxe': 1})))
+            self.assertTrue(achieved(task, initial, dict(inventory={'raw_' + ore: 1})))
 
     def test_owner_isolation_and_navigation(self):
         commands = []
