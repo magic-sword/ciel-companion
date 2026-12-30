@@ -168,7 +168,7 @@ class World:
         elif self.owner_online:
             # Survival players fall, die and respawn inside the arena.
             self._write('gamemode spectator Bench_Owner')
-            self._write('tp Bench_Owner 0.5 128 400.5')
+            self._write('tp Bench_Owner 0.5 64 400.5')
         if not self.scalar(f'execute if entity {self.player}', success=True):
             raise RuntimeError('Benchmark bot is not online')
         # Teleport above the arena before replacing it. Each fill stays under 32768 blocks.
@@ -354,7 +354,7 @@ class World:
     def _check_owner(self):
         if self.navigation:
             return
-        check = ('execute if entity @a[name=Bench_Owner,gamemode=spectator,x=0.5,y=128,z=400.5,distance=..1]'
+        check = ('execute if entity @a[name=Bench_Owner,gamemode=spectator,x=0.5,y=64,z=400.5,distance=..1]'
                  if self.owner_online else 'execute unless entity Bench_Owner')
         if not self.scalar(check, success=True):
             raise RuntimeError('Benchmark owner isolation lost')

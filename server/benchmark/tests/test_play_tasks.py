@@ -41,8 +41,8 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
         self.world._write = commands.append
         self.world.scalar = Mock(return_value=1)
         self.assertEqual(self.world.reset(self.craft, 11)['owner'], 'spectator')
-        self.assertEqual(commands[:2], ['gamemode spectator Bench_Owner', 'tp Bench_Owner 0.5 128 400.5'])
-        self.assertIn('gamemode=spectator,x=0.5,y=128,z=400.5,distance=..1',
+        self.assertEqual(commands[:2], ['gamemode spectator Bench_Owner', 'tp Bench_Owner 0.5 64 400.5'])
+        self.assertIn('gamemode=spectator,x=0.5,y=64,z=400.5,distance=..1',
                       self.world.scalar.call_args.args[0])
         self.world.scalar.return_value = 0
         with self.assertRaisesRegex(RuntimeError, 'isolation'):
