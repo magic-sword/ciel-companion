@@ -25,7 +25,7 @@ class Lab(unittest.IsolatedAsyncioTestCase):
 
     async def test_single_scripted_collection(self):
         tasks = [t for t in load_tasks() if t.get('collect_block')]
-        self.assertEqual([t['count'] for t in tasks], [1, 1, 3, 3, 3, 3, 3, 3])
+        self.assertEqual([t['count'] for t in tasks if t['collect_block'] == 'iron_ore'], [1, 1, 3, 3])
         args = SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101])
         validate_lab(args, tasks)
         args.seed = [11]
@@ -45,13 +45,14 @@ class Lab(unittest.IsolatedAsyncioTestCase):
 
     def test_routes_have_one_near_or_distant_start_and_two_distant_targets(self):
         routes = [t for t in load_tasks() if t.get('first_target')]
-        self.assertEqual(len(routes), 4)
+        self.assertEqual(len(routes), 6)
         for task in routes:
             world = Mock()
-            start = 3 if task['id'].endswith('near') else 8
+            start = 8 if task['id'].endswith('far') else 3
+            step = -8 if task['id'].endswith('turn') else 8
             block = 'stone' if task['item'] == 'cobblestone' else 'oak_log'
             cells = build_route(world, task)
-            self.assertEqual(cells, [(start + 8 * i, 74, 0) for i in range(3)])
+            self.assertEqual(cells, [(start + step * i, 74, 0) for i in range(3)])
             for cell in cells:
                 world._matches.assert_any_call(cell, block)
             world._matches.return_value = False

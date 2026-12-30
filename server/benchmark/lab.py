@@ -17,9 +17,10 @@ def study_tasks(tasks):
                            item='raw_iron', count=count, budget={'seconds': 120}, prompt=''))
         result.append(dict(result[-1], id=f'lab_iron_ready_{count}', equip_first='stone_pickaxe'))
     for name, item, tool in [('log', 'oak_log', 'stone_axe'), ('stone', 'cobblestone', 'stone_pickaxe')]:
-        for route, first in [('near', 3), ('far', 8)]:
+        for route, first in [('near', 3), ('far', 8), ('turn', 3)]:
             result.append(dict(id=f'lab_route_{name}_{route}', modes=['world'], diagnostics='pickup',
-                               collect_block=item, equip_first=tool, first_target=first, forest='none',
+                               collect_block=item, equip_first=tool, first_target=first,
+                               target_step=-8 if route == 'turn' else 8, forest='none',
                                inventory={tool: 1}, milestones=[item], item=item, count=3,
                                budget={'seconds': 120}, prompt=''))
     result.append(dict(id='lab_pickup_logs', modes=['loop'], diagnostics='pickup', valley=True,
@@ -112,9 +113,9 @@ def place_drop(world, terrain):
 
 def build_route(world, task):
     # Keep underground stone farther away than each intended target.
-    world._write('fill -8 64 -8 32 73 8 minecraft:dirt')
+    world._write('fill -20 64 -8 32 73 8 minecraft:dirt')
     block = {'oak_log': 'oak_log', 'cobblestone': 'stone'}[task['collect_block']]
-    targets = [(task['first_target'] + 8 * i, 74, 0) for i in range(task['count'])]
+    targets = [(task['first_target'] + task['target_step'] * i, 74, 0) for i in range(task['count'])]
     for x, y, z in targets:
         world._write(f'setblock {x} {y} {z} minecraft:{block}')
     if not all(world._matches(cell, block) for cell in targets) or not world._matches((0, 73, 0), 'dirt'):
