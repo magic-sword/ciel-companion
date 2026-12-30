@@ -37,7 +37,7 @@ def study_tasks(tasks):
                            inventory={'stone_pickaxe': 1, 'cobblestone': 8, **extra},
                            milestones=['cobblestone', 'dirt'], item='furnace', count=1,
                            budget={'seconds': 120}, prompt=''))
-    for level in ('surface', 'lower'):
+    for level in ('surface', 'lower', 'bedrock'):
         result.append(dict(id='lab_break_' + level, modes=['world'], break_probe=level,
                            forest='none', inventory={'stone_pickaxe': 1}, equip_first='stone_pickaxe',
                            milestones=[], item='cobblestone', count=1, budget={'seconds': 60}, prompt=''))
@@ -111,6 +111,11 @@ def study_tasks(tasks):
                        forest='none', inventory={'stone_pickaxe': 1}, milestones=['cobblestone', 'furnace'],
                        item='furnace', count=1, budget={'seconds': 120},
                        prompt='丸石を8個採集して、作業台でかまどを1個作ってください。'))
+    buried = dict(id='lab_drop_buried', modes=['loop'], diagnostics='pickup',
+                  drop_terrain='buried', forest='none', inventory={'stone_pickaxe': 1},
+                  milestones=[], item='cobblestone', count=1, budget={'seconds': 60},
+                  prompt='丸石を1個手に入れてください。')
+    result.extend([buried, dict(buried, id='lab_drop_buried_hidden', hide_drops=True)])
     for terrain in ('flat', 'steps'):
         result.append(dict(id='lab_drop_' + terrain, modes=['loop'], diagnostics='pickup',
                            drop_terrain=terrain, play_tables=True, forest='none',
@@ -401,16 +406,21 @@ def drop_trial_client(base, hidden):
 
 
 def place_drop(world, terrain):
-    y = {'flat': 64, 'steps': 62}[terrain]
+    x, y, z, count = {'flat': (4.5, 64, 0.5, 2), 'steps': (4.5, 62, 0.5, 2),
+                      'buried': (0.5, 62, 1.5, 1)}[terrain]
+    if terrain == 'buried':
+        world._write('setblock 0 62 1 minecraft:air')
+        if not world._matches((0, 63, 1), 'grass_block') or not world._matches((0, 61, 1), 'stone'):
+            raise RuntimeError('Missing covered drop cell')
     if terrain == 'steps':
         world._write('fill 2 63 -1 5 63 1 minecraft:air')
         world._write('fill 3 62 -1 5 62 1 minecraft:air')
         if not world._matches((2, 62, 0), 'stone') or not world._matches((2, 63, 0), 'air'):
             raise RuntimeError('Missing drop approach')
-    world._write(f'summon minecraft:item 4.5 {y} 0.5 '
-                 '{Tags:["lab_drop"],Item:{id:"minecraft:cobblestone",count:2},PickupDelay:0s}')
-    target = f'@e[type=item,tag=lab_drop,x=4.5,y={y},z=0.5,distance=..0.5,limit=1]'
-    if world.scalar(f'data get entity {target} Item.count') != 2:
+    world._write(f'summon minecraft:item {x} {y} {z} '
+                 '{Tags:["lab_drop"],Item:{id:"minecraft:cobblestone",count:' + str(count) + '},PickupDelay:0s}')
+    target = f'@e[type=item,tag=lab_drop,x={x},y={y},z={z},distance=..0.5,limit=1]'
+    if world.scalar(f'data get entity {target} Item.count') != count:
         raise RuntimeError('Missing cobblestone drop')
 
 

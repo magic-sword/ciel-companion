@@ -314,10 +314,12 @@ class World:
         self.surface_exit = task.get('surface_exit', False)
         self.break_probe = task.get('break_probe') if study else None
         if self.break_probe:
-            low = self.break_probe == 'lower'
-            if low:
-                self._write('fill 0 62 0 0 63 0 minecraft:air')
-            landing = (0.5, 62 if low else 64, 0.5)
+            height = {'surface': 64, 'lower': 62, 'bedrock': 61}[self.break_probe]
+            if height < 64:
+                self._write(f'fill 0 {height} 0 0 63 0 minecraft:air')
+            if self.break_probe == 'bedrock' and not self._matches((0, 60, 0), 'bedrock'):
+                raise RuntimeError('Missing bedrock floor')
+            landing = (0.5, height, 0.5)
             if not self._matches((0, 62, 1), 'stone') or not self._matches((0, 63, 1), 'grass_block'):
                 raise RuntimeError('Unexpected covered stone fixture')
         elif self.surface_exit:

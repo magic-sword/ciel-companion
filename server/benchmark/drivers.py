@@ -551,6 +551,9 @@ class WorldDriver:
                 if status != 200 or seen.get('held') != tool:
                     raise RuntimeError(f'Pickup trial requires a held {tool}')
             if task.get('break_probe'):
+                if task['break_probe'] == 'bedrock':
+                    result = await self.act('!breakBlockAt(0, 60, 0)')
+                    self.trace('bedrock_check', ok=result.get('ok'), reason=result.get('reason'))
                 await self.act('!breakBlockAt(0, 62, 1)')
                 start = time.monotonic()
                 while True:
@@ -559,7 +562,8 @@ class WorldDriver:
                         raise RuntimeError('Cannot observe direct break')
                     count = seen['inventory'].get('cobblestone', 0)
                     elapsed = time.monotonic() - start
-                    self.trace('break_inventory', elapsed=elapsed, count=count)
+                    self.trace('break_inventory', elapsed=elapsed, count=count,
+                               surroundings=seen.get('surroundings'))
                     if count or elapsed >= 2:
                         break
                     await asyncio.sleep(0.1)

@@ -293,19 +293,27 @@ class Lab(unittest.IsolatedAsyncioTestCase):
 
     async def test_break_probes_issue_one_identical_dig_and_check_inventory(self):
         tasks = [t for t in load_tasks() if t.get('break_probe')]
-        self.assertEqual({t['break_probe'] for t in tasks}, {'lower', 'surface'})
+        self.assertEqual({t['break_probe'] for t in tasks}, {'lower', 'surface', 'bedrock'})
         validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), tasks)
         for task in tasks:
             trace = Mock()
             driver = WorldDriver('test', trace)
-            driver.act = AsyncMock(return_value=dict(ok=True))
+            bedrock = task['break_probe'] == 'bedrock'
+            actions = [dict(ok=True)]
+            if bedrock:
+                actions.append(dict(ok=False, reason='bedrock'))
+            driver.act = AsyncMock(side_effect=actions + [dict(ok=True)])
             driver.call = AsyncMock(side_effect=[(200, dict(held='stone_pickaxe')),
                                                  (200, dict(inventory={})),
                                                  (200, dict(inventory={'cobblestone': 1}))])
             await driver._play(task)
             self.assertEqual([c.args[0] for c in driver.act.await_args_list],
-                             ['!equip("stone_pickaxe")', '!breakBlockAt(0, 62, 1)'])
-            self.assertEqual([c.kwargs['count'] for c in trace.call_args_list], [0, 1])
+                             ['!equip("stone_pickaxe")'] + (['!breakBlockAt(0, 60, 0)'] if bedrock else [])
+                             + ['!breakBlockAt(0, 62, 1)'])
+            if bedrock:
+                trace.assert_any_call('bedrock_check', ok=False, reason='bedrock')
+            self.assertEqual([c.kwargs['count'] for c in trace.call_args_list
+                              if c.args[0] == 'break_inventory'], [0, 1])
 
     async def test_surface_exit_requires_landing_outside_the_shaft(self):
         from server.benchmark.world import achieved
@@ -426,6 +434,19 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             world._matches.return_value = False
             with self.assertRaises(RuntimeError):
                 build_route(world, task)
+
+    def test_covered_drop_is_one_item_and_hidden_trial_changes_only_observation(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        task = tasks['lab_drop_buried']
+        self.assertEqual(tasks['lab_drop_buried_hidden'], dict(task, id='lab_drop_buried_hidden', hide_drops=True))
+        world = Mock()
+        world.scalar.return_value = 1
+        place_drop(world, task['drop_terrain'])
+        self.assertIn('0.5 62 1.5', world._write.call_args.args[0])
+        self.assertIn('count:1', world._write.call_args.args[0])
+        world._matches.return_value = False
+        with self.assertRaises(RuntimeError):
+            place_drop(world, task['drop_terrain'])
 
     def test_drop_fixture(self):
         for terrain, height in [('flat', 64), ('steps', 62)]:
