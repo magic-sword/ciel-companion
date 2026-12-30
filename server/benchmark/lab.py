@@ -77,17 +77,18 @@ def study_tasks(tasks):
         result.append(dict(gate, id='lab_gate' + suffix,
                            prompt='手持ちの石レンガ7個で門を作ってください。' + geometry +
                                   'てください。中央の通路は空け、石レンガの土台2個は残してください。'))
-    for suffix, count in [('', 3), ('_spare', 7)]:
-        result.append(dict(gate, id='lab_gate_beam' + suffix, existing_pillars=True, holes=3,
-                           inventory={'stone_bricks': count},
-                           prompt='石レンガの門を完成させてください。高さ2の柱は2本とも建っていて、下端は{feet}です。'
-                                  '両方の柱の上を幅3の梁でつないでください。中央の通路は空け、柱と土台は残してください。'))
-        if count == 3:
-            beam = result[-1]
-            result.append(dict(beam, id='lab_gate_beam_clearance',
-                               prompt=beam['prompt'].replace('中央の通路は空け', '中央の通路は高さ2マスを空け')))
-            for label, show in [('hidden', False), ('shown', True)]:
-                result.append(dict(beam, id='lab_beam_neighbors_' + label, show_neighbors=show))
+    beam = dict(gate, id='lab_gate_beam', existing_pillars=True, holes=3,
+                inventory={'stone_bricks': 3},
+                prompt='石レンガの門を完成させてください。高さ2の柱は2本とも建っていて、下端は{feet}です。'
+                       '両方の柱の上を幅3の梁でつないでください。中央の通路は空け、柱と土台は残してください。')
+    result.append(beam)
+    result.append(dict(beam, id='lab_gate_beam_clearance',
+                       prompt=beam['prompt'].replace('中央の通路は空け', '中央の通路は高さ2マスを空け')))
+    for label, show in [('hidden', False), ('shown', True)]:
+        result.append(dict(beam, id='lab_beam_neighbors_' + label, show_neighbors=show))
+    result.append(dict(beam, id='lab_gate_beam_spare', inventory={'stone_bricks': 7}))
+    result.append(dict(beam, id='lab_gate_beam_tops',
+                       prompt=beam['prompt'].replace('下端は{feet}', '上端は{tops}')))
     for label in ('hidden', 'shown', *COMPACT_VIEWS, *EXISTING_VIEWS):
         result.append(dict(gate, id='lab_gate_retry_' + label, gate_view=label,
                            prompt='石レンガの門を完成させてください。柱の下端は{feet}、左右の柱は高さ2、'

@@ -252,6 +252,12 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(layout['holes']), 3)
             prompt = bind_fixture(task, fixture)['prompt']
             self.assertEqual(prompt, bind_fixture(spare, fixture)['prompt'])
+            upper = tasks['lab_gate_beam_tops']
+            self.assertEqual(dict(upper, id=task['id'], prompt=task['prompt']), task)
+            tops = bind_fixture(upper, fixture)['prompt']
+            self.assertEqual(tops, prompt.replace('下端', '上端').replace(', 64,', ', 65,'))
+            for cell in layout['holes']:
+                self.assertNotIn(str(cell), tops)
             for cell in layout['original']:
                 if cell[1] == 64:
                     self.assertIn(str(cell), prompt)

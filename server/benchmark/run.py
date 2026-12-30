@@ -104,7 +104,8 @@ def bind_fixture(task, fixture):
     holes = ', '.join(map(str, cells))
     pillars = fixture['wall']['original'] if task.get('existing_pillars') else cells
     feet = ', '.join(str(cell) for cell in pillars if cell[1] == 64)
-    return dict(task, prompt=task['prompt'].format(holes=holes, feet=feet))
+    tops = ', '.join(str(cell) for cell in pillars if cell[1] == 65) if task.get('existing_pillars') else ''
+    return dict(task, prompt=task['prompt'].format(holes=holes, feet=feet, tops=tops))
 
 
 def inference_server_info():
