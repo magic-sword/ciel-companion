@@ -54,6 +54,44 @@ class PairedStudy(unittest.TestCase):
         self.assertEqual(stats['outcomes'], {'B': 1})
         self.assertIsNone(stats['median_seconds_change'])
 
+    def test_frozen_play_allows_only_producer_source_to_differ(self):
+        from server.benchmark.play import digest
+        from server.benchmark.play_pairs import read
+
+        snapshot = self.play / 'saved'
+        snapshot.mkdir()
+        empty_hash = digest(snapshot)
+        (snapshot / 'knowledge').write_text('game')
+        game_hash = digest(snapshot)
+        (snapshot / 'worlds').mkdir()
+        (snapshot / 'worlds' / 'place').write_text('local')
+        play = read(self.play / 'report.json')
+        play['manifest']['workspace']['saved']['sha256'] = digest(snapshot)
+        self.save(self.play, play)
+        for folder, value in [(self.b, empty_hash), (self.c, game_hash)]:
+            report = read(folder / 'report.json')
+            report['manifest'].update(git_commit='next', source_sha256='new')
+            report['trials'][0]['workspace']['sha256'] = value
+            self.save(folder, report)
+        with self.assertRaises(ValueError):
+            compare([self.b], [self.c], self.play)
+        def frozen():
+            return compare([self.b], [self.c], self.play, frozen_snapshot=snapshot)
+        self.assertEqual(frozen()['play_condition']['source_sha256'], 'src')
+        for key, value in [('model_id', 'other'), ('source_sha256', 'other')]:
+            report = read(self.c / 'report.json')
+            self.save(self.c, dict(report, manifest=dict(report['manifest'], **{key: value})))
+            with self.assertRaises(ValueError):
+                frozen()
+            self.save(self.c, report)
+        report['trials'][0]['workspace']['sha256'] = empty_hash
+        self.save(self.c, report)
+        with self.assertRaisesRegex(ValueError, 'workspaces'):
+            frozen()
+        (snapshot / 'knowledge').write_text('changed')
+        with self.assertRaisesRegex(ValueError, 'Frozen snapshot'):
+            frozen()
+
     def test_rejects_bad_pairs(self):
         trial = self.right['trials'][0]
         for field, value in [('fixture', {'trees': [1]}), ('initial', {}), ('status', 'skipped'),

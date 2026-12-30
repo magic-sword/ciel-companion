@@ -3,9 +3,11 @@
     python -m benchmark.play_pairs --empty DIR ... --restored DIR ... --play DIR
 
 Supply both halves of one study group. The play report identifies the source
-snapshot. Its full hash differs from the game-only copy, which excludes places.
+snapshot. Its full hash can differ from the game-only copy, which excludes places.
+For play on an older version, pass --frozen-snapshot with the complete saved directory.
 """
 import argparse
+import hashlib
 from collections import Counter
 import json
 from pathlib import Path
@@ -74,14 +76,27 @@ def arm(roots, expected, workspace):
     return trials, hashes.pop()
 
 
-def compare(empty, restored, play):
+def compare(empty, restored, play, *, frozen_snapshot=None):
     m = read(play / 'report.json')['manifest']
     if m['mode'] != 'play' or m['completion'] != 'complete' or m['workspace']['name'] != 'empty':
         raise ValueError('Expected independent play from an empty workspace')
     saved = m['workspace']['saved']
     expected = condition(m)
+    if frozen_snapshot is not None:
+        # Only the producer version may differ. Both evaluation arms must still match.
+        from .play import digest
+        if not frozen_snapshot.is_dir() or digest(frozen_snapshot) != saved['sha256']:
+            raise ValueError('Frozen snapshot does not match the play report')
+        if not empty:
+            raise ValueError('Missing empty baseline')
+        evaluation = condition(read(empty[0] / 'report.json')['manifest'])
+        for key in ('git_commit', 'source_sha256'):
+            expected[key] = evaluation[key]
     b, empty_hash = arm(empty, expected, 'empty')
     c, game_hash = arm(restored, expected, saved['name'])
+    if frozen_snapshot is not None:
+        if empty_hash != hashlib.sha256(b'').hexdigest() or game_hash != digest(frozen_snapshot, game_only=True):
+            raise ValueError('Evaluation workspaces do not match the frozen snapshot or empty baseline')
     if b.keys() != c.keys():
         raise ValueError('Unpaired tasks, seeds or repeats')
     pairs = []
@@ -103,7 +118,7 @@ def compare(empty, restored, play):
     play_counts = counts(play / 'trace.jsonl')
     warnings = [flag for flag in ('underground', 'obtain_hint')
                 if play_counts[flag] or any(p[k][flag] for p in pairs for k in ('B', 'C'))]
-    return dict(condition=expected, snapshot=saved, game_hash=game_hash, empty_hash=empty_hash,
+    return dict(condition=expected, play_condition=condition(m), snapshot=saved, game_hash=game_hash, empty_hash=empty_hash,
                 play_counts=play_counts, warnings=warnings,
                 pairs=pairs, summary=summarize(pairs))
 
@@ -120,4 +135,5 @@ if __name__ == '__main__':
     parser.add_argument('--empty', type=Path, nargs='+', required=True)
     parser.add_argument('--restored', type=Path, nargs='+', required=True)
     parser.add_argument('--play', type=Path, required=True)
+    parser.add_argument('--frozen-snapshot', type=Path, help='Verify a fixed workspace produced by an earlier source version')
     print(json.dumps(compare(**vars(parser.parse_args())), indent=2, ensure_ascii=False))

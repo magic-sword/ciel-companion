@@ -32,12 +32,15 @@ ACTION_SETS = {'all': [], 'basic': ['obtainItem', 'chooseOption', 'getCraftingPl
 ACTION_SETS['assisted'] = [a for a in ACTION_SETS['basic'] if a != 'getCraftingPlan']
 
 
-def digest(root: Path) -> str | None:
+def digest(root: Path, *, game_only=False) -> str | None:
     if not root.exists():
         return None
     h = hashlib.sha256()
     for p in sorted(x for x in root.rglob('*') if x.is_file()):
-        h.update(p.relative_to(root).as_posix().encode())
+        relative = p.relative_to(root)
+        if game_only and 'worlds' in relative.parts:
+            continue
+        h.update(relative.as_posix().encode())
         h.update(p.read_bytes())
     return h.hexdigest()
 
