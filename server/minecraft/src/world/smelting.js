@@ -19,6 +19,15 @@ export function smeltShortage(bot, [item, count = 1]) {
   return reason;
 }
 
+// Mindcraft returns early on missing inputs or fuel without closing the
+// furnace. The next inventory craft would then wait on the wrong window.
+export function closeSmeltWindow(bot, previous) {
+  const current = bot?.currentWindow;
+  if (current && current !== previous &&
+      ['minecraft:furnace', 'minecraft:blast_furnace', 'minecraft:smoker'].includes(current.type))
+    return bot.closeWindow(current);
+}
+
 // The upstream command schedules an inventory refresh 500 ms after successful smelting.
 export function awaitSmeltOutput(bot, before, [input, count = 1], output, signal, limitMs = 1000) {
   if (!before || typeof output !== 'string') return;

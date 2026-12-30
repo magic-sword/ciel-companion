@@ -1,12 +1,12 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
 import { Vec3 } from 'vec3';
-import { beginPlacement, placementReport } from '../world/placement.js';
+import { beginPlacement, placementReport, protectsStation } from '../world/placement.js';
 import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
 import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
 import { protectCraftMaterials } from '../world/craft-route.js';
-import { awaitSmeltOutput, smeltShortage } from '../world/smelting.js';
+import { awaitSmeltOutput, closeSmeltWindow, smeltShortage } from '../world/smelting.js';
 import { depthBeforeBedrock, shaftExit, syncDirectDig } from '../world/dig-sync.js';
 import { ActionScope } from './action-scope.js';
 import { alignPlayerCollision } from '../player-physics.js';
@@ -233,8 +233,10 @@ export class MindcraftRunner extends BodyCommands {
       if(!(this.coreModel || this.direct) || c?.token.cancelled)return Promise.resolve({success:false,interrupted:true});
       // Keep upstream results and timeout choices intact. Only revoke stale I/O.
       const pending=nativeRun(label,()=>this.actionScope.run(()=>{
-        if (c?.placement && (label === 'action:placeHere' || label === 'action:placeBlockAt'))
+        if (c?.placement && (label === 'action:placeHere' || label === 'action:placeBlockAt')) {
           c.placementStart = beginPlacement(bot, c.placement);
+          if (protectsStation(c.placementStart)) return;
+        }
         return fn();
       }),options);
       this.modeActions.add(pending);
@@ -407,7 +409,14 @@ export class MindcraftRunner extends BodyCommands {
     const converted = c.craftItems && itemCraft(bot, c.craftItems, getItemCraftingRecipes);
     if (converted) c.craft = converted.craft;
     const before = (c.collection || c.craft || c.smelt || c.breakAt || c.destination) && bot?.inventory ? inventory(bot) : null;
-    const output = await executeCommand(this.agent, converted?.text ?? c.args.text);
+    const previousWindow = c.smelt && bot?.currentWindow;
+    let output;
+    try {
+      output = await executeCommand(this.agent, converted?.text ?? c.args.text);
+    } finally {
+      if (c.smelt && bot === this.bot && !c.token.cancelled)
+        await closeSmeltWindow(bot, previousWindow);
+    }
     const note = { output: typeof output === 'string' ? output.slice(0, 4000) : output ?? '' };
     if (c.destination && bot === this.bot && bot?.inventory) {
       const sync = await awaitArrivalPickup(bot, before, c.destination, c.token.signal);

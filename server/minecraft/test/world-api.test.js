@@ -14,7 +14,8 @@ import { describeMaterials } from '../src/world/materials.js';
 import { awaitSmeltOutput, smeltShortage } from '../src/world/smelting.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
-import { beginPlacement, placementReport, reviewPlacements } from '../src/world/placement.js';
+import { closeSmeltWindow } from '../src/world/smelting.js';
+import { beginPlacement, placementReport, placementSummary, protectsStation, reviewPlacements } from '../src/world/placement.js';
 import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { worldId } from '../src/world-id.js';
@@ -1317,4 +1318,35 @@ test('assisted sessions expose recipe plans without advertising or running exclu
     const [done] = await events(w, 'skill_done');
     assert.deepEqual(done.result, { plan: plan.output, item: 'unknown_action', house: 'unknown_action' });
   } finally { w.close(); }
+});
+
+test('placement protects stations underfoot and at coordinates, allowing building edits', () => {
+  let name = 'crafting_table';
+  const bot = { entity: { position: { x: 1.5, y: 64, z: 1.5 } }, blockAt: () => ({ name }) };
+  for (name of ['crafting_table', 'furnace', 'blast_furnace', 'smoker']) {
+    for (const args of [['oak_planks'], ['oak_planks', 1, 64, 1]]) {
+      const start = beginPlacement(bot, args);
+      assert.equal(protectsStation(start), true);
+      const report = placementReport(bot, start);
+      assert.equal(report.status, 'not_placed');
+      assert.equal(report.reason, 'occupied_station');
+      assert.match(placementSummary(report), /設備を保持/);
+    }
+    assert.equal(protectsStation(beginPlacement(bot, [name])), false);
+  }
+  name = 'oak_planks';
+  assert.equal(protectsStation(beginPlacement(bot, ['glass'])), false);
+});
+
+test('smelting only closes a newly opened furnace window once', async () => {
+  const closed = [];
+  const furnace = { type: 'minecraft:furnace' };
+  const bot = { currentWindow: furnace, closeWindow(w) { closed.push(w); this.currentWindow = null; } };
+  await closeSmeltWindow(bot, furnace);
+  assert.equal(closed.length, 0);
+  await closeSmeltWindow(bot, null);
+  await closeSmeltWindow(bot, null);
+  bot.currentWindow = { type: 'minecraft:chest' };
+  await closeSmeltWindow(bot, null);
+  assert.deepEqual(closed, [furnace]);
 });
