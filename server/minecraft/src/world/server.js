@@ -6,6 +6,7 @@ import http from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/agent/commands/index.js';
 import { describeDrops } from './drops.js';
+import { describeMaterials } from './materials.js';
 import { heldRecipeText } from './recipe-query.js';
 import { craftSummary } from './crafting.js';
 import { placementSummary, reviewPlacements } from './placement.js';
@@ -298,7 +299,9 @@ export function createWorldApi(deps) {
 
   function observe(s) {
     const st = deps.observe();
-    const surroundings = st?.connected === false ? '' : describeDrops(deps.bot());
+    const surroundings = st?.connected === false ? '' : [
+      describeDrops(deps.bot()), s.materials && describeMaterials(deps.bot()),
+    ].filter(Boolean).join('\n');
     s.probe?.observe(surroundings);
     return [200, { world: deps.world, owner: deps.owner, ...st, ...(surroundings && { surroundings }), owner_seen: ownerSeen(), references: deps.references?.() ?? null,
       last_result: runner.last ?? null, events_next: s.events.seq, ...(s.skill ? { skill_running: s.skill.name } : {}) }];
@@ -357,12 +360,14 @@ export function createWorldApi(deps) {
       s.directExcluded = [...s.excluded, ...direct.map(x => `!${x}`)];
       if (!deps.claim(s)) return [409, { error: 'busy' }];
       session = s;
+      s.materials = body?.diagnostics === 'materials' && !!deps.bot()?.entity;
       if (body?.diagnostics === 'pickup' && deps.bot()?.entity) {
         s.runner = runner;
         s.probe = new PickupProbe(deps.bot(), s.events);
       }
       log('世界APIが体を受け持った');
       return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, ...(s.craftItems && { craft_items: true }),
+        ...(s.materials && { diagnostics: 'materials' }),
         reusable_actions: ['collectBlocks', s.craftItems ? 'craftItems' : 'craftRecipe', 'smeltItem'], ...(s.probe && {
         diagnostics: 'pickup', immediate_dig: process.env.CIEL_BENCH_IMMEDIATE_DIG === '1',
         idle_pickup: deps.bot().modes?.isOn('item_collecting'),

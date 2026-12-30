@@ -103,8 +103,8 @@ def summary(root: Path) -> dict:
 class PlayDriver:
     """The loop with learning on, playing by itself. Counts decisions and reflections."""
 
-    def __init__(self, world_url, trace, exclude=(), *, omit_examples=False, style='baseline', single_wait=False, trace_pickups=False, craft_items=False):
-        self.trace_pickups = trace_pickups
+    def __init__(self, world_url, trace, exclude=(), *, omit_examples=False, style='baseline', single_wait=False, diagnostics=None, craft_items=False):
+        self.diagnostics = diagnostics
         self.single_wait = single_wait
         self.craft_items = craft_items
         self.style = style
@@ -141,7 +141,7 @@ class PlayDriver:
         persona = load_persona()
         instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
         client = world_loop.WorldClient(self.url, craft_items=self.craft_items, exclude_direct=['wait'] if self.single_wait else [],
-                                        diagnostics='pickup' if self.trace_pickups else None)
+                                        diagnostics=self.diagnostics)
         self.loop = world_loop.WorldLoop(client, instructions, trace=self.record, learn=True,
                                          play_style=self.style, play_instructions=persona.world_autonomy,
                                          reflect_note=persona.world_reflect_note,
@@ -177,8 +177,10 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     style = getattr(args, 'play_style', 'baseline')
     single_wait = getattr(args, 'single_wait', False)
     trace_pickups = getattr(args, 'trace_pickups', False)
+    show_materials = getattr(args, 'show_materials', False)
+    diagnostics = 'materials' if show_materials else 'pickup' if trace_pickups else None
     driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')],
-                        omit_examples=omit, style=style, single_wait=single_wait, trace_pickups=trace_pickups,
+                        omit_examples=omit, style=style, single_wait=single_wait, diagnostics=diagnostics,
                         craft_items=getattr(args, 'actions', 'all') == 'assisted-items')
     repeat_layout = getattr(args, 'repeat_layout', False)
     carry_history = getattr(args, 'carry_history', False)
@@ -186,6 +188,8 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     manifest['play_conditions'] = {'keep_arena': keep, 'repeat_layout': repeat_layout, 'seconds': args.play_seconds,
                                    'carry_actions': carry_actions, 'carry_history': carry_history, 'omit_examples': omit, 'steps': PLAY_STEPS, 'style': style,
                                    'single_wait': single_wait, 'trace_pickups': trace_pickups}
+    if show_materials:
+        manifest['play_conditions']['show_materials'] = True
     marker = LIVE.parent / "view-until"
     recording = getattr(args, "record_view", False)
     finals = []

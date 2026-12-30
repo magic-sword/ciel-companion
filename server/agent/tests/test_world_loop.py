@@ -295,7 +295,8 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         for summary in ('', 'game summary'):
             world, model, loop, _ = self.make([end('done')])
             seen = await world.observe()
-            seen.update(inventory={'oak_planks': 8}, summary=summary)
+            world.diagnostics = 'materials'
+            seen.update(inventory={'oak_planks': 8}, summary=summary, surroundings='visible wall')
             world.observe = AsyncMock(return_value=seen)
             await loop.open()
             loop.trace = Mock()
@@ -304,6 +305,8 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
             decision, = [c.kwargs for c in loop.trace.call_args_list if c.args[0] == 'decision']
             self.assertEqual('oak_planks 8' in model.seen[0], not summary)
             self.assertEqual(decision.get('inventory_before'), None if summary else {'oak_planks': 8})
+            self.assertEqual('visible wall' in model.seen[0], not summary)
+            self.assertEqual(decision.get('surroundings_before'), None if summary else 'visible wall')
 
     async def test_a_refused_action_is_told_back(self):
         world, model, loop, _ = self.make(['{"do": {"kind": "act", "action": "newAction", "args": []}, "say": ""}',

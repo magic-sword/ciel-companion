@@ -9,12 +9,16 @@ def observation_summary(seen):
             return summary
 
 
-def decision_evidence(seen):
-    """Keep only counts rendered by the spatial observation, before inference."""
+def decision_evidence(seen, *, diagnostics=False):
+    """Record visible inventory counts and, in diagnostic runs, the surroundings shown."""
     if not isinstance(seen, dict) or not seen.get('connected') or observation_summary(seen):
         return {}
     inventory = seen.get('inventory')
-    return {'inventory_before': dict(inventory)} if isinstance(inventory, dict) else {}
+    evidence = {'inventory_before': dict(inventory)} if isinstance(inventory, dict) else {}
+    surroundings = seen.get('surroundings')
+    if diagnostics and isinstance(surroundings, str) and surroundings.strip():
+        evidence['surroundings_before'] = surroundings
+    return evidence
 
 
 def describe(seen):

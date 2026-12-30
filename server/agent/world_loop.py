@@ -742,7 +742,7 @@ class WorldLoop:
             seen = await self.world.observe()
             if self.playing and self.inbox:
                 return 'interrupted'
-            evidence = decision_evidence(seen)
+            evidence = decision_evidence(seen, diagnostics=bool(getattr(self.world, 'diagnostics', None)))
             d, rest = await self._decide(self._message(seen))
             self.steps += 1
             self.since_reflect += 1

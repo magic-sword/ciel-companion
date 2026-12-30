@@ -133,6 +133,33 @@ test('observation separates nearby drops from inventory and limits them by dista
   } finally { w.close(); }
 });
 
+test('material view only shows visible cells on an opted-in session', async () => {
+  const w = await setup();
+  try {
+    const { bot } = w;
+    const wall = new Vec3(10, 64, -2);
+    const behind = wall.offset(0, 0, 1);
+    bot.registry = { blocksByName: { stone_bricks: { name: 'stone_bricks', id: 1 }, iron_ore: { name: 'iron_ore', id: 2 } } };
+    bot.findBlocks = ({ matching, count, maxDistance }) => {
+      assert.deepEqual(matching, [1]);
+      assert.equal(count, 48);
+      assert.equal(maxDistance, 6);
+      return [wall, behind];
+    };
+    bot.blockAt = p => p.equals(wall) || p.equals(behind)
+      ? { name: 'stone_bricks' } : { boundingBox: 'empty' };
+    bot.world = { raycast: () => ({ position: wall }) };
+    const { json } = await w.call('POST', '/join', { diagnostics: 'materials' });
+    assert.equal(json.diagnostics, 'materials');
+    w.setToken(json.token);
+    const view = async () => (await w.call('GET', '/observe')).json.surroundings;
+    assert.equal(await view(), '見える建材の位置（x,y,z）：stone_bricks (10,64,-2)。');
+    await w.call('POST', '/leave');
+    await w.join();
+    assert.equal(await view(), undefined);
+  } finally { await w.close(); }
+});
+
 test('pickup diagnostics sample an existing observation and the next movement without changing either', async () => {
   let count = 0;
   const w = await setup({ run: async c => {

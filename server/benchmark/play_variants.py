@@ -2,6 +2,7 @@
 import hashlib
 
 FLAGS = {
+    'show_materials': 'include visible building material coordinates in play observations',
     'trace_pickups': 'record drop and pickup timing without changing play instructions',
     'single_wait': 'reserve body wait for skill scripts during play',
     'carry_history': 'carry bounded decision history at the inline play step limit',
@@ -25,6 +26,8 @@ def selected(args, mode, parser):
         flags.extend(['--play-style', style])
     if '--carry-history' in flags and style != 'inline':
         parser.error('carry-history requires inline play')
+    if '--show-materials' in flags and '--trace-pickups' in flags:
+        parser.error('choose a single world diagnostic')
     if '--repeat-layout' in flags and '--keep-arena' in flags:
         parser.error('repeat-layout resets the arena and cannot be combined with keep-arena')
     if flags and mode != 'play':
