@@ -58,9 +58,17 @@ class Decide(unittest.TestCase):
 
     def test_kinds_follow_the_work_state(self):
         self.assertEqual(self.kinds(None), ['none', 'work', 'minecraft_come_here'])
-        self.assertEqual(self.kinds({'state': 'running'}), ['none', 'tell', 'cancel'])
+        self.assertEqual(self.kinds({'state': 'running'}), ['none', 'tell', 'cancel', 'replace'])
         question = {'state': 'needs_decision', 'decision': {'decision_id': 'd', 'actions': ['reply', 'cancel'], 'message': 'q'}}
-        self.assertEqual(self.kinds(question), ['none', 'reply', 'cancel'])
+        self.assertEqual(self.kinds(question), ['none', 'reply', 'cancel', 'replace'])
+
+    def test_replace_targets_the_work_seen_when_deciding(self):
+        for state in ('running', 'needs_decision'):
+            work = {'state': state, 'session': 's1', 'task_id': 't2'}
+            self.assertEqual(ir.Harness._decided({'kind': 'replace', 'request': '家'}, work, self.world()),
+                             [('replace_game_task', {'capability': 'minecraft.pursue_goal',
+                                                     'arguments': {'request': '家'},
+                                                     'expected_work': ('s1', 't2')})])
 
     def test_not_acting_is_recorded_as_no_action(self):
         self.assertEqual(ir.Harness._decided({}, None, self.world()), [])
