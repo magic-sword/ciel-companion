@@ -58,6 +58,7 @@ class WorldViewTests(unittest.TestCase):
 
     def test_each_kind_of_decision(self):
         cases = [({'kind': 'check', 'predicate': 'has_item'}, 'checking'), ({'kind': 'wait', 'seconds': 5}, 'waiting'),
+                 ({'kind': 'edit_skill', 'name': 'x'}, 'writing'),
                  ({'kind': 'write_skill', 'name': 'x'}, 'writing'), ({'kind': 'stop'}, 'stopped'),
                  ({'kind': 'end', 'outcome': 'done'}, 'idle')]
         for do, phase in cases:

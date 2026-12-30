@@ -84,6 +84,7 @@ def study_tasks(tasks):
             result.append(dict(task, id=f'lab_reread_{label}_{suffix}', prompt=request,
                                show_example=show, sample_skill='craft_wooden_axe',
                                sample_version='8373bba95bda620791c6090c4cea5e13f4055d67682150e25251f38159a5aa7f'))
+        result.append(dict(result[-1], id=f'lab_reread_{label}_full', partial_edits=False))
     result += [birch, dict(birch, id='lab_recipe_query', modes=['world'], recipe_query=True,
                            budget={'seconds': 60}, prompt='')]
     query = result[-1]

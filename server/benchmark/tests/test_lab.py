@@ -294,6 +294,8 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         for material in ('birch', 'supplied'):
             hidden, shown = (tasks[f'lab_reread_{material}_{s}'] for s in ('hidden', 'shown'))
             self.assertEqual(hidden | dict(id=shown['id'], show_example=True), shown)
+            full = tasks[f'lab_reread_{material}_full']
+            self.assertEqual(shown | dict(id=full['id'], partial_edits=False), full)
             for case in (hidden, shown):
                 name, version = case['sample_skill'], case['sample_version']
                 loop = SimpleNamespace(learn=False, book=SimpleNamespace(versions={f'game/skills/{name}.js': version}),

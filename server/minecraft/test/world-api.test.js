@@ -629,6 +629,8 @@ test('skill revisions survive two edits, conflicts and restoration without becom
   try {
     await w.join();
     const a = (await put(SKILL)).json.version;
+    assert.equal((await put('async function main( {', a)).json.error, 'bad_skill_code');
+    assert.equal((await w.call('GET', url)).json.version, a);
     const code = 'async function main(args) { return 2; }';
     const edits = await Promise.all([put(code, a), put(code + ' ', a)]);
     assert.deepEqual(edits.map(r => r.status).sort(), [200, 409]);

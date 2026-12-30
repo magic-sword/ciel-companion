@@ -59,8 +59,8 @@ class WorldView:
                 self._set('checking', kind=k, action=str(d.get('predicate') or ''))
             elif k == 'wait':
                 self._set('waiting', kind=k, action='')
-            elif k in ('read_skill', 'write_skill'):
-                self._set('writing', kind=k, action=str(d.get('name') or ''))
+            elif k in ('read_skill', 'write_skill', 'edit_skill'):
+                self._set('writing', kind='write_skill' if k == 'edit_skill' else k, action=str(d.get('name') or ''))
             elif k == 'stop':
                 self._set('stopped', kind=k, action='')
             elif k == 'end':

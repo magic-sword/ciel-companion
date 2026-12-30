@@ -2,7 +2,7 @@
 
     python -m benchmark.skill_stats <results/smoke-...>
 
-- written / rewritten / refused: write_skill decisions (refused: the world found the code wrong, or the name was bad).
+- written / rewritten / refused: write_skill and edit_skill decisions (refused: the world found the code wrong, or the name was bad).
 - runs: skill runs and how they ended (ok, failed, cancelled).
 - fixes: a failed run of a skill, then a rewrite of the same skill, then a run of it. fixed: that next run ended ok.
 """

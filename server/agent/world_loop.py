@@ -32,7 +32,7 @@ MAX_HISTORY = 40
 ARG = {'anyOf': [{'type': 'string'}, {'type': 'number'}, {'type': 'boolean'}]}
 
 
-def make_schema(actions, skills=(), coding=True, predicates=None):
+def make_schema(actions, skills=(), coding=True, predicates=None, editable=None):
     """決定の形。動く・調べる操作の名前は、世界が出す一覧（/actions）から閉じた選択肢にする。
     作業場に技があれば、技を動かす `skill`・中身を読む `read_skill` を足す。coding なら技を書く `write_skill` も。"""
     names = sorted({a['name'] for a in actions}) or ['none']
@@ -48,6 +48,14 @@ def make_schema(actions, skills=(), coding=True, predicates=None):
                'required': ['kind', 'name', 'args'], 'additionalProperties': False},
               {'type': 'object', 'properties': {'kind': {'const': 'read_skill'}, 'name': {'enum': known}},
                'required': ['kind', 'name'], 'additionalProperties': False}] if known else [])
+    if coding and editable in known:
+        span = {'type': 'object', 'properties': {
+            'start': {'type': 'integer'}, 'end': {'type': 'integer'}, 'code': {'type': 'string'}},
+            'required': ['start', 'end', 'code'], 'additionalProperties': False}
+        skill.append({'type': 'object', 'properties': {
+            'kind': {'const': 'edit_skill'}, 'name': {'enum': [editable]},
+            'edits': {'type': 'array', 'items': span}},
+            'required': ['kind', 'name', 'edits'], 'additionalProperties': False})
     if coding:
         skill.append({'type': 'object', 'properties': {
             'kind': {'const': 'write_skill'}, 'name': {'type': 'string'}, 'when': {'type': 'string'},
@@ -310,7 +318,7 @@ class WorldLoop:
 
     def __init__(self, world, instructions, *, client=None, on_say=None, trace=None, max_steps=30, clock=time.monotonic,
                  learn=True, reflect_note='', play_note='', on_memory=None, exclude=(), coding=True,
-                 play_style='baseline', play_instructions=''):
+                 play_style='baseline', play_instructions='', partial_edits=True):
         self.world = world
         self.instructions = instructions
         self.client = client
@@ -348,6 +356,8 @@ class WorldLoop:
         self.skill_run = (None, 0)   # 続けて選んだ技（名前と引数）と回数
         self.exclude = list(exclude)
         self.coding = coding
+        self.partial_edits = partial_edits
+        self.edit_source = None
         self.skill_examples = deque(maxlen=12)
         self.running_skill = None    # 走っている技の (run_id, 名前)
 
@@ -386,6 +396,9 @@ class WorldLoop:
             'checks': getattr(self.world, 'predicates', None) != [],
         }
         features['full'] = all(features.values())
+        features['edits'] = self.has_skills and self.coding and self.partial_edits
+        self.edit_source = None
+        features['write_only'] = features['skills'] and not features['edits']
         self.play_note = world_instructions(self.original_play_note, features)
         system = world_instructions(self.instructions, features).replace('{docs}', self.docs)
         self.system = system.replace('{workspace}', text) if '{workspace}' in system else system
@@ -393,7 +406,8 @@ class WorldLoop:
 
     def _reschema(self):
         self.schema = make_schema(self.actions, [s.name for s in self.book.skills], self.coding and self.has_skills,
-                                  getattr(self.world, 'predicates', None))
+                                  getattr(self.world, 'predicates', None),
+                                  editable=self.edit_source[0] if self.edit_source else None)
         if self.playing:
             self.policy.extend(self.schema, self.learn and self.book.available)
         self.format = response_format(self.schema)
@@ -607,7 +621,7 @@ class WorldLoop:
             await self._skill(d['name'], d['args'], d.get('next_think_after'))
         elif kind == 'read_skill':
             await self._read_skill(d['name'])
-        elif kind == 'write_skill':
+        elif kind in ('write_skill', 'edit_skill'):
             await self._write_skill(d)
         if kind != 'skill':
             self.skill_run = (None, 0)
@@ -642,6 +656,8 @@ class WorldLoop:
                     if skill == name and version == r.get('version')][-3:]
         self.trace('skill_read', name=name, version=r.get('version'), examples=len(examples))
         code = r.get('content')
+        self.edit_source = (name, r['version'], code) if code and r.get('version') and self.partial_edits and self.coding else None
+        self._reschema()
         self.notes.append(f'技「{name}」の中身（行番号つき）：\n' + '\n'.join(f'{n:>3}| {line}' for n, line in enumerate(
             (code or '').splitlines(), 1)) if code else f'技「{name}」は作業場に無い。')
         if code and examples:
@@ -655,13 +671,28 @@ class WorldLoop:
             self.notes.append(f'技の名前「{name}」は使えない。英小文字・数字・_ の3〜40文字で、操作の名前と違う名前にする。')
             return
         path = world_workspace.skill_path(name)
-        code = world_workspace.skill_code(d.get('when', ''), [a.strip() for a in d.get('args', []) if a.strip()], d.get('code', ''))
         base = self.book.versions.get(path)
+        partial = d.get('kind') == 'edit_skill'
+        if partial:
+            try:
+                if not self.edit_source or self.edit_source[:2] != (name, base):
+                    raise ValueError('read_required')
+                code = world_workspace.edit_skill(self.edit_source[2], d['edits'])
+            except ValueError as exc:
+                self.trace('skill_written', name=name, rewrite=True, partial=True, ok=False, lines=0, error=str(exc))
+                self.notes.append(f'技「{name}」の部分変更は未保存（{exc}）。read_skill で行番号を確認できます。')
+                return
+        else:
+            code = world_workspace.skill_code(d.get('when', ''), [a.strip() for a in d.get('args', []) if a.strip()], d.get('code', ''))
         status, r = await self.world.workspace_write(path, code, base)
         old = base is not None
-        self.trace('skill_written', name=name, rewrite=old, ok=status == 200,
+        self.trace('skill_written', name=name, rewrite=old, partial=partial, ok=status == 200,
                    base_version=base, version=r.get('version') if status == 200 else None, lines=code.count('\n'),
                    error=None if status == 200 else (r.get('detail') or r.get('error')) if isinstance(r, dict) else status)
+        if status in (200, 409) and self.edit_source and self.edit_source[0] == name:
+            self.edit_source = None
+            if status == 409:
+                self._reschema()
         if status != 200:
             detail = (r.get('detail') or r.get('error')) if isinstance(r, dict) else status
             self.notes.append(f'技「{name}」は書けなかった：{detail}')

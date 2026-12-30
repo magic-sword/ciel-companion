@@ -604,7 +604,9 @@ class LoopDriver:
     The task prompt and stop prompt are the owner's words, as in the conversation mode."""
     navigation_skill = 'command'
 
-    def __init__(self, world_url, trace, exclude=(), diagnostics=None, drop_terrain=None, hide_drops=False, craft_items=False, **_):
+    def __init__(self, world_url, trace, exclude=(), diagnostics=None, drop_terrain=None, hide_drops=False,
+                 craft_items=False, partial_edits=True, **_):
+        self.partial_edits = partial_edits
         self.craft_items = craft_items
         self.drop_terrain = drop_terrain
         self.hide_drops = hide_drops
@@ -668,7 +670,7 @@ class LoopDriver:
         client_type = drop_trial_client(world_loop.WorldClient, self.hide_drops) if self.drop_terrain else world_loop.WorldClient
         client = client_type(self.url, diagnostics=self.diagnostics, craft_items=self.craft_items)
         self.loop = world_loop.WorldLoop(client, instructions, trace=self.record, learn=False,
-                                         exclude=self.exclude)
+                                         exclude=self.exclude, partial_edits=self.partial_edits)
         for _ in range(20):
             try:
                 await self.loop.open()

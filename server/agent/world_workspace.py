@@ -106,6 +106,30 @@ def skill_code(when: str, args: list[str], code: str) -> str:
     return f'// when: {when}\n// args: {", ".join(args)}\n{body.rstrip()}\n'
 
 
+def edit_skill(code: str, edits: list[dict]) -> str:
+    """Apply non-overlapping, inclusive line ranges from the same numbered read."""
+    lines = code.splitlines(keepends=True)
+    if not edits:
+        raise ValueError('empty_edits')
+    pieces = []
+    cursor = 0
+    for edit in sorted(edits, key=lambda e: e['start']):
+        start, end = edit['start'], edit['end']
+        if type(start) is not int or type(end) is not int or not cursor < start <= end <= len(lines):
+            raise ValueError('bad_line_range')
+        pieces.extend(lines[cursor:start - 1])
+        replacement = edit['code']
+        if replacement:
+            pieces.append(replacement if replacement.endswith('\n') else replacement + '\n')
+        cursor = end
+    updated = ''.join(pieces + lines[cursor:])
+    if skill_info(updated) != skill_info(code):
+        raise ValueError('changed_signature')
+    if updated == code:
+        raise ValueError('unchanged')
+    return updated
+
+
 def skill_name_ok(name: str, actions: set[str]) -> bool:
     """技の名前：英小文字・数字・_、操作の名前と紛れない"""
     return bool(SKILL_NAME.match(name or '')) and name not in actions and name not in {a.lower() for a in actions}

@@ -59,6 +59,17 @@ class MergeTests(unittest.TestCase):
         self.assertEqual([(i.topic, i.text, i.tag, i.check) for i in ws.parse_knowledge(text)],
                          [(i.topic, i.text, i.tag, i.check) for i in book.items])
 
+    def test_edit_skill_uses_original_line_numbers_and_preserves_header(self):
+        code = ws.skill_code('使う', ['n'], 'async function main(args) {\n  let n = 1;\n  n++;\n  return n;\n}')
+        result = ws.edit_skill(code, [dict(start=6, end=6, code='  return n * 2;'),
+                                     dict(start=4, end=5, code='  const n = args.n;')])
+        self.assertEqual(result, ws.skill_code('使う', ['n'], 'async function main(args) {\n  const n = args.n;\n  return n * 2;\n}'))
+        for edits in ([], [dict(start=1, end=1, code='')], [dict(start=3, end=9, code='')],
+                      [dict(start=5, end=4, code='')], [dict(start=0, end=3, code='')],
+                      [dict(start=4, end=5, code=''), dict(start=5, end=6, code='')]):
+            with self.assertRaises(ValueError):
+                ws.edit_skill(code, edits)
+
     def test_skill_files_carry_when_and_args_in_their_first_lines(self):
         code = ws.skill_code('木を集めるとき', ['count'], '// when: 古い\nasync function main(args) {\n  return 1;\n}')
         self.assertTrue(code.startswith('// when: 木を集めるとき\n// args: count\nasync function main'))
@@ -162,6 +173,37 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         world.files[path] = 'old'
         await loop.open()
         self.assertFalse(loop.skill_examples)
+
+    async def test_partial_edit_only_after_read_and_only_on_the_read_version(self):
+        path = ws.skill_path('try_it')
+        original = ws.skill_code('用途', [], 'async function main() {\n  return 1;\n}')
+        events = []
+        world, _, loop = self.make([], files={path: original}, trace=lambda k, **d: events.append((k, d)))
+        await loop.open()
+        d = dict(kind='edit_skill', name='try_it', edits=[dict(start=4, end=4, code='  return 2;')])
+        self.assertNotIn('edit_skill', json.dumps(loop.format))
+        await loop._read_skill('try_it')
+        world_loop.decode(json.dumps(dict(do=d, say='')), loop.schema)
+        world.files[path] = original + '// changed\n'
+        await loop._do(d)
+        self.assertEqual(events[-1][1]['error'], 'conflict')
+        self.assertNotIn('edit_skill', json.dumps(loop.format))
+        self.assertIn('return 1;', world.files[path])
+        await loop._read_skill('try_it')
+        await loop._do(d)
+        self.assertTrue(events[-1][1]['partial'])
+        self.assertEqual(world.files[path], original.replace('return 1;', 'return 2;') + '// changed\n')
+        self.assertNotIn('edit_skill', json.dumps(loop.format))
+        await loop._read_skill('try_it')
+        await loop.reflect()
+        self.assertNotIn('edit_skill', json.dumps(loop.format))
+
+    async def test_editing_is_not_offered_without_writing_or_when_disabled(self):
+        for flags in (dict(coding=False), dict(partial_edits=False)):
+            world, _, loop = self.make([], files={ws.skill_path('try_it'): 'source'}, **flags)
+            await loop.open()
+            await loop._read_skill('try_it')
+            self.assertNotIn('edit_skill', json.dumps(loop.format))
 
     async def test_skill_edit_uses_last_seen_version_until_explicit_reread(self):
         path = ws.skill_path('try_it')
