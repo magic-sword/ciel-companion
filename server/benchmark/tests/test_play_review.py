@@ -25,6 +25,20 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([e.get("version") for e in events], ["b"*64]*3 + [None])
         self.assertNotIn("private", json.dumps(events))
 
+    def test_fixed_example_and_action_generation_are_separate_from_choice_count(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        rows = [dict(kind="play"), dict(kind="sample_ready", version="a"*64, retained=False),
+                dict(kind="model_do", seconds=18.482), dict(kind="decision", do=dict(kind="write_skill", code="private")),
+                dict(kind="model_do", seconds=2), dict(kind="model_invalid"), dict(kind="decision", do=dict(kind="end"))]
+        (self.root / "trace.jsonl").write_text("\n".join(json.dumps(dict(row, t=i)) for i, row in enumerate(rows)))
+        index = export(self.root)
+        self.assertEqual(index["direct_choices"]["decisions"], 2)
+        events = index["rounds"][0]["events"]
+        self.assertFalse(events[1]["retained"])
+        self.assertEqual(events[2]["do_seconds"], 18.482)
+        self.assertNotIn("do_seconds", events[3])
+        self.assertNotIn("private", json.dumps(index))
+
     def test_quantity_choices_are_counted_like_recipe_runs(self):
         self.assertEqual(play_choices([{'choices': {'craftItems:stick': 2, 'craftItems:wooden_axe': 1}}]),
                          dict(decisions=3, preparation=2, craft_targets=['stick', 'wooden_axe'], skill_choices=0))

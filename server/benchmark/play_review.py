@@ -25,6 +25,7 @@ PICKUP_EVENTS = {"pickup_dig", "pickup_place", "pickup_drop", "pickup_approach",
 def review(trace: Path):
     rounds = []
     start = None
+    do_seconds = None
     skill_operations = defaultdict(list)
     with trace.open(encoding="utf-8") as stream:
         for line, raw in enumerate(stream, 1):
@@ -34,6 +35,9 @@ def review(trace: Path):
             if start is None:
                 start = e["t"]
             kind = e["kind"]
+            # Never carry the timing of an interrupted or invalid choice to a later decision.
+            previous_do = do_seconds
+            do_seconds = e.get("seconds") if kind == "model_do" else None
             if kind == "model_request" and e.get("purpose") != "reflect" and rounds:
                 rounds[-1]["requests"] += 1
             result = {}
@@ -53,7 +57,7 @@ def review(trace: Path):
                 skill_operations.clear()
                 if not isinstance(e.get("immediate_dig"), bool):
                     continue
-            elif kind not in {"play", "decision", "world_continued", "world_already_done", "round_carry", "skill", "skill_read", "skill_written", "world_refused",
+            elif kind not in {"play", "sample_ready", "decision", "world_continued", "world_already_done", "round_carry", "skill", "skill_read", "skill_written", "world_refused",
                             "reflect", "reflect_timeout", "reflect_unreadable"}:
                 continue
             if kind == "play" or not rounds:
@@ -62,7 +66,9 @@ def review(trace: Path):
             event = {"line": line, "seconds": round(e["t"] - start, 3), "kind": kind}
             if isinstance(result.get("at"), (float, int)):
                 event["body_seconds"] = round(result["at"] - start, 3)
-            if kind == "pickup_sample":
+            if kind == "sample_ready":
+                event["retained"] = e.get("retained")
+            elif kind == "pickup_sample":
                 event.update(pickup_sample(result))
             elif kind in PICKUP_EVENTS:
                 fields = ("action_id", "entity", "item", "count", "position", "bot_position", "held", "plugin", "during", "block", "building")
@@ -94,6 +100,8 @@ def review(trace: Path):
                 if operations:
                     event["operations"] = operations
             elif kind == "decision":
+                if isinstance(previous_do, (int, float)):
+                    event["do_seconds"] = previous_do
                 choice = e["do"]
                 label = choice.get("action") or choice["kind"]
                 if choice["kind"] == "skill":
@@ -113,7 +121,7 @@ def review(trace: Path):
                         event[key] = e[key]
             if kind == "skill_read" and type(e.get("examples")) is int:
                 event["examples"] = e["examples"]
-            if kind in {"skill", "skill_done", "skill_read", "skill_written"}:
+            if kind in {"skill", "skill_done", "skill_read", "skill_written", "sample_ready"}:
                 source = result if kind == "skill_done" else e
                 for key in ("version", "base_version"):
                     value = source.get(key)
