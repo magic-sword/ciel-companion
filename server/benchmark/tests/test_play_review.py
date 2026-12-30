@@ -300,13 +300,20 @@ class ReviewTests(unittest.TestCase):
             return dict(kind="world_event", event=dict(kind="action_done", action_id=1,
                         craft=dict(reason="missing_table", known_table=coords)))
         rows = [dict(search, block_names_before=["private", "crafting_table"]), shortage([1, 64, 1]),
-                dict(search, block_names_before=[]), shortage(["private", 0, 0]), search]
+                dict(search, block_names_before=[]), shortage(["private", 0, 0]), search,
+                shortage([1, 64, 1]), dict(kind="decision", do=dict(kind="act", action="goToCoordinates",
+                                                                 args=[1, 64, 1, 2])), search]
         (self.root / "trace.jsonl").write_text("\n".join(json.dumps(dict(row, t=i)) for i, row in enumerate(rows)))
         events = export(self.root)["rounds"][0]["events"]
         self.assertTrue(events[0]["table_listed"])
         self.assertEqual(events[1]["known_table"], [1, 64, 1])
         self.assertFalse(events[2]["table_listed"])
         self.assertTrue(events[2]["table_search"])
+        self.assertFalse(events[2]["selected_known_table"])
+        self.assertNotIn("selected_known_table", events[4])
+        self.assertTrue(events[6]["selected_known_table"])
+        self.assertEqual(events[6]["after_missing_table"], 6)
+        self.assertNotIn("after_missing_table", events[7])
         self.assertNotIn("known_table", events[3])
         self.assertNotIn("table_listed", events[4])
         self.assertNotIn("private", json.dumps(events))

@@ -56,7 +56,7 @@ def review(trace: Path):
     rounds = []
     start = None
     do_seconds = None
-    previous_placement = None
+    previous_result = None
     skill_operations = defaultdict(list)
     skill_sources = {}
     with trace.open(encoding="utf-8") as stream:
@@ -73,7 +73,7 @@ def review(trace: Path):
             if kind == "model_request" and e.get("purpose") != "reflect" and rounds:
                 rounds[-1]["requests"] += 1
             if kind in ("fixture", "world_joined", "world_left", "world_act", "skill"):
-                previous_placement = None
+                previous_result = None
             result = {}
             if kind == "world_event":
                 result = e.get("event") or {}
@@ -82,7 +82,7 @@ def review(trace: Path):
                 elif result.get("kind") == "pickup_sample" or result.get("kind") in PICKUP_EVENTS:
                     kind = result["kind"]
                 elif result.get("kind") == "action_done":
-                    previous_placement = None
+                    previous_result = None
                     kind = next((key for key in ("collection", "craft", "placement")
                                  if isinstance(result.get(key), dict)), None)
                     if not kind:
@@ -145,8 +145,10 @@ def review(trace: Path):
                         event["known_table"] = table
                 event.update({key: report[key] for key in fields if key in report})
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
-                if kind == "placement" and result.get("in_skill") is None:
-                    previous_placement = event
+                if result.get("in_skill") is None and (
+                    kind == "placement" or (kind == "craft" and report.get("reason") == "missing_table")
+                ):
+                    previous_result = event
                 sync = report.get("drop_sync") if kind == "collection" else None
                 if isinstance(sync, dict):
                     event["drop_sync"] = {k: sync[k] for k in ("appeared", "timeout", "cancelled", "ms", "closer") if k in sync}
@@ -173,9 +175,6 @@ def review(trace: Path):
                 if operations:
                     event["operations"] = operations
             elif kind == "decision":
-                if previous_placement is not None:
-                    event.update(placement_followup(previous_placement, e))
-                    previous_placement = None
                 if isinstance(previous_do, (int, float)):
                     event["do_seconds"] = previous_do
                 choice = e["do"]
@@ -185,6 +184,16 @@ def review(trace: Path):
                 args = choice.get("args")
                 if label in {"craftRecipe", "craftItems", "collectBlocks", "obtainItem"} and isinstance(args, list) and args:
                     label += ":" + str(args[0])
+                if previous_result is not None:
+                    if previous_result["kind"] == "placement":
+                        event.update(placement_followup(previous_result, e))
+                    else:
+                        event["after_missing_table"] = previous_result["line"]
+                        if "known_table" in previous_result:
+                            event["selected_known_table"] = (
+                                label == "goToCoordinates" and isinstance(args, list)
+                                and args[:3] == previous_result["known_table"])
+                    previous_result = None
                 event["choice"] = label
                 if isinstance(e.get("block_names_before"), list):
                     event["table_listed"] = "crafting_table" in e["block_names_before"]
