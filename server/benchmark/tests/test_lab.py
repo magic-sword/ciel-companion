@@ -46,6 +46,22 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('直してください', feedback['prompt'])
         self.assertEqual(repair['prompt'].replace('その技を直してください。', ''), feedback['prompt'])
 
+    def test_revision_evidence_only_changes_feedback_and_holds_out_spruce(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        base = tasks['lab_allocate_axe_supplied']
+        plain, evidence = (tasks['lab_axe_revision' + suffix] for suffix in ('', '_evidence'))
+        for trial in (plain, evidence):
+            self.assertEqual(trial, base | dict(id=trial['id'], prompt=trial['prompt']))
+            self.assertTrue(trial['prompt'].endswith(base['prompt']))
+        self.assertTrue(evidence['prompt'].endswith(plain['prompt']))
+        for report in ('必要8、手持ち0', '必要8、手持ち6'):
+            self.assertIn(report, evidence['prompt'])
+            self.assertNotIn(report, plain['prompt'])
+        self.assertNotIn('トウヒ', evidence['prompt'])
+        holdout = tasks['lab_replay_two_axes_spruce']
+        self.assertEqual(holdout, tasks['lab_replay_two_axes_supplied'] | dict(
+            id=holdout['id'], inventory={'spruce_planks': 6, 'stick': 4}, milestones=['spruce_planks', 'stick']))
+
     async def test_recipe_query_must_leave_inventory_intact(self):
         task = next(t for t in load_tasks() if t['id'] == 'lab_recipe_query')
         validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), [task])

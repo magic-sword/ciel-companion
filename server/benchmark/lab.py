@@ -68,12 +68,21 @@ def study_tasks(tasks):
     feedback = '前に同じ材料で木の斧を作る技を使ったら、板材が足りなくなって1本だけできました。'
     for label, request in [('feedback', ''), ('repair', 'その技を直してください。')]:
         result.append(dict(supplied, id='lab_axe_' + label, prompt=feedback + request + supplied['prompt']))
+    # Matched requests for the frozen axeR46 revision. Report observations only.
+    request = '木の斧を作る技を直してください。' + supplied['prompt']
+    evidence = ('前の版ではオークの板材8枚でもシラカバの板材8枚でも斧が2本できました。'
+                '今の版ではオークの板材8枚で2本できました。'
+                'シラカバの板材8枚では「板材が足りない：必要8、手持ち0」、'
+                'オークの板材6枚と棒4本では「板材が足りない：必要8、手持ち6」と返り、どちらも0本でした。')
+    result.extend([dict(supplied, id='lab_axe_revision', prompt=request),
+                   dict(supplied, id='lab_axe_revision_evidence', prompt=evidence + request)])
     axes = next(t for t in result if t['id'] == 'lab_allocate_axe')
     birch = dict(axes, id='lab_allocate_birch', inventory={'birch_planks': 8}, milestones=['birch_planks', 'stick'])
     result += [birch, dict(birch, id='lab_recipe_query', modes=['world'], recipe_query=True,
                            budget={'seconds': 60}, prompt='')]
     query = result[-1]
-    for name, task in [('oak', axes), ('birch', birch), ('supplied', supplied)]:
+    spruce = dict(supplied, inventory={'spruce_planks': 6, 'stick': 4}, milestones=['spruce_planks', 'stick'])
+    for name, task in [('oak', axes), ('birch', birch), ('supplied', supplied), ('spruce', spruce)]:
         result.append(dict(task, id='lab_replay_two_axes_' + name, replay='craft_wooden_axe',
                            replay_args={'count': 2}, prompt=''))
     result.append(dict(query, id='lab_search_range', search_range=True))
