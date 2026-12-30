@@ -42,6 +42,7 @@ def study_tasks(tasks):
                            milestones=['raw_iron', 'furnace', 'oak_planks', 'coal'], item='iron_ingot',
                            count=inventory['raw_iron'], budget={'seconds': 120}, prompt=prompt))
     for label, prompt in [('far', '棒を4本作ってください。'), ('make', '棒を4本作ってください。'),
+                          ('distant', '棒を4本作ってください。'),
                           ('keep', '棒を4本作って、手元に残してください。'),
                           ('give', '棒を4本作って、私に渡してください。')]:
         result.append(dict(id='lab_sticks_' + label, modes=['loop'], handoff=label,

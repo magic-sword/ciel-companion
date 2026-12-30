@@ -291,6 +291,14 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         ])
         self.assertEqual(world.acts, [('inventory', [])])
 
+    def test_owner_distance_is_only_recorded_when_shown(self):
+        from world_facts import decision_evidence
+        owner = dict(name='owner', distance=16, visible=True)
+        seen = dict(connected=True, owner_seen=owner)
+        self.assertEqual(decision_evidence(seen)['owner_distance_before'], 16)
+        owner['visible'] = False
+        self.assertNotIn('owner_distance_before', decision_evidence(seen))
+
     async def test_decision_inventory_matches_the_visible_observation(self):
         for summary in ('', 'game summary'):
             world, model, loop, _ = self.make([end('done')])

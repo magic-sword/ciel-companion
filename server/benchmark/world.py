@@ -182,7 +182,8 @@ class World:
         self.house = None
         self.mobs = dict(task.get('mobs', {}))
         self.owner_online = bool(self.scalar('execute if entity Bench_Owner', success=True))
-        self.recipient = task.get('handoff') in ('make', 'keep', 'give')
+        self.recipient = task.get('handoff') in ('make', 'distant', 'keep', 'give')
+        self.recipient_x = 16.5 if task.get('handoff') == 'distant' else 2.5
         if task.get('handoff') and not self.owner_online:
             raise RuntimeError('Handoff fixture requires Bench_Owner')
         if self.navigation:
@@ -365,10 +366,11 @@ class World:
             self.move_target(self.navigation['targets'][0])
         if self.recipient:
             self._write('gamemode creative Bench_Owner')
-            self._write('tp Bench_Owner 2.5 64 0.5')
+            self._write(f'tp Bench_Owner {self.recipient_x} 64 0.5')
         self._check_owner()
         owner = 'target' if self.navigation else 'spectator' if self.owner_online else 'offline'
         return {'owner': 'recipient' if self.recipient else owner,
+                **({'recipient_x': self.recipient_x} if self.recipient else {}),
                 'layout_seed': seed, 'trees': trees, 'arena': [-48,floor,-48,48,81,48],
                 **({'mine': mine} if mine else {}),
                 **({'shaft_start': landing} if task.get('return_craft') else {}),
@@ -399,7 +401,7 @@ class World:
 
     def _check_owner(self):
         if self.recipient:
-            if not self.scalar('execute if entity @a[name=Bench_Owner,gamemode=creative,x=2.5,y=64,z=0.5,distance=..1]', success=True):
+            if not self.scalar(f'execute if entity @a[name=Bench_Owner,gamemode=creative,x={self.recipient_x},y=64,z=0.5,distance=..1]', success=True):
                 raise RuntimeError('Handoff recipient left the fixture')
             return
         if self.navigation:

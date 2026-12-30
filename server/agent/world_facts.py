@@ -18,6 +18,8 @@ def decision_evidence(seen, *, diagnostics=False):
     owner = seen.get('owner_seen') or {}
     if owner.get('name') and isinstance(owner.get('visible'), bool):
         evidence['owner_visible_before'] = owner['visible']
+        if owner['visible'] and 'distance' in owner:
+            evidence['owner_distance_before'] = owner['distance']
     surroundings = seen.get('surroundings')
     if diagnostics and isinstance(surroundings, str) and surroundings.strip():
         evidence['surroundings_before'] = surroundings
