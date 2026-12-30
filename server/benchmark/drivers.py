@@ -437,6 +437,21 @@ class WorldDriver:
         return status == 200 and r.get('result') is True
 
     async def _play(self, task):
+        if task.get('craft_results'):
+            for item, requested, status, runs, delta in [
+                ('wooden_axe', 1, 'blocked', 0, {}),
+                ('oak_planks', 2, 'partial', 1, {'oak_log': -1, 'oak_planks': 4}),
+                ('stick', 1, 'complete', 1, {'oak_planks': -2, 'stick': 4}),
+            ]:
+                event = await self.act(f'!craftRecipe("{item}", {requested})')
+                report = event.get('craft') or {}
+                expected = dict(item=item, requested=requested, status=status, reported=runs)
+                if (not event.get('ok') or event.get('changed') != delta
+                        or any(report.get(k) != v for k, v in expected.items())
+                        or (runs < requested and report.get('reason') != 'missing_materials')):
+                    raise RuntimeError(f'Unexpected craft evidence for {item}: {event}')
+            self.completed_at = time.time()
+            return
         if task.get('production_reuse'):
             craft = '!craftRecipe("furnace", 1)'
             smelt = '!smeltItem("raw_iron", 1)'

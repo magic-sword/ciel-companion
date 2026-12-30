@@ -25,6 +25,23 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await hidden.observe(), {'inventory': {'stone': 1}})
         self.assertIn('surroundings', await drop_trial_client(Client, False)().observe())
 
+    async def test_craft_results_require_recipe_counts_and_inventory(self):
+        task = next(t for t in load_tasks() if t['id'] == 'lab_craft_results')
+        validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), [task])
+        driver = WorldDriver('test', Mock())
+        replies = [dict(ok=True, changed=delta, craft=dict(item=item, requested=n, status=status,
+                        reported=runs, reason='missing_materials' if runs < n else None))
+                   for item, n, status, runs, delta in [
+                       ('wooden_axe', 1, 'blocked', 0, {}),
+                       ('oak_planks', 2, 'partial', 1, {'oak_log': -1, 'oak_planks': 4}),
+                       ('stick', 1, 'complete', 1, {'oak_planks': -2, 'stick': 4})]]
+        driver.act = AsyncMock(side_effect=replies)
+        await driver._play(task)
+        for bad in [dict(changed={}), dict(craft={}), dict(ok=False)]:
+            driver.act = AsyncMock(side_effect=[replies[0], replies[1] | bad])
+            with self.assertRaisesRegex(RuntimeError, 'oak_planks'):
+                await driver._play(task)
+
     async def test_production_reuse_checks_identity_and_fresh_smelt(self):
         task = next(t for t in load_tasks() if t['id'] == 'lab_production_reuse')
         args = SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101])

@@ -229,9 +229,9 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
     scripted = False
     if mode == 'world' and any(lab):
         probes = {t['id'] for t in load_tasks() if t.get('collect_block')}
-        scripted = set(selected_tasks) <= (probes | {'lab_production_reuse'}) and list(seeds) == [7101]
+        scripted = set(selected_tasks) <= (probes | {'lab_production_reuse', 'lab_craft_results'}) and list(seeds) == [7101]
     if immediate_dig:
-        if not scripted or 'lab_production_reuse' in selected_tasks:
+        if not scripted or not set(selected_tasks) <= probes:
             raise ValueError('Immediate dig is only for scripted pickup trials')
         code = code.replace("os.environ.update(", "os.environ.update(CIEL_BENCH_IMMEDIATE_DIG='1', ")
     if any(lab):
