@@ -348,7 +348,8 @@ async def run(args, *, clock=time.monotonic):
         raise ValueError('Name the play arena with --task')
     else:
         # Long tasks and research probes run only when named.
-        tasks = [t for t in tasks if task_policy(t) not in LONG_POLICIES and t.get('modes') not in (['loop'], ['world'])]
+        tasks = [t for t in tasks if not t['id'].startswith('lab_') and task_policy(t) not in LONG_POLICIES
+                 and t.get('modes') not in (['loop'], ['world'])]
     # The world API (no model) runs the body's tasks: it checks that its operations are enough.
     # The new loop (stage 2) takes both the owner's words and the body's own tasks.
     accepted = {'world': {'body', 'world'}, 'loop': {'body', 'conversation', 'loop'}}.get(args.mode, {args.mode})

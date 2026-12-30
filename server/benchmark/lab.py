@@ -35,10 +35,12 @@ def study_tasks(tasks):
                        budget={'seconds': 60}, prompt=''))
     for case, inventory in [('short', dict(furnace=1, raw_iron=3, oak_planks=1, oak_log=1, stone_pickaxe=1)),
                             ('loaded', dict(raw_iron=1))]:
-        result.append(dict(id='lab_furnace_' + case, modes=['world'], furnace_probe=case,
+        prompt = ('鉄インゴットを3個作ってください。最後にかまども手元に残してください。' if case == 'short' else
+                  '鉄インゴットを1個作ってください。置いてあるかまどは元の場所に残してください。')
+        result.append(dict(id='lab_furnace_' + case, modes=['world', 'loop'], furnace_probe=case,
                            deep=True, play_tables=True, forest='none', inventory=inventory,
                            milestones=['raw_iron', 'furnace', 'oak_planks', 'coal'], item='iron_ingot',
-                           count=inventory['raw_iron'], budget={'seconds': 120}, prompt=''))
+                           count=inventory['raw_iron'], budget={'seconds': 120}, prompt=prompt))
     result.append(dict(id='lab_production_reuse', modes=['world'], production_reuse=True,
                        deep=True, play_tables=True, forest='none',
                        inventory={'cobblestone': 8, 'raw_iron': 2, 'coal': 2},

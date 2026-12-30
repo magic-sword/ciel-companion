@@ -266,6 +266,10 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         args = SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101])
         for case in ('short', 'loaded'):
             task = tasks['lab_furnace_' + case]
+            self.assertEqual(task['modes'], ['world', 'loop'])
+            self.assertIn(f"鉄インゴットを{task['count']}個", task['prompt'])
+            self.assertNotIn('燃料', task['prompt'])
+            self.assertNotIn('板材', task['prompt'])
             validate_lab(args, [task])
             driver = WorldDriver('test', Mock())
             initial = dict(inventory=task['inventory'])
