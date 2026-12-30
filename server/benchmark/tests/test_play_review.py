@@ -140,6 +140,25 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(index["activity"]["skills"], {"failed": 1, "restored": 1, "restore_failed": 1})
         self.assertNotIn("private", json.dumps(index))
 
+    def test_first_ore_attempt_excludes_search_other_cells_and_later_retries(self):
+        trial = dict(task="lab_transfer_gold", seed=1, repeat=0, fixture=dict(ores=[["gold_ore", 8, 63, -12]]))
+        (self.root / "report.json").write_text(json.dumps(dict(manifest=dict(mode="loop"), trials=[trial])))
+        folder = self.root / "lab_transfer_gold-s1-r0"
+        folder.mkdir()
+        rows = [dict(t=i, kind="decision", do=dict(kind="act", action=action, args=args))
+                for i, (action, args) in enumerate([("searchForBlock", ["gold_ore", 32]),
+                                                    ("breakBlockAt", [8, 62, -12]),
+                                                    ("breakBlockAt", [8, 63, -12]),
+                                                    ("collectBlocks", ["gold_ore", 1])])]
+        rows[-1]["inventory_before"] = {"iron_pickaxe": 1}
+        for inventory, expected in [(None, None), ({}, False), ({"iron_pickaxe": 1}, True)]:
+            if inventory is not None:
+                rows[2]["inventory_before"] = inventory
+            (folder / "trace.jsonl").write_text("\n".join(map(json.dumps, rows)))
+            attempt = export(self.root)["trials"][0]["first_ore_attempt"]
+            self.assertEqual(attempt["line"], 3)
+            self.assertIs(attempt["prepared"], expected)
+
     def test_loop_separates_missing_trace_from_no_restores(self):
         trials = [dict(task=t, seed=1, repeat=0) for t in ("present", "missing")]
         (self.root / "report.json").write_text(json.dumps(dict(manifest=dict(mode="loop"), trials=trials)))

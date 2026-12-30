@@ -161,6 +161,8 @@ def review(trace: Path):
                 if label in {"craftRecipe", "craftItems", "collectBlocks", "obtainItem"} and isinstance(args, list) and args:
                     label += ":" + str(args[0])
                 event["choice"] = label
+                if label == "breakBlockAt" and isinstance(args, list) and len(args) == 3 and all(type(n) is int for n in args):
+                    event["target"] = args
                 if isinstance(e.get("inventory_before"), dict):
                     event["inventory_before"] = {k: v for k, v in e["inventory_before"].items() if type(v) is int}
                 row["choices"][label] += 1
@@ -346,6 +348,23 @@ def gate_recovery(rounds, wall):
                 beam_level_lines=attempts, new_beam_cells=len(placed))
 
 
+def mining_preparation(rounds, trial):
+    """Index the first direct attempt on the fixture ore, independent of eventual pickup."""
+    tool = {"lab_transfer_iron": "stone_pickaxe", "lab_transfer_gold": "iron_pickaxe"}.get(trial["task"])
+    ores = (trial.get("fixture") or {}).get("ores")
+    if not tool or not rounds or not ores or len(ores) != 1:
+        return {}
+    block, *target = ores[0]
+    for row in rounds:
+        for event in row["events"]:
+            choice = event.get("choice")
+            if choice == "collectBlocks:" + block or (choice == "breakBlockAt" and event.get("target") == target):
+                inventory = event.get("inventory_before")
+                return {"line": event["line"], "seconds": event["seconds"], "choice": choice,
+                        "tool": tool, "prepared": None if inventory is None else inventory.get(tool, 0) > 0}
+    return {}
+
+
 def export(root: Path):
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     m = report["manifest"]
@@ -371,9 +390,11 @@ def export(root: Path):
             rounds = review(path) if path.is_file() else None
             wall = (trial.get("fixture") or {}).get("wall")
             recovery = gate_recovery(rounds, wall)
+            mining = mining_preparation(rounds, trial)
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
                                     "placements": wall_placements(rounds, wall),
                                     **({"gate_recovery": recovery} if recovery else {}),
+                                    **({"first_ore_attempt": mining} if mining else {}),
                                     "rounds": rounds, "skills": skill_activity(rounds) if rounds is not None else None})
     return index
 
