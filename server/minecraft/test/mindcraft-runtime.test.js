@@ -4,7 +4,7 @@ import { ActionScope } from '../src/mindcraft/action-scope.js';
 import { MindcraftRunner, blockedActions, nativeExit } from '../src/mindcraft/runtime.js';
 import { EventEmitter } from 'node:events';
 import pf from 'mineflayer-pathfinder';
-import { PlacedBlocks, protectPlacementRoute, placementReport, placementSummary } from '../src/world/placement.js';
+import { PlacedBlocks, protectBuildingRoutes, placementReport, placementSummary } from '../src/world/placement.js';
 import { collectionSummary } from '../src/world/collection.js';
 import { Vec3 } from 'vec3';
 import { parseCommand } from '../src/protocol.js';
@@ -162,6 +162,31 @@ test('fast script actions are spaced and a stopped command never reaches Mindcra
   assert.equal(starts.length, 7);
 });
 
+test('coordinate navigation can pass open doors but cannot mine either half', async () => {
+  const bot = new EventEmitter();
+  let open = true;
+  const original = {
+    getBlock: () => ({ name: 'oak_door', getProperties: () => ({ open }), physical: true, safe: false }),
+    blocksToAvoid: new Set(), safeToBreak: () => true
+  };
+  const path = bot.pathfinder = {
+    movements: original,
+    setMovements(m) { this.movements = m; },
+    async goto() {
+      const block = this.movements.getBlock();
+      assert.equal(this.movements.safeToBreak(block), false);
+      assert.equal(this.movements.safeToBreak({ name: 'stone' }), true);
+      assert.equal(block.safe, open);
+      assert.equal(block.physical, !open);
+    }
+  };
+  protectBuildingRoutes(bot, () => ({ destination: [-4, 64, 0] }));
+  await path.goto({});
+  open = false;
+  await path.goto({});
+  assert.equal(path.movements, original);
+});
+
 test('placement movement preserves blocks, records route changes and restores the original movement', async () => {
   const bot = Object.assign(new EventEmitter(), {
     entity: { position: new Vec3(0.5, 64, 0.5) }, blockAt: () => ({ name: 'air' })
@@ -183,7 +208,7 @@ test('placement movement preserves blocks, records route changes and restores th
       bot.emit('blockUpdate', { name: 'oak_planks' }, { name: 'air', position: new Vec3(2, 66, 0) });
     }
   };
-  protectPlacementRoute(bot, () => start);
+  protectBuildingRoutes(bot, () => ({ placementStart: start }));
   assert.equal(await path.goto(goal), original);
   start = { target: [2, 69, 0], item: 'oak_planks', before: 'air' };
   await path.goto(goal);

@@ -208,7 +208,7 @@ def review(trace: Path, *, workshop=False):
                 event["action_id"] = e["action_id"]
             elif kind in ("collection", "craft", "placement"):
                 fields = ("status", "reason") + {
-                    "placement": ("item", "target", "before", "after", "opened_window"),
+                    "placement": ("item", "target", "before", "after", "opened_window", "blocked_above"),
                     "collection": ("requested", "reported", "block", "tool", "protected_cells"),
                     "craft": ("requested", "reported", "item", "limiting", "quantity", "per_run"),
                 }[kind]

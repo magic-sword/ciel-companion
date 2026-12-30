@@ -15,7 +15,7 @@ import { awaitSmeltOutput, smeltShortage } from '../src/world/smelting.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
 import { closeActionWindow } from '../src/mindcraft/runtime.js';
-import { beginPlacement, placementReport, placementSummary, protectsStation, reviewPlacements } from '../src/world/placement.js';
+import { beginPlacement, placementReport, placementSummary, placementObstacle, reviewPlacements } from '../src/world/placement.js';
 import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { worldId } from '../src/world-id.js';
@@ -1320,22 +1320,42 @@ test('assisted sessions expose recipe plans without advertising or running exclu
   } finally { w.close(); }
 });
 
+test('door placement checks the upper cell before removing any material', () => {
+  let lower = 'oak_planks', upper = 'glass';
+  const bot = { blockAt: pos => ({ name: pos.y === 64 ? lower : upper,
+    boundingBox: pos.y === 65 && upper === 'air' ? 'empty' : 'block' }) };
+  const door = () => beginPlacement(bot, ['oak_door', 2, 64, 4]);
+  assert.equal(placementObstacle(door()), 'door_clearance');
+  assert.match(placementSummary(placementReport(bot, door())), /上半分.*glass/);
+  upper = 'air';
+  assert.equal(placementObstacle(door()), undefined);
+  lower = upper = 'oak_door';
+  assert.equal(placementObstacle(door()), undefined);
+  for (const y of [64, 65]) {
+    const edit = beginPlacement(bot, ['oak_stairs', 2, y, 4]);
+    assert.equal(placementObstacle(edit), 'occupied_door');
+    assert.match(placementSummary(placementReport(bot, edit)), /ドアを保持/);
+  }
+  lower = 'oak_trapdoor';
+  assert.equal(placementObstacle(beginPlacement(bot, ['glass', 2, 64, 4])), undefined);
+});
+
 test('placement protects stations underfoot and at coordinates, allowing building edits', () => {
   let name = 'crafting_table';
   const bot = { entity: { position: { x: 1.5, y: 64, z: 1.5 } }, blockAt: () => ({ name }) };
   for (name of ['crafting_table', 'furnace', 'blast_furnace', 'smoker']) {
     for (const args of [['oak_planks'], ['oak_planks', 1, 64, 1]]) {
       const start = beginPlacement(bot, args);
-      assert.equal(protectsStation(start), true);
+      assert.equal(placementObstacle(start), 'occupied_station');
       const report = placementReport(bot, start);
       assert.equal(report.status, 'not_placed');
       assert.equal(report.reason, 'occupied_station');
       assert.match(placementSummary(report), /設備を保持/);
     }
-    assert.equal(protectsStation(beginPlacement(bot, [name])), false);
+    assert.equal(placementObstacle(beginPlacement(bot, [name])), undefined);
   }
   name = 'oak_planks';
-  assert.equal(protectsStation(beginPlacement(bot, ['glass'])), false);
+  assert.equal(placementObstacle(beginPlacement(bot, ['glass'])), undefined);
 });
 
 test('smelting only closes a newly opened furnace window once', async () => {

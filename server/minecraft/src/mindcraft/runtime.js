@@ -1,7 +1,7 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
 import { Vec3 } from 'vec3';
-import { beginPlacement, placementReport, protectsStation, PlacedBlocks, protectPlacementRoute } from '../world/placement.js';
+import { beginPlacement, placementReport, placementObstacle, PlacedBlocks, protectBuildingRoutes } from '../world/placement.js';
 import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
 import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
@@ -174,7 +174,7 @@ export class MindcraftRunner extends BodyCommands {
     indexUniformSections(bot);
     confirmedCrafting(bot);
     protectCraftMaterials(bot, () => this.bot === bot ? this.current?.craft : null);
-    protectPlacementRoute(bot, () => this.bot === bot ? this.current?.placementStart : null);
+    protectBuildingRoutes(bot, () => this.bot === bot ? this.current : null);
     if (process.env.CIEL_BENCH_IMMEDIATE_DIG !== '1') {
       syncDirectDig(bot, () => this.bot === bot ? this.current : null);
     }
@@ -250,7 +250,7 @@ export class MindcraftRunner extends BodyCommands {
       const pending=nativeRun(label,()=>this.actionScope.run(()=>{
         if (c?.placement && (label === 'action:placeHere' || label === 'action:placeBlockAt')) {
           c.placementStart = beginPlacement(bot, c.placement);
-          if (protectsStation(c.placementStart)) return;
+          if (placementObstacle(c.placementStart)) return;
         }
         return fn();
       }),options);
