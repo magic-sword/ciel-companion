@@ -30,6 +30,16 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         status = (await gate_trial_client(Replay, "status")().events(0))["events"][0]
         self.assertIn("r.placement?.status", status["operation_digest"])
         self.assertTrue(status["operation_digest"].startswith(first["operation_digest"]))
+        placed = dict(step, args=["stone", 1, 1, 3], changed={"stone": -1},
+                      output="設置確認 Action output:\nPlaced stone at (1, 1, 3).",
+                      placement=dict(item="stone", target=[1, 1, 3], before="air", after="stone",
+                                     status="placed"))
+        raw.update(acts=2, trail=[placed, step])
+        masked, later = (await gate_trial_client(Replay, "masked")().events(0))["events"]
+        self.assertEqual(later, raw)
+        self.assertEqual(masked.pop("operation_digest"), compact_gate_record(raw).replace("(1, 2, 3) ", ""))
+        self.assertEqual(masked, raw)
+        raw.update(acts=1, trail=[step])
         raw.pop("placement_review")
         digest = first.pop("operation_digest")
         self.assertEqual(first, raw)
@@ -44,7 +54,9 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         args = SimpleNamespace(mode="loop", workspace="empty", workspace_scope="game",
                                seed=[7113], save_workspace=None)
         self.assertEqual(dict(shown, id=compact["id"], gate_view="compact"), compact)
-        validate_lab(args, [shown, hidden, compact])
+        masked = tasks["lab_gate_retry_masked"]
+        self.assertEqual(dict(compact, id=masked["id"], gate_view="masked"), masked)
+        validate_lab(args, [shown, hidden, compact, masked])
         args.seed = [7114]
         with self.assertRaises(ValueError):
             validate_lab(args, [hidden])

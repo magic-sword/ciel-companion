@@ -70,6 +70,8 @@ def review(trace: Path):
                 event["body_seconds"] = round(result["at"] - start, 3)
             if kind == "gate_sample":
                 event["shown"] = e["shown"]
+                if "view" in e:
+                    event["view"] = e["view"]
             elif kind == "sample_ready":
                 event["retained"] = e.get("retained")
             elif kind == "pickup_sample":

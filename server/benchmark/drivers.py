@@ -669,9 +669,9 @@ class LoopDriver:
         instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
         # The workspace placed for the trial (--workspace) is only read: stage 4 compares fixed copies.
         # Skills it writes during a trial stay in that trial's copy.
-        from .lab import drop_trial_client, gate_trial_client
+        from .lab import COMPACT_VIEWS, drop_trial_client, gate_trial_client
         client_type = drop_trial_client(world_loop.WorldClient, self.hide_drops) if self.drop_terrain else world_loop.WorldClient
-        if self.gate_view in ('hidden', 'compact', 'status'):
+        if self.gate_view in ('hidden', *COMPACT_VIEWS):
             client_type = gate_trial_client(client_type, self.gate_view)
         client = client_type(self.url, diagnostics=self.diagnostics, craft_items=self.craft_items)
         self.loop = world_loop.WorldLoop(client, instructions, trace=self.record, learn=False,
@@ -727,7 +727,7 @@ class LoopDriver:
         if not self.loop.skill_examples:
             raise ValueError('Missing gate execution')
         skill, version, sample = self.loop.skill_examples[-1]
-        from .lab import PLACEMENT_FIELDS
+        from .lab import COMPACT_VIEWS, PLACEMENT_FIELDS
         view = task['gate_view']
         digest = self.last_skill.get('operation_digest') or ''
         placements = [step.get('placement', {}) for step in self.last_skill.get('trail', [])]
@@ -737,7 +737,10 @@ class LoopDriver:
                 or sample.get('reported') != '門の建設完了'
                 or (skill, version) != (name, revision) or sample.get('acts') != 7
                 or sample.get('before') != task['inventory'] or sample.get('after') != {'stone_bricks': 3}
-                or bool(digest) != (view in ('compact', 'status'))
+                or bool(digest) != (view in COMPACT_VIEWS)
+                or (view == 'masked' and (digest.count('未設置') != 3
+                    or any(str(tuple(p['target'])) in digest for p in placements[4:])
+                    or any(str(tuple(p['target'])) not in digest for p in placements[:4])))
                 or digest.endswith(PLACEMENT_FIELDS) != (view == 'status')
                 or bool(sample.get('observation_note')) != (view != 'hidden')):
             raise ValueError('Unexpected gate execution')

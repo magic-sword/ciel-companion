@@ -5,6 +5,9 @@ from .play import SNAPSHOTS
 from .play_variants import place_features
 
 
+COMPACT_VIEWS = ('compact', 'status', 'masked')
+
+
 def study_tasks(tasks):
     base = {task['id']: task for task in tasks}
     meadow = dict(base['play_meadow'], id='lab_meadow')
@@ -65,7 +68,7 @@ def study_tasks(tasks):
         result.append(dict(gate, id='lab_gate' + suffix,
                            prompt='手持ちの石レンガ7個で門を作ってください。' + geometry +
                                   'てください。中央の通路は空け、石レンガの土台2個は残してください。'))
-    for label in ('hidden', 'shown', 'compact', 'status'):
+    for label in ('hidden', 'shown', *COMPACT_VIEWS):
         result.append(dict(gate, id='lab_gate_retry_' + label, gate_view=label,
                            prompt='石レンガの門を完成させてください。柱の下端は{feet}、左右の柱は高さ2、'
                                   'その上の梁は幅3です。中央の通路は空け、土台2個は残してください。'))
@@ -150,7 +153,7 @@ def validate_lab(args, tasks):
             raise ValueError('Save a single lab loop trial under a fresh name')
 
 
-def compact_gate_record(event):
+def compact_gate_record(event, *, mask_misses=False):
     """Fold repeated placement echoes from the frozen script, keeping custom logs."""
     steps = event.get('trail', [])
     if not event.get('ok') or not steps or len(steps) != event.get('acts'):
@@ -182,7 +185,8 @@ def compact_gate_record(event):
                 logs.pop(i)
                 break
         state = '設置確認（持ち物−1）' if placed else '未設置（隣接6面に支えなし、持ち物増減なし）'
-        lines.append(f'{label}{item} {at} {state}')
+        position = '' if mask_misses and not placed else at + ' '
+        lines.append(f'{label}{item} {position}{state}')
     return '\n'.join(lines + (['ログ：'] + logs[-10:] if logs else []))
 
 
@@ -199,8 +203,8 @@ def gate_trial_client(base, view):
             for event in page['events']:
                 if (self.pending or view == 'hidden') and event.get('kind') == 'skill_done':
                     self.pending = False
-                    if view in ('compact', 'status'):
-                        digest = compact_gate_record(event)
+                    if view in COMPACT_VIEWS:
+                        digest = compact_gate_record(event, mask_misses=view == 'masked')
                         if digest and view == 'status' and event.get('placement_review', {}).get('missing'):
                             digest += '\n' + PLACEMENT_FIELDS
                         event['operation_digest'] = digest
