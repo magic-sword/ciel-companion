@@ -27,6 +27,7 @@ def review(trace: Path):
     start = None
     do_seconds = None
     skill_operations = defaultdict(list)
+    skill_sources = {}
     with trace.open(encoding="utf-8") as stream:
         for line, raw in enumerate(stream, 1):
             if not raw.strip():
@@ -133,6 +134,14 @@ def review(trace: Path):
                     value = source.get(key)
                     if isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value):
                         event[key] = value
+            # A script can run after a round boundary. Only link an exact name and version.
+            name, version = event.get("name"), event.get("version")
+            if isinstance(name, str) and name and version:
+                key = (name, version)
+                if kind in {"skill_written", "skill_restored"} and event.get("ok") is True:
+                    skill_sources[key] = (kind, line)
+                elif kind in {"skill", "skill_done"} and key in skill_sources:
+                    event["source_event"], event["source_line"] = skill_sources[key]
             row["events"].append(event)
     return rounds
 

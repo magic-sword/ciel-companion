@@ -26,6 +26,19 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([e.get("version") for e in events], ["b"*64]*3 + ["a"*64, None])
         self.assertNotIn("private", json.dumps(events))
 
+    def test_trace_links_only_exact_skill_revisions_across_rounds(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        def row(kind, name="gate", version="a", **kwargs):
+            return dict(kind=kind, name=name, version=version*64, **kwargs)
+        rows = [row("skill_written", ok=True), row("skill_written", ok=False), dict(kind="play"),
+                row("skill", run_id=1), row("skill", name="wall"), row("skill", version="b"),
+                dict(kind="world_event", event=dict(kind="skill_done", skill="gate", version="a"*64)),
+                row("skill_restored", ok=True), row("skill", run_id=2)]
+        (self.root / "trace.jsonl").write_text("\n".join(json.dumps(dict(row, t=i)) for i, row in enumerate(rows)))
+        events = export(self.root)["rounds"][-1]["events"]
+        links = [(e["line"], e["source_line"], e["source_event"]) for e in events if "source_line" in e]
+        self.assertEqual(links, [(4, 1, "skill_written"), (7, 1, "skill_written"), (9, 8, "skill_restored")])
+
     def test_recovery_is_separate_from_a_model_edit_and_preserves_the_exception_line(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         rows = [dict(kind="world_event", event=dict(kind="skill_done", ok=False, line=8,
