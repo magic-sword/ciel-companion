@@ -120,7 +120,7 @@ test('observation separates nearby drops from inventory and limits them by dista
     assert.equal(await observe(), undefined);
     w.bot.entities[3] = drop(3, 18);
     w.bot.entities[4] = drop(4, 9, 62);
-    assert.match(await observe(), /stone ×4（-1, -2, 0）.*stone ×3（8, 0, 0）/);
+    assert.match(await observe(), /stone ×4（-1, -2, 0）［座標 9, 62, -5］.*stone ×3（8, 0, 0）［座標 18, 64, -5］/);
     for (let i = 5; i < 10; i++) w.bot.entities[i] = drop(i, 11);
     const brief = await observe();
     assert.equal(brief.match(/stone/g).length, 6);

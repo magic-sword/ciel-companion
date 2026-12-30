@@ -30,7 +30,7 @@ export function describeDrops(bot) {
   const origin = position(bot.entity);
   const entries = drops.map(d => {
     const delta = d.position.map((v, i) => +(v - origin[i]).toFixed(1));
-    return `${d.item} ×${d.count}（${delta.join(', ')}）`;
+    return `${d.item} ×${d.count}（${delta.join(', ')}）［座標 ${d.position.join(', ')}］`;
   });
   return '近くに落ちているアイテム（体からの差 x, y, z）：' + entries.join('、') + '。';
 }
