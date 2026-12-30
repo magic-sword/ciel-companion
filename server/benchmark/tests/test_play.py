@@ -31,6 +31,20 @@ class WorkspaceCopies(unittest.TestCase):
         (game / 'skills' / 'get_logs.js').write_text('// when: x\n// args: \nasync function main() {}\n', encoding='utf-8')
         (game / 'worlds' / 'w1' / 'places.json').write_text(json.dumps({'拠点': {'x': 1, 'y': 2, 'z': 3}}), encoding='utf-8')
 
+    def test_without_skills_is_a_fresh_copy_and_preserves_the_snapshot(self):
+        source = self.snaps / 'played'
+        archive = source / 'minecraft' / '.skill-history'
+        archive.mkdir()
+        (archive / 'revision').write_text('private')
+        before = play.digest(source)
+        play.place_workspace('played', 'game', live=self.live, snapshots=self.snaps)
+        record = play.place_workspace('played', 'game-no-skills', live=self.live, snapshots=self.snaps)
+        self.assertEqual(record['scope'], 'game-no-skills')
+        self.assertEqual(record['sha256'], play.digest(self.live))
+        self.assertEqual(before, play.digest(source))
+        self.assertEqual(list((self.live / 'minecraft').iterdir()), [self.live / 'minecraft' / 'KNOWLEDGE.md'])
+        self.assertEqual(play.summary(self.live)['knowledge'], 2)
+
     def test_each_trial_starts_from_the_same_copy(self):
         first = play.place_workspace('played', live=self.live, snapshots=self.snaps)
         (self.live / 'minecraft' / 'KNOWLEDGE.md').write_text('changed', encoding='utf-8')

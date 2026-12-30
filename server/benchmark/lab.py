@@ -59,6 +59,12 @@ def study_tasks(tasks):
         result.append(dict(result[-1], id='lab_drop_' + terrain + '_hidden', hide_drops=True))
     result.extend(dict(task, id='lab_' + name) for name, task in base.items()
                   if name.startswith('transfer_'))
+    gate = dict(base['transfer_wall_six'], gate=True, holes=7, inventory={'stone_bricks': 7})
+    for suffix, geometry in [('', '柱の下端を{feet}として、左右に高さ2の柱を立て、その上に幅3の梁を渡し'),
+                             ('_listed', '指定の7マス（{holes}）に設置し')]:
+        result.append(dict(gate, id='lab_gate' + suffix,
+                           prompt='手持ちの石レンガ7個で門を作ってください。' + geometry +
+                                  'てください。中央の通路は空け、石レンガの土台2個は残してください。'))
     for suffix, inventory in [('', {'oak_planks': 8}), ('_supplied', {'oak_planks': 6, 'stick': 4})]:
         result.append(dict(id='lab_allocate_axe' + suffix, modes=['loop'], play_tables=True,
                            forest='none', inventory=inventory, milestones=['oak_planks', 'stick'],
@@ -121,11 +127,13 @@ def validate_lab(args, tasks):
             raise ValueError('Scripted trials do not use a workspace')
         return
     if any(lab):
-        if not all(lab) or args.mode not in ('play', 'loop') or args.workspace_scope != 'game':
+        if not all(lab) or args.mode not in ('play', 'loop') or args.workspace_scope not in ('game', 'game-no-skills'):
             raise ValueError('Lab trials require a separate run with game scope')
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.workspace or ''):
             raise ValueError('Choose an initial workspace or empty')
-        if args.workspace == 'empty' and any(task.get('replay') or task.get('sample_skill') for task in tasks):
+        if args.workspace_scope == 'game-no-skills' and args.mode != 'loop':
+            raise ValueError('Removing skills is a loop comparison')
+        if (args.workspace == 'empty' or args.workspace_scope == 'game-no-skills') and any(task.get('replay') or task.get('sample_skill') for task in tasks):
             raise ValueError('Replay needs a saved workspace')
     if args.save_workspace and args.mode != 'play':
         if (args.mode != 'loop' or lab != [True] or len(args.seed) != 1 or args.repeats != 1

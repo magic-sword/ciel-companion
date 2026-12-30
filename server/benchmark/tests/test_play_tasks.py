@@ -164,6 +164,36 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(achieved(task, initial, state), i == task['holes'])
                 self.assertEqual(progress(task, set(), initial, state)['target'], round(i / task['holes'], 3))
 
+    def test_gate_matches_the_listed_control_and_requires_headroom_and_footings(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        gate, listed = tasks['lab_gate'], tasks['lab_gate_listed']
+        self.assertEqual(dict(gate, id=listed['id'], prompt=listed['prompt']), listed)
+        for seed in (7113, 7114):
+            self.blocks.clear()
+            # Exercise the same geometry without the dedicated world's underground checks.
+            fixture = self.world.reset(dict(gate, id='test'), seed)
+            layout = fixture['wall']
+            cells = layout['holes']
+            self.assertEqual(len(set(cells)), gate['inventory']['stone_bricks'])
+            self.assertEqual(len(set(cells + layout['original'] + layout['passage'])), 15)
+            self.assertTrue(all(c[0 if seed % 2 else 2] == 3 for c in cells))
+            for task, count in ((gate, 2), (listed, 7)):
+                prompt = bind_fixture(task, fixture)['prompt']
+                self.assertEqual(sum(str(c) in prompt for c in cells), count)
+            initial = self.world.snapshot(task_items(gate))
+            for i, cell in enumerate(cells, 1):
+                self.blocks[cell] = 'minecraft:stone_bricks'
+                state = self.world.snapshot(task_items(gate))
+                self.assertEqual(achieved(gate, initial, state), i == 7)
+                self.assertEqual(progress(gate, set(), initial, state)['target'], round(i / 7, 3))
+            for cell in layout['passage'] + layout['original']:
+                old = self.blocks.get(cell, 'minecraft:air')
+                self.blocks[cell] = 'minecraft:dirt'
+                state = self.world.snapshot(task_items(gate))
+                self.assertFalse(achieved(gate, initial, state))
+                self.assertEqual(progress(gate, set(), initial, state)['target'], 1)
+                self.blocks[cell] = old
+
     def test_missing_wall_fails_setup(self):
         self.world._write = Mock()
         with self.assertRaisesRegex(RuntimeError, 'wall placement'):

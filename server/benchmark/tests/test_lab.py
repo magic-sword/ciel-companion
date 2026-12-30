@@ -280,6 +280,11 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             validate_lab(args, [tasks["lab_replay_01"]])
         with self.assertRaises(ValueError):
             validate_lab(args, [tasks["lab_adapt_axe"], tasks["transfer_axe"]])
+        args.workspace, args.workspace_scope = "played", "game-no-skills"
+        validate_lab(args, [tasks["lab_gate"]])
+        with self.assertRaises(ValueError):
+            validate_lab(args, [tasks["lab_replay_01"]])
+        args.workspace, args.workspace_scope = "empty", "game"
         args.save_workspace = "../old"
         with self.assertRaises(ValueError):
             validate_lab(args, [tasks["lab_adapt_axe"]])

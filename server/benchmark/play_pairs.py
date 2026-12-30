@@ -50,7 +50,7 @@ def counts(trace):
                 obtain_hint=any('!obtainItem' in s for s in output))
 
 
-def arm(roots, expected, workspace):
+def arm(roots, expected, workspace, *, scope='game'):
     trials = {}
     hashes = set()
     for root in roots:
@@ -58,7 +58,7 @@ def arm(roots, expected, workspace):
         m = report['manifest']
         if (condition(m) != expected or m['mode'] != 'loop' or m['policy'] != 'practical-v1'
                 or m['completion'] != 'complete' or m['workspace'] !=
-                {'name': workspace, 'scope': 'game', 'learn': False}):
+                {'name': workspace, 'scope': scope, 'learn': False}):
             raise ValueError(f'Incompatible or incomplete run: {root}')
         if len(report['trials']) != m['planned_trials']:
             raise ValueError(f'Missing trials: {root}')
@@ -66,7 +66,7 @@ def arm(roots, expected, workspace):
             key = (t['task'], t['seed'], t['repeat'])
             if key in trials or t['status'] not in ('passed', 'failed'):
                 raise ValueError(f'Duplicate or unmeasured trial: {key}')
-            if t['workspace']['name'] != workspace or t['workspace']['scope'] != 'game':
+            if t['workspace']['name'] != workspace or t['workspace']['scope'] != scope:
                 raise ValueError(f'Unexpected workspace: {key}')
             hashes.add(t['workspace']['sha256'])
             trace = root / f'{key[0]}-s{key[1]}-r{key[2]}' / 'trace.jsonl'

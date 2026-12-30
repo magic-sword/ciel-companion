@@ -100,8 +100,10 @@ def load_tasks(path=SUITE):
 def bind_fixture(task, fixture):
     if not task.get('repair_wall'):
         return task
-    holes = ', '.join(str(xyz) for xyz in fixture['wall']['holes'])
-    return dict(task, prompt=task['prompt'].format(holes=holes))
+    cells = fixture['wall']['holes']
+    holes = ', '.join(map(str, cells))
+    feet = ', '.join(str(cell) for cell in cells if cell[1] == 64)
+    return dict(task, prompt=task['prompt'].format(holes=holes, feet=feet))
 
 
 def inference_server_info():
@@ -534,7 +536,7 @@ def parser():
     ap.add_argument('--list',action='store_true')
     ap.add_argument('--mode',choices=['body','conversation','world','loop','play'],default='body')
     ap.add_argument('--workspace',help='Saved workspace (data/workspaces/<name>) or "empty", copied fresh before each trial')
-    ap.add_argument('--workspace-scope',choices=['all','game'],default='all',help='game: leave out the world folders, as in another world')
+    ap.add_argument('--workspace-scope',choices=['all','game','game-no-skills'],default='all',help='game: leave out the world folders, as in another world')
     ap.add_argument('--record-view', action='store_true', help='play: sample the dedicated bot camera once per second')
     ap.add_argument('--play-seconds',type=float,default=1800,help='Play mode: how long to play')
     play_variants.add_options(ap)

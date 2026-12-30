@@ -159,7 +159,10 @@ class World:
             raise RuntimeError('Deep reset requires the isolated deep level')
         floor = DEEP_FLOOR if deep else 60
         self.navigation = task.get('navigation')
-        self.wall = repair_layout(seed, task.get('holes', 2), task.get('rotate_wall', False)) if task.get('repair_wall') else None
+        self.wall = None
+        if task.get('repair_wall'):
+            self.wall = (gate_layout(seed) if task.get('gate') else
+                         repair_layout(seed, task.get('holes', 2), task.get('rotate_wall', False)))
         self.farm = None
         self.house = None
         self.mobs = dict(task.get('mobs', {}))
@@ -419,6 +422,17 @@ class World:
         if getattr(self, 'drop_terrain', None):
             result['drop_present'] = bool(self.scalar('execute if entity @e[type=item,tag=lab_drop]', success=True))
         return result
+
+
+def gate_layout(seed):
+    # Two footings below the pillars, a three-block lintel, a two-block-high path.
+    def point(offset, y, depth=3):
+        return (depth, y, -offset) if seed % 2 else (offset, y, depth)
+
+    return {'original': [point(i, 63) for i in (-1, 1)],
+            'holes': [point(i, y) for y in (64, 65) for i in (-1, 1)]
+                     + [point(i, 66) for i in (-1, 0, 1)],
+            'passage': [point(0, y, z) for y in (64, 65) for z in (2, 3, 4)]}
 
 
 def repair_layout(seed, count=2, rotate=False):

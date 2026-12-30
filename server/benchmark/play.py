@@ -47,7 +47,7 @@ def digest(root: Path, *, game_only=False) -> str | None:
 
 
 def place_workspace(name: str, scope: str = 'all', *, live: Path = LIVE, snapshots: Path = SNAPSHOTS) -> dict:
-    if scope not in ('all', 'game'):
+    if scope not in ('all', 'game', 'game-no-skills'):
         raise ValueError('Workspace scope is all or game')
     if live.exists():
         shutil.rmtree(live)
@@ -56,7 +56,11 @@ def place_workspace(name: str, scope: str = 'all', *, live: Path = LIVE, snapsho
         source = snapshots / name
         if not source.is_dir():
             raise ValueError(f'No saved workspace {name}')
-        ignore = shutil.ignore_patterns('worlds') if scope == 'game' else None
+        ignore = None
+        if scope == 'game':
+            ignore = shutil.ignore_patterns('worlds')
+        elif scope == 'game-no-skills':
+            ignore = shutil.ignore_patterns('worlds', 'skills', '.skill-history')
         shutil.copytree(source, live, dirs_exist_ok=True, ignore=ignore)
     # The runner is root; the body that writes the workspace is not.
     for p in [live, *live.rglob('*')]:
