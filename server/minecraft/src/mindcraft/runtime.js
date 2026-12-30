@@ -5,6 +5,7 @@ import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
 import { protectCraftMaterials } from '../world/craft-route.js';
+import { smeltShortage } from '../world/smelting.js';
 import { syncDirectDig } from '../world/dig-sync.js';
 import { ActionScope } from './action-scope.js';
 import { alignPlayerCollision } from '../player-physics.js';
@@ -371,6 +372,10 @@ export class MindcraftRunner extends BodyCommands {
     this.agent.shut_up = false;
     this.activity(c, 'executing', c.args.text);
     const bot = this.bot;
+    if (c.smelt) {
+      const shortage = smeltShortage(bot, c.smelt);
+      if (shortage) return { output: `Action output:\n${shortage}\nFurnace kept in inventory.\n` };
+    }
     const converted = c.craftItems && itemCraft(bot, c.craftItems, getItemCraftingRecipes);
     if (converted) c.craft = converted.craft;
     const before = (c.collection || c.craft) && bot?.inventory ? inventory(bot) : null;

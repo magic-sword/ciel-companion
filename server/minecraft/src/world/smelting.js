@@ -1,0 +1,19 @@
+import { getFuelSmeltOutput, getSmeltingFuel, isSmeltable } from '../vendor/mindcraft/src/utils/mcdata.js';
+import { getInventoryCounts, getNearestBlock } from '../vendor/mindcraft/src/agent/library/world.js';
+
+// Mirror the pinned smeltItem selection. A nearby furnace can have its own fuel.
+// Without a carried furnace, Mindcraft may walk back to a station at the base.
+export function smeltShortage(bot, [item, count = 1]) {
+  if (!isSmeltable(item)) return null;
+  const held = getInventoryCounts(bot);
+  if (!held.furnace) return null;
+  const fuel = getSmeltingFuel(bot);
+  const needed = fuel && Math.ceil(count / getFuelSmeltOutput(fuel.name));
+  let reason;
+  if ((held[item] ?? 0) < count) reason = `You do not have enough ${item} to smelt.`;
+  else if (!fuel) reason = `You have no fuel to smelt ${item}, you need coal, charcoal, or wood.`;
+  else if (fuel.count < needed)
+    reason = `You don't have enough ${fuel.name} to smelt ${count} ${item}; you need ${needed}.`;
+  if (!reason || getNearestBlock(bot, 'furnace', 16)) return null;
+  return reason;
+}

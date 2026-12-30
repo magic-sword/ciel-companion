@@ -122,6 +122,7 @@ export function commandText(body, allowed) {
   return { text, name, query: known.query, collection: name === '!collectBlocks' ? parsed.args : null,
     placement: name === '!placeBlockAt' || name === '!placeHere' ? parsed.args : null,
     recipeQuery: name === '!getCraftingPlan' ? parsed.args : null,
+    smelt: name === '!smeltItem' ? parsed.args : null,
     craftItems: items ? parsed.args : null,
     craft: name === '!craftRecipe' ? parsed.args : null };
 }
@@ -191,7 +192,7 @@ export function createWorldApi(deps) {
     if (inSkill) s.skillActs.set(id, inSkill);
     const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, inSkill,
       collection: cmd.collection, placement: cmd.placement, craft: cmd.craft,
-      craftItems: cmd.craftItems, scope: s.bodyScope });
+      craftItems: cmd.craftItems, smelt: cmd.smelt, scope: s.bodyScope });
     if (inSkill) {
       await done;
       s.skillActs.delete(id);

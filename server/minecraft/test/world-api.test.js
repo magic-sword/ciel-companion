@@ -11,6 +11,7 @@ import { BodyCommands } from '../src/body-command.js';
 import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
 import { describeMaterials } from '../src/world/materials.js';
+import { smeltShortage } from '../src/world/smelting.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
 import { beginPlacement, placementReport, reviewPlacements } from '../src/world/placement.js';
@@ -629,6 +630,35 @@ test('twelve identical decisions during a long collection start one command with
       assert.equal(results.at(-1).reason, 'stopped');
     } finally { w.close(); }
   }
+});
+
+test('check the selected fuel only before deploying a portable furnace', () => {
+  const command = commandText({ action: 'smeltItem', args: ['raw_iron', 3] }, allowedCommands([]));
+  assert.deepEqual(command.smelt, ['raw_iron', 3]);
+  const slots = [{ name: 'raw_iron', count: 3 }, { name: 'furnace', count: 1 }];
+  const bot = { inventory: { slots, items: () => slots }, findBlocks: () => [] };
+  const check = () => smeltShortage(bot, command.smelt);
+  assert.match(check(), /no fuel/);
+  slots.push({ name: 'oak_planks', count: 1 });
+  assert.match(check(), /oak_planks.*need 2/);
+  slots.push({ name: 'coal', count: 1 });
+  assert.equal(check(), null);
+  slots.pop();
+  slots[2].count = 2;
+  assert.equal(check(), null);
+  slots[0].count = 2;
+  assert.match(check(), /not have enough raw_iron/);
+  slots[0].count = 3;
+  slots.pop();
+  bot.findBlocks = ({ maxDistance }) => {
+    assert.equal(maxDistance, 16);
+    return [new Vec3(2, 64, 0)];
+  };
+  bot.blockAt = () => ({ name: 'furnace' });
+  assert.equal(check(), null);
+  slots.pop();
+  bot.findBlocks = () => { throw new Error('let the native base lookup run'); };
+  assert.equal(check(), null);
 });
 
 test('production reselection covers a pending result without duplicating a craft or cancelling a smelt', async () => {
