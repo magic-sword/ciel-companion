@@ -305,7 +305,8 @@ export function createWorldApi(deps) {
       }
       log('世界APIが体を受け持った');
       return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, reusable_actions: ['collectBlocks'], ...(s.probe && {
-        diagnostics: 'pickup', idle_pickup: deps.bot().modes?.isOn('item_collecting'),
+        diagnostics: 'pickup', immediate_dig: process.env.CIEL_BENCH_IMMEDIATE_DIG === '1',
+        idle_pickup: deps.bot().modes?.isOn('item_collecting'),
       }) }];
     }
     const s = session;

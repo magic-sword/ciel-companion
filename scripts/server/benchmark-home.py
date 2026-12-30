@@ -148,7 +148,7 @@ def stage(source=ROOT, metadata=None):
 
 
 def smoke(mode, task_id='gather_logs', seconds=None, llm_service='shared', all_tasks=False, failure_streak=3,
-          distractors=0, distractor_surface='both', run_seconds=600, seeds=(11,), blocked=(), extra=()):
+          distractors=0, distractor_surface='both', run_seconds=600, seeds=(11,), blocked=(), extra=(), immediate_dig=False):
     # Use a new result directory, and only the dedicated compose project/services.
     code = '''
 from pathlib import Path
@@ -226,6 +226,10 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
         if not all(drops) or mode != 'loop':
             raise ValueError('Run manual drop tasks separately')
         code = code.replace("os.environ.update(", "os.environ.update(CIEL_BENCH_MANUAL_DROPS='1', ")
+    if immediate_dig:
+        if mode != 'world' or not all(t.startswith('lab_iron_') for t in selected_tasks):
+            raise ValueError('Immediate dig is only for scripted iron trials')
+        code = code.replace("os.environ.update(", "os.environ.update(CIEL_BENCH_IMMEDIATE_DIG='1', ")
     if any(lab):
         scripted = mode == 'world' and all(re.fullmatch(r'lab_iron_(?:ready_)?[13]', t) for t in selected_tasks) and list(seeds) == [7101]
         if not all(lab) or all_tasks or (mode not in ('play', 'loop') and not scripted):
@@ -243,6 +247,7 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
 if __name__ == '__main__':
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('action',choices=['inspect','stage','body','conversation','world','loop','play','logs','status','pull','recover','stop'])
+    ap.add_argument('--immediate-dig',action='store_true',help='world lab_iron_* only: omit direct drop synchronization')
     ap.add_argument('--workspace',help='loop/play: saved workspace name under benchmark/data/workspaces, or empty')
     ap.add_argument('--workspace-scope',choices=['all','game'],default='all')
     ap.add_argument('--committed',action='store_true',help='stage: send only the server files from HEAD')
@@ -267,6 +272,8 @@ if __name__ == '__main__':
                     help='Reuse the Ciel GPU API, explicitly start the isolated CPU model, or use the model trial-llm.py serves on 8098')
     ap.add_argument('--service',choices=['minecraft-bench','body-bench','owner-bench','agent-bench','llm-bench'],default='minecraft-bench')
     args=ap.parse_args()
+    if args.immediate_dig and args.action != 'world':
+        ap.error('--immediate-dig requires world')
     if args.committed and args.action != 'stage':
         ap.error('--committed is for stage')
     if args.record_view and args.action != 'play':
@@ -387,4 +394,4 @@ subprocess.run(['docker','compose','--env-file','.env.benchmark','-f','compose.b
             extra.extend(variant_flags)
             extra += ['--play-seconds',args.play_seconds,'--save-workspace',args.save_workspace]
         smoke(args.action,args.task or ['gather_logs'],args.seconds,args.llm_service,args.all,args.failure_streak,
-              args.distractors,args.distractor_surface,args.run_seconds,args.seed or [11],args.blocked_action,extra)
+              args.distractors,args.distractor_surface,args.run_seconds,args.seed or [11],args.blocked_action,extra,args.immediate_dig)

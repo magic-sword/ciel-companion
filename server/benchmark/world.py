@@ -262,18 +262,28 @@ class World:
             if not ITEM.fullmatch(item) or not 1 <= count <= 64:
                 raise ValueError('Invalid fixture inventory')
             self._write(f'give {self.player} minecraft:{item} {count}')
-        for command in ['time set noon', 'weather clear', 'difficulty peaceful',
-                        f'effect give {self.player} minecraft:saturation 1 10 true',
-                        f'effect give {self.player} minecraft:instant_health 1 10 true',
-                        f'spawnpoint {self.player} 0 64 0', f'tp {self.player} 0.5 64 0.5 0 0',
-                        f'gamemode survival {self.player}']:
-            self._write(command)
         self.iron_probe = study and task.get('iron_probe', False)
+        spawn = '0.5 64 0.5'
         if self.iron_probe:
             z = -15 if task.get('equip_first') else -13
             if ('iron_ore', 12, -16) not in ores or not self._matches((10, 64, z), 'air'):
                 raise RuntimeError('Unexpected iron trial layout')
-            self._write(f'tp {self.player} 10.5 64 {z + 0.5} 0 0')
+            spawn = f'10.5 64.25 {z + 0.5}'
+        for command in ['time set noon', 'weather clear', 'difficulty peaceful',
+                        f'effect give {self.player} minecraft:saturation 1 10 true',
+                        f'effect give {self.player} minecraft:instant_health 1 10 true',
+                        f'spawnpoint {self.player} 0 64 0', f'tp {self.player} {spawn} 0 0',
+                        f'gamemode survival {self.player}']:
+            self._write(command)
+        if self.iron_probe:
+            # A teleport resets the client ground flag. Verify landing before the timed trial.
+            check = (f'execute if entity @a[name={self.player},x=10.5,y=64,z={z + 0.5},'
+                     'distance=..0.1,nbt={OnGround:1b}]')
+            deadline = time.monotonic() + 3
+            while not self.scalar(check, success=True):
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('Iron trial bot did not land at start')
+                time.sleep(0.05)
         self.drop_terrain = task.get('drop_terrain') if study else None
         if self.drop_terrain:
             place_drop(self, self.drop_terrain)

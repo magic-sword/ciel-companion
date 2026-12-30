@@ -389,7 +389,7 @@ class WorldDriver:
         if self.diagnostics and joined.get('diagnostics') != self.diagnostics:
             await self.close()
             raise RuntimeError('World diagnostics unavailable')
-        self.trace('world_joined', world=joined.get('world'))
+        self.trace('world_joined', world=joined.get('world'), immediate_dig=joined.get('immediate_dig'))
 
     async def _events(self, wait_ms=0):
         status, r = await self.call('GET', f'/events?after={self.cursor}&wait_ms={wait_ms}', timeout=wait_ms / 1000 + 10)

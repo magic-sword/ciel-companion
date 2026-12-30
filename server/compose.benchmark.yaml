@@ -123,6 +123,7 @@ services:
       KNOWLEDGE_DATA: /app/knowledge-data
       CIEL_POINTING_FILE: /app/pointing/selection.json
       # Body variant under test; the runner records the same value in the manifest.
+      CIEL_BENCH_IMMEDIATE_DIG: ${CIEL_BENCH_IMMEDIATE_DIG:-0}
       CIEL_BENCH_MANUAL_DROPS: ${CIEL_BENCH_MANUAL_DROPS:-0}
       CIEL_MINDCRAFT_BLOCKED_ACTIONS: ${CIEL_BENCH_BLOCKED_ACTIONS:-}
     volumes:

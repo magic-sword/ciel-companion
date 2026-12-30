@@ -152,7 +152,9 @@ export class MindcraftRunner extends BodyCommands {
     if (!bot) return;
     alignPlayerCollision(bot);
     confirmedCrafting(bot);
-    syncDirectDig(bot, () => this.bot === bot ? this.current : null);
+    if (process.env.CIEL_BENCH_IMMEDIATE_DIG !== '1') {
+      syncDirectDig(bot, () => this.bot === bot ? this.current : null);
+    }
     this.blocked = false;
     this.actionScope = new ActionScope(bot);
     bot.output = '';

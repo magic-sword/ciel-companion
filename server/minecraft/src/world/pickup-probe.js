@@ -45,6 +45,7 @@ export class PickupProbe {
     for (const item of bot.inventory.items()) inventory[item.name] = (inventory[item.name] ?? 0) + item.count;
     const nearby = nearbyDrops(bot);
     this.events.push('pickup_sample', { action_id: active.id, phase, inventory, nearby, position: position(bot.entity),
+      grounded: bot.entity.onGround, held: bot.heldItem?.name ?? null,
       ...(active.nextId && { next_id: active.nextId }), ...(next && { next }) });
   }
 
