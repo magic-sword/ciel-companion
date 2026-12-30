@@ -377,6 +377,9 @@ export class MindcraftRunner extends BodyCommands {
       const shortage = smeltShortage(bot, c.smelt);
       if (shortage) return { output: `Action output:\n${shortage}\nFurnace kept in inventory.\n` };
     }
+    if (c.useOnDrop) {
+      throw new Failed('item_requires_contact', { output: 'Action output:\nDropped items are picked up on contact.\n' });
+    }
     if (c.breakAt && bot.game?.gameMode === 'survival' && bot.blockAt(new Vec3(...c.breakAt))?.name === 'bedrock') {
       throw new Failed('bedrock', { output: `Action output:\nCannot break bedrock at (${c.breakAt.join(', ')}).\n` });
     }

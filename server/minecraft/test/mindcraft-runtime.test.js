@@ -7,6 +7,20 @@ import { parseCommand } from '../src/protocol.js';
 import minecraftData from 'minecraft-data';
 import { collectBlock } from '../src/vendor/mindcraft/src/agent/library/skills.js';
 
+test('useOn for a dropped item does not report arrival or start pathfinding', async () => {
+  const runner = new MindcraftRunner(() => {}, null);
+  runner.direct = true;
+  runner.interrupt = () => {};
+  let started = false;
+  runner.agent = { actions: { async runAction() { started = true; } } };
+  const result = await runner.execute({ skill: 'command', args: { text: '!useOn("hand", "item")' },
+    useOnDrop: true, token: {} });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'item_requires_contact');
+  assert.match(result.note.output, /picked up on contact/);
+  assert.equal(started, false);
+});
+
 test('direct survival break rejects known bedrock before starting a dig', async () => {
   const runner = new MindcraftRunner(() => {}, null);
   runner.direct = true;

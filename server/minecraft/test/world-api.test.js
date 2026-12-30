@@ -498,6 +498,12 @@ test('successful smelting waits only for the reported gain and releases listener
   assert.equal(bot.listenerCount('end'), 0);
 });
 
+test('only useOn aimed at a loose item requires contact', () => {
+  const parse = target => commandText({ action: 'useOn', args: ['hand', target] }, allowedCommands([]));
+  for (const target of ['item', 'ITEM', 'dropped_item']) assert.equal(parse(target).useOnDrop, true);
+  for (const target of ['item_frame', 'cow', 'lever', 'nothing']) assert.equal(parse(target).useOnDrop, false);
+});
+
 test('arrival synchronizes only a nearby item at the chosen coordinates', async () => {
   const bot = Object.assign(new EventEmitter(), {
     entity: { position: new Vec3(0.5, 64, 0.5) },

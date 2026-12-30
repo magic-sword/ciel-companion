@@ -134,6 +134,7 @@ export function commandText(body, allowed) {
     placement: name === '!placeBlockAt' || name === '!placeHere' ? parsed.args : null,
     recipeQuery: name === '!getCraftingPlan' ? parsed.args : null,
     smelt: name === '!smeltItem' ? parsed.args : null,
+    useOnDrop: name === '!useOn' && ['item', 'dropped_item'].includes(String(parsed.args[1]).toLowerCase()),
     destination: name === '!goToCoordinates' ? parsed.args.slice(0, 3) : null,
     breakAt: name === '!breakBlockAt' ? parsed.args : null,
     digDown: name === '!digDown' ? parsed.args[0] : null,
@@ -206,7 +207,8 @@ export function createWorldApi(deps) {
     s.probe?.beforeAction(cmd.name, id);
     if (inSkill) s.skillActs.set(id, inSkill);
     const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, inSkill,
-      collection: cmd.collection, breakAt: cmd.breakAt, destination: cmd.destination, placement: cmd.placement, craft: cmd.craft,
+      collection: cmd.collection, breakAt: cmd.breakAt, destination: cmd.destination, useOnDrop: cmd.useOnDrop,
+      placement: cmd.placement, craft: cmd.craft,
       craftItems: cmd.craftItems, smelt: cmd.smelt, digDown: cmd.digDown, checkShaft: cmd.checkShaft, scope: s.bodyScope });
     if (inSkill) {
       await done;
