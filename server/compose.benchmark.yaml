@@ -54,6 +54,7 @@ services:
       ENABLE_RCON: 'TRUE'
       RCON_PASSWORD: ${CIEL_BENCH_RCON_PASSWORD:?Set a dedicated CIEL_BENCH_RCON_PASSWORD}
       RCON_CMDS_STARTUP: |-
+        data modify storage ciel_benchmark:meta level set value "${CIEL_BENCH_LEVEL:-ciel-benchmark}"
         data modify storage ciel_benchmark:meta suite set value "ciel-benchmark-v1"
         gamerule minecraft:advance_time false
         gamerule minecraft:advance_weather false

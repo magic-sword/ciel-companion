@@ -5,6 +5,8 @@ from unittest.mock import Mock, AsyncMock
 from server.benchmark.drivers import LoopDriver, WorldDriver
 from server.benchmark.lab import build_route, clear_loose_items, drop_trial_client, place_drop, check_isolation, build_workshop, workshop_state, GAPS, validate_lab
 from server.benchmark.run import load_tasks
+from server.benchmark.lab import build_mine, reset_depth
+from server.benchmark.world import World
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
@@ -79,6 +81,51 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                          ['kill ' + target, 'execute if entity ' + target])
         with self.assertRaises(RuntimeError):
             clear_loose_items(world)
+
+    def test_deep_reset_requires_separate_level_before_writes(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        deep, shallow = tasks['lab_deep_valley'], tasks['lab_valley']
+        self.assertEqual(deep['modes'], ['play'])
+        self.assertEqual(deep['prompt'], shallow['prompt'])
+        self.assertIn('diamond', deep['milestones'])
+        self.assertNotIn('diamond', shallow['milestones'])
+        for level in ('ciel-benchmark', 'ciel-research-v1', ''):
+            rcon = Mock()
+            rcon.command.side_effect = ['"ciel-benchmark-v1"', f'"{level}"']
+            world = World(rcon)
+            world.lease = 'test'
+            with self.assertRaisesRegex(RuntimeError, 'isolated deep level'):
+                world.reset(deep, 7101)
+            self.assertEqual(rcon.command.call_count, 2)
+
+    def test_deep_reset_volume_and_leftover_items(self):
+        world = Mock()
+        world.scalar.return_value = 0
+        reset_depth(world)
+        fills = [c.args[0] for c in world._write.call_args_list if c.args[0].startswith('fill ')]
+        self.assertEqual(fills, [f'fill -48 {y} -48 48 {y+2} 48 minecraft:stone' for y in range(24, 60, 3)])
+        world.scalar.return_value = 1
+        with self.assertRaisesRegex(RuntimeError, 'Items'):
+            reset_depth(world)
+
+    def test_mine_staircase_and_resources(self):
+        world = Mock()
+        world._matches.return_value = True
+        cells = {}
+        for (x, y, z), (a, b, c), name in build_mine(world):
+            for i in range(x, a+1):
+                for j in range(y, b+1):
+                    for k in range(z, c+1):
+                        cells[i, j, k] = name
+        for x in range(5, 36):
+            feet = max(34, 68-x)
+            self.assertNotIn((x, feet-1, -30), cells)
+            for y in range(feet, feet+3):
+                self.assertEqual(cells[x, y, -30], 'cave_air')
+        self.assertEqual(list(cells.values()).count('diamond_ore'), 4)
+        world._matches.side_effect = lambda cell, name: name != 'diamond_ore'
+        with self.assertRaisesRegex(RuntimeError, 'landmark'):
+            build_mine(world)
 
     def test_every_layer_checked(self):
         world = Mock()

@@ -237,7 +237,11 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
     if any(lab):
         if not all(lab) or all_tasks or (mode not in ('play', 'loop') and not scripted):
             raise ValueError('Use only named lab tasks in one run')
-        code = code.replace("os.environ.update(", "os.environ.update(CIEL_BENCH_LEVEL='ciel-research-v1', CIEL_BENCH_STRUCTURES='false', ")
+        deep = 'lab_deep_valley' in selected_tasks
+        if deep and (mode != 'play' or list(selected_tasks) != ['lab_deep_valley']):
+            raise ValueError('Run deep valley play separately')
+        level = 'ciel-deep-v1' if deep else 'ciel-research-v1'
+        code = code.replace("os.environ.update(", f"os.environ.update(CIEL_BENCH_LEVEL='{level}', CIEL_BENCH_STRUCTURES='false', ")
     code=code.replace('EXTRA_ARGS',''.join(repr(str(a))+',' for a in extra))
     code=code.replace('SEED_ARGS',''.join(f"'--seed','{int(seed)}'," for seed in seeds))
     code=code.replace('BLOCKED_VALUE',','.join(blocked))

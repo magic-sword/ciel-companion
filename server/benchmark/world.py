@@ -12,7 +12,7 @@ import time
 import uuid
 
 from .play_variants import build_grove, build_valley
-from .lab import build_route, clear_loose_items, place_drop, check_isolation, build_workshop, workshop_state
+from .lab import DEEP_FLOOR, build_mine, reset_depth, build_route, clear_loose_items, place_drop, check_isolation, build_workshop, workshop_state
 from .farm import layout as farm_layout, commands as farm_commands, checks as farm_checks
 from .house import layout as house_layout, commands as house_commands, checks as house_checks, mob_spot as pasture_spot, LAND as PASTURE_LAND, far_ore_spots
 
@@ -154,6 +154,10 @@ class World:
         self.guard()
         if not self.lease:
             raise RuntimeError('Fixture reset requires the world lease')
+        deep = task.get('id') == 'lab_deep_valley'
+        if deep and not self.rcon.command('data get storage ciel_benchmark:meta level').rstrip().endswith('"ciel-deep-v1"'):
+            raise RuntimeError('Deep reset requires the isolated deep level')
+        floor = DEEP_FLOOR if deep else 60
         self.navigation = task.get('navigation')
         self.wall = repair_layout(seed, task.get('holes', 2), task.get('rotate_wall', False)) if task.get('repair_wall') else None
         self.farm = None
@@ -186,11 +190,16 @@ class World:
             block = 'bedrock' if y == 60 else 'stone' if y < 63 else task.get('surface','grass_block') if y == 63 else 'air'
             self._write(f'fill -48 {y} -48 48 {y} 48 minecraft:{block}')
         study = task.get('id', '').startswith('lab_')
+        if deep:
+            reset_depth(self)
         if study:
             self.restored_air = check_isolation(self)
+        if deep:
+            self._write('fill -48 60 -48 48 60 48 minecraft:stone')
+            self._write(f'fill -48 {floor} -48 48 {floor} 48 minecraft:bedrock')
         # Contain exploration, so changes outside the arena cannot affect later trials.
         for x1, z1, x2, z2 in [(-48,-48,48,-48),(-48,48,48,48),(-48,-48,-48,48),(48,-48,48,48)]:
-            self._write(f'fill {x1} 60 {z1} {x2} 81 {z2} minecraft:bedrock')
+            self._write(f'fill {x1} {floor} {z1} {x2} 81 {z2} minecraft:bedrock')
         rng = random.Random(seed)
         if task['forest'] == 'none':
             trees = []
@@ -211,6 +220,8 @@ class World:
             self._write(f'fill {x} 64 {z} {x} 67 {z} minecraft:oak_log[axis=y]')
         if task.get('valley'):
             valley = build_valley(self, trees)
+        if deep:
+            mine = build_mine(self)
         if task.get('grove'):
             grove = build_grove(self, trees)
         # Ore blocks set into the ground surface, away from the trees and the spawn point.
@@ -325,7 +336,8 @@ class World:
             self.move_target(self.navigation['targets'][0])
         self._check_owner()
         return {'owner': 'target' if self.navigation else ('spectator' if self.owner_online else 'offline'),
-                'layout_seed': seed, 'trees': trees, 'arena': [-48,60,-48,48,81,48],
+                'layout_seed': seed, 'trees': trees, 'arena': [-48,floor,-48,48,81,48],
+                **({'mine': mine} if deep else {}),
                 **({'route_targets': route} if route else {}),
                 **({'valley': valley} if task.get('valley') else {}),
                 **({'grove': grove} if task.get('grove') else {}),

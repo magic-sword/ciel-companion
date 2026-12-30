@@ -2,6 +2,7 @@
 import re
 
 from .play import SNAPSHOTS
+from .play_variants import place_features
 
 
 def study_tasks(tasks):
@@ -9,7 +10,9 @@ def study_tasks(tasks):
     meadow = dict(base['play_meadow'], id='lab_meadow')
     workshop = dict(meadow, id='lab_workshop', workshop=True,
                     inventory={'stone_bricks': 4, 'oak_planks': 6, 'wooden_pickaxe': 1})
-    result = [meadow, workshop, dict(meadow, id='lab_valley', valley=True)]
+    result = [meadow, workshop, dict(meadow, id='lab_valley', valley=True),
+              dict(meadow, id='lab_deep_valley', valley=True,
+                   milestones=meadow['milestones'] + ['iron_pickaxe', 'diamond'])]
     for count in (1, 3):
         result.append(dict(id=f'lab_iron_{count}', modes=['world'], diagnostics='pickup', collect_block='iron_ore',
                            valley=True, forest=meadow['forest'], ores=meadow['ores'], mobs=meadow['mobs'],
@@ -121,6 +124,47 @@ def build_route(world, task):
     if not all(world._matches(cell, block) for cell in targets) or not world._matches((0, 73, 0), 'dirt'):
         raise RuntimeError('Unexpected pickup route layout')
     return targets
+
+
+DEEP_FLOOR = 24
+
+
+def reset_depth(world):
+    # Only the separate deep level owns this volume. Check the resulting
+    # stone against the same underground reference as the shallow studies.
+    region = 'x=-48,y=24,z=-48,dx=96,dy=34,dz=96'
+    world._write(f'kill @e[type=!minecraft:player,{region}]')
+    for y in range(DEEP_FLOOR, 60, 3):
+        world._write(f'fill -48 {y} -48 48 {y+2} 48 minecraft:stone')
+    world._write(f'kill @e[type=minecraft:item,{region}]')
+    if world.scalar(f'execute if entity @e[type=minecraft:item,{region}]'):
+        raise RuntimeError('Items left underground')
+
+
+def mine_features():
+    # From the hill cave, walk down one block per step to a lower chamber.
+    for x in range(5, 35):
+        y = 68 - x
+        yield (x, y, -31), (x, y+3, -29), 'cave_air'
+    yield (35, 34, -35), (43, 39, -24), 'cave_air'
+    yield (10, 58, -32), (13, 59, -32), 'coal_ore'
+    yield (19, 49, -28), (22, 50, -28), 'iron_ore'
+    yield (36, 34, -23), (38, 35, -23), 'gold_ore'
+    yield (44, 34, -32), (44, 35, -31), 'diamond_ore'
+
+
+def build_mine(world):
+    for cell in ((0, DEEP_FLOOR, 0), (48, 40, 0), (-48, 40, 0), (0, 40, -48), (0, 40, 48)):
+        if not world._matches(cell, 'bedrock'):
+            raise RuntimeError('Deep valley boundary missing')
+    if not world._matches((0, 60, 0), 'stone'):
+        raise RuntimeError('Shallow floor still present')
+    features = list(mine_features())
+    place_features(world, features)
+    for start, end, name in features:
+        if not all(world._matches(cell, name) for cell in (start, end)):
+            raise RuntimeError('Deep valley landmark missing')
+    return features
 
 
 def clear_loose_items(world):
