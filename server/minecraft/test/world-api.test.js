@@ -15,7 +15,7 @@ import { awaitSmeltOutput, smeltShortage } from '../src/world/smelting.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
 import { beginPlacement, placementReport, reviewPlacements } from '../src/world/placement.js';
-import { awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
+import { awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { worldId } from '../src/world-id.js';
 import { Workspace } from '../src/world/workspace.js';
@@ -451,6 +451,33 @@ test('successful smelting waits only for the reported gain and releases listener
   assert.equal((await wait(success, 5)).reason, 'timeout');
   assert.equal(inv.listenerCount('updateSlot'), 0);
   assert.equal(bot.listenerCount('end'), 0);
+});
+
+test('direct break waits for a nearby matching inventory gain only', async () => {
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(-0.5, 62, 0.5) },
+    registry: { blocksByName: { stone: { drops: [1] } }, items: { 1: { name: 'cobblestone' } } },
+    inventory: new EventEmitter(),
+  });
+  let count = 2;
+  bot.inventory.items = () => [{ name: 'cobblestone', count }];
+  const controller = new AbortController();
+  const output = 'Action output:\nBroke stone at x:-1.0, y:62.0, z:1.0.\n';
+  const wait = (text = output, target = [-1, 62, 1], ms = 500) =>
+    awaitBreakPickup(bot, { cobblestone: 2 }, target, text, controller.signal, ms);
+  assert.equal(wait('Skipping block'), undefined);
+  assert.equal(wait(output, [0, 62, 1]), undefined);
+  assert.equal(wait(output + output), undefined);
+  bot.entity.position.y = 64;
+  assert.equal(wait(), undefined);
+  bot.entity.position.y = 62;
+  assert.equal((await wait(output, undefined, 5)).reason, 'timeout');
+  const pending = wait();
+  count++;
+  bot.inventory.emit('updateSlot');
+  assert.equal((await pending).reason, 'updated');
+  assert.equal(wait(), undefined);
+  assert.equal(bot.inventory.listenerCount('updateSlot'), 0);
 });
 
 test('last pickup follows inventory changes, handles cancellation and never credits a timeout', async () => {

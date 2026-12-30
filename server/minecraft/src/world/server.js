@@ -58,6 +58,7 @@ export class WorldSession {
     else if (type === 'done') {
       const result = { ok: Boolean(rest.ok), ...(rest.reason ? { reason: rest.reason } : {}), ...(rest.detail ? { detail: rest.detail } : {}),
         ...(rest.note?.output !== undefined ? { output: rest.note.output } : {}) };
+      if (result.ok && rest.note?.break_sync) result.break_sync = rest.note.break_sync;
       if (result.ok && rest.note?.smelt_sync) result.smelt_sync = rest.note.smelt_sync;
       if (result.ok && rest.note?.placement) {
         result.placement = rest.note.placement;
@@ -131,6 +132,7 @@ export function commandText(body, allowed) {
     placement: name === '!placeBlockAt' || name === '!placeHere' ? parsed.args : null,
     recipeQuery: name === '!getCraftingPlan' ? parsed.args : null,
     smelt: name === '!smeltItem' ? parsed.args : null,
+    breakAt: name === '!breakBlockAt' ? parsed.args : null,
     digDown: name === '!digDown' ? parsed.args[0] : null,
     checkShaft: name === '!goToSurface' && allowed.some(c => c.name === '!goToCoordinates'),
     craftItems: items ? parsed.args : null,
@@ -201,7 +203,7 @@ export function createWorldApi(deps) {
     s.probe?.beforeAction(cmd.name, id);
     if (inSkill) s.skillActs.set(id, inSkill);
     const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, inSkill,
-      collection: cmd.collection, placement: cmd.placement, craft: cmd.craft,
+      collection: cmd.collection, breakAt: cmd.breakAt, placement: cmd.placement, craft: cmd.craft,
       craftItems: cmd.craftItems, smelt: cmd.smelt, digDown: cmd.digDown, checkShaft: cmd.checkShaft, scope: s.bodyScope });
     if (inSkill) {
       await done;

@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import { beginPlacement, placementReport } from '../world/placement.js';
 import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
-import { awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
+import { awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
 import { protectCraftMaterials } from '../world/craft-route.js';
 import { awaitSmeltOutput, smeltShortage } from '../world/smelting.js';
@@ -399,9 +399,13 @@ export class MindcraftRunner extends BodyCommands {
     }
     const converted = c.craftItems && itemCraft(bot, c.craftItems, getItemCraftingRecipes);
     if (converted) c.craft = converted.craft;
-    const before = (c.collection || c.craft || c.smelt) && bot?.inventory ? inventory(bot) : null;
+    const before = (c.collection || c.craft || c.smelt || c.breakAt) && bot?.inventory ? inventory(bot) : null;
     const output = await executeCommand(this.agent, converted?.text ?? c.args.text);
     const note = { output: typeof output === 'string' ? output.slice(0, 4000) : output ?? '' };
+    if (c.breakAt && bot === this.bot && bot?.inventory) {
+      const sync = await awaitBreakPickup(bot, before, c.breakAt, output, c.token.signal);
+      if (sync) note.break_sync = sync;
+    }
     if (c.smelt && bot === this.bot && bot?.inventory) {
       const sync = await awaitSmeltOutput(bot, before, c.smelt, output, c.token.signal);
       if (sync) note.smelt_sync = sync;
