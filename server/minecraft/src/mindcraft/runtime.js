@@ -1,6 +1,6 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
-import { craftReport, materialEvidence } from '../world/crafting.js';
+import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
 import { protectCraftMaterials } from '../world/craft-route.js';
@@ -356,8 +356,10 @@ export class MindcraftRunner extends BodyCommands {
     this.agent.shut_up = false;
     this.activity(c, 'executing', c.args.text);
     const bot = this.bot;
+    const converted = c.craftItems && itemCraft(bot, c.craftItems, getItemCraftingRecipes);
+    if (converted) c.craft = converted.craft;
     const before = (c.collection || c.craft) && bot?.inventory ? inventory(bot) : null;
-    const output = await executeCommand(this.agent, c.args.text);
+    const output = await executeCommand(this.agent, converted?.text ?? c.args.text);
     const note = { output: typeof output === 'string' ? output.slice(0, 4000) : output ?? '' };
     if (c.collection) {
       note.collection = collectionReport(c.collection, output);
@@ -369,6 +371,7 @@ export class MindcraftRunner extends BodyCommands {
     }
     if (c.craft) {
       note.craft = craftReport(c.craft, output);
+      if (converted) Object.assign(note.craft, { quantity: converted.quantity, per_run: converted.perRun });
       Object.assign(note.craft, materialEvidence(note.craft, before, getItemCraftingRecipes));
     }
     if (c.collection || c.craft) {

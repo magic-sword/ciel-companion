@@ -106,10 +106,14 @@ export function commandText(body, allowed) {
   const name = text.match(/^!(\w+)/)?.[0];
   const known = name && allowed.find(c => c.name === name);
   if (!known) return { error: 'unknown_action', detail: name ?? text.slice(0, 40) };
-  const parsed = parseCommandMessage(text);
+  const items = name === '!craftItems';
+  if (items && (!/^!craftItems\(\s*["']?\w+["']?\s*,\s*\d+\s*\)$/.test(text) ||
+      (body.action && !Number.isSafeInteger(body.args?.[1])))) return { error: 'bad_args' };
+  const parsed = parseCommandMessage(items ? text.replace(/^!craftItems/, '!craftRecipe') : text);
   if (typeof parsed === 'string') return { error: 'bad_args', detail: parsed };
   return { text, name, query: known.query, collection: name === '!collectBlocks' ? parsed.args : null,
     recipeQuery: name === '!getCraftingPlan' ? parsed.args : null,
+    craftItems: items ? parsed.args : null,
     craft: name === '!craftRecipe' ? parsed.args : null };
 }
 
@@ -120,7 +124,7 @@ export function createWorldApi(deps) {
   let session = null;
 
   const exclusions = (s, inSkill = false) => inSkill ? s.excluded : (s?.directExcluded ?? []);
-  const allowed = (s, inSkill) => allowedCommands([...(deps.blocked ?? []), ...exclusions(s, inSkill)]);
+  const allowed = (s, inSkill) => allowedCommands([...(deps.blocked ?? []), ...exclusions(s, inSkill)], s?.craftItems && !inSkill);
 
   function release(reason) {
     const s = session;
@@ -147,7 +151,7 @@ export function createWorldApi(deps) {
       const agent = cmd.recipeQuery && excluded.length
         ? Object.assign(Object.create(runner.agent), { blocked_actions: [...runner.agent.blocked_actions, ...excluded] })
         : runner.agent;
-      const local = cmd.recipeQuery && heldRecipeText(agent.bot, cmd.recipeQuery);
+      const local = cmd.recipeQuery && heldRecipeText(agent.bot, cmd.recipeQuery, s.craftItems && !inSkill);
       let output = local ?? await executeCommand(agent, cmd.text);
       if (cmd.recipeQuery && !local && typeof output === 'string')
         output = '標準レシピでの見積もり（代替材料によって必要数は変わります）\n' + output;
@@ -156,7 +160,7 @@ export function createWorldApi(deps) {
     // A repeated production decision may cross the completion event. Its
     // original result is already queued for the loop's pending event cursor.
     const current = runner.current;
-    const production = cmd.name === '!craftRecipe' || cmd.name === '!smeltItem';
+    const production = Boolean(cmd.craft || cmd.craftItems) || cmd.name === '!smeltItem';
     if (!inSkill && !s.skill && !runner.pending && body.reuse_action_id === s.nextId) {
       const sameProduction = production && s.lastProduction === cmd.text;
       const result = sameProduction && s.results.get(s.nextId);
@@ -176,7 +180,7 @@ export function createWorldApi(deps) {
     s.lastProduction = !inSkill && production ? cmd.text : null;
     s.probe?.beforeAction(cmd.name, id);
     if (inSkill) s.skillActs.set(id, inSkill);
-    const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, collection: cmd.collection, craft: cmd.craft, scope: s.bodyScope });
+    const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, collection: cmd.collection, craft: cmd.craft, craftItems: cmd.craftItems, scope: s.bodyScope });
     if (inSkill) {
       await done;
       s.skillActs.delete(id);
@@ -303,7 +307,7 @@ export function createWorldApi(deps) {
     const bearer = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
     // 受け持っている呼び手には、その受け持ちで使える操作だけを見せる
     const mine = session && sameToken(bearer, session.token) ? session : null;
-    if (m === 'GET' && (p === '/docs' || p === '/api.md')) return [200, deps.docs(exclusions(mine)), 'text/markdown; charset=utf-8'];
+    if (m === 'GET' && (p === '/docs' || p === '/api.md')) return [200, deps.docs(exclusions(mine), mine?.craftItems), 'text/markdown; charset=utf-8'];
     // 操作の一覧をデータで（呼ぶ側が決定の形を閉じた選択肢にできるように）。説明は /docs
     if (m === 'GET' && p === '/actions') return [200, {
       checks: Object.keys(PREDICATES), capabilities: deps.workspace?.available ? ['workspace', 'skills'] : [],
@@ -320,6 +324,7 @@ export function createWorldApi(deps) {
       }
       if (session) return [409, { error: 'busy' }];
       const s = new WorldSession();
+      s.craftItems = body?.craft_items === true;
       s.excluded = exclude.map(x => `!${x}`);
       s.directExcluded = [...s.excluded, ...direct.map(x => `!${x}`)];
       if (!deps.claim(s)) return [409, { error: 'busy' }];
@@ -329,7 +334,8 @@ export function createWorldApi(deps) {
         s.probe = new PickupProbe(deps.bot(), s.events);
       }
       log('世界APIが体を受け持った');
-      return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, reusable_actions: ['collectBlocks', 'craftRecipe', 'smeltItem'], ...(s.probe && {
+      return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, ...(s.craftItems && { craft_items: true }),
+        reusable_actions: ['collectBlocks', s.craftItems ? 'craftItems' : 'craftRecipe', 'smeltItem'], ...(s.probe && {
         diagnostics: 'pickup', immediate_dig: process.env.CIEL_BENCH_IMMEDIATE_DIG === '1',
         idle_pickup: deps.bot().modes?.isOn('item_collecting'),
       }) }];

@@ -43,14 +43,15 @@ export function heldRecipe(item, quantity, inventory, table) {
   return supply(item, quantity, inventory, [])?.steps ?? null;
 }
 
-export function heldRecipeText(bot, [item, quantity]) {
+export function heldRecipeText(bot, [item, quantity], craftItems = false) {
   const stock = getInventoryCounts(bot);
   const table = stock.crafting_table > 0 || getNearestBlock(bot, 'crafting_table', 16) != null;
   const steps = heldRecipe(item, quantity, stock, table);
   if (!steps) return null;
   const lines = steps.map(({ item, runs, inputs, output }) => {
     const materials = Object.entries(inputs).map(([key, n]) => `${key} ×${n}`).join(' + ');
-    return `craftRecipe("${item}", ${runs})：${materials} → ${item} ×${output}（1回で${output / runs}個）`;
+    const call = craftItems ? `craftItems("${item}", ${output})` : `craftRecipe("${item}", ${runs})`;
+    return `${call}：${materials} → ${item} ×${output}（1回で${output / runs}個）`;
   });
   return [`手持ちの材料で追加製作する例（${item} の所持数 ${stock[item] ?? 0}、追加希望 ${quantity}個）`, ...lines].join('\n');
 }

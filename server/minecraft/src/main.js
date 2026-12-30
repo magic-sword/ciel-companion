@@ -130,7 +130,7 @@ const world = WORLD_PORT === null ? null : createWorldApi({
   bot: () => bot,
   observe: () => state(),
   references: () => pointing.latest(bot),
-  docs: (excluded = []) => worldDocs({ blocked: [...blockedActions(), ...excluded], owner: OWNER, world: WORLD, version: MC.version }),
+  docs: (excluded = [], craftItems = false) => worldDocs({ craftItems, blocked: [...blockedActions(), ...excluded], owner: OWNER, world: WORLD, version: MC.version }),
   workspace: new Workspace({ root: env.CIEL_WORKSPACE_DIR, game: 'minecraft', world: WORLD }),
   owner: OWNER,
   world: WORLD,

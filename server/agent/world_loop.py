@@ -165,9 +165,10 @@ def world_instructions(text, features):
 class WorldClient:
     """世界APIの呼び手。ゲームによらず同じ。"""
 
-    def __init__(self, url, *, join_key=None, exclude_direct=(), diagnostics=None):
+    def __init__(self, url, *, join_key=None, exclude_direct=(), diagnostics=None, craft_items=False):
         self.diagnostics = diagnostics
         self.exclude_direct = tuple(exclude_direct)
+        self.craft_items = craft_items
         self.url = url.rstrip('/')
         self.join_key = join_key
         self.token = None
@@ -196,12 +197,17 @@ class WorldClient:
         options = {'exclude': list(exclude)} if exclude else {}
         if self.diagnostics:
             options['diagnostics'] = self.diagnostics
+        if self.craft_items:
+            options['craft_items'] = True
         if self.exclude_direct:
             options['exclude_direct'] = list(self.exclude_direct)
         status, r = await self._call('POST', '/join', options or None)
         if status != 200:
             return None
         self.token = r['token']
+        if self.craft_items and r.get('craft_items') is not True:
+            await self.leave()
+            raise RuntimeError('World item quantity mode unavailable')
         if self.diagnostics and r.get('diagnostics') != self.diagnostics:
             await self.leave()
             raise RuntimeError('World diagnostics unavailable')

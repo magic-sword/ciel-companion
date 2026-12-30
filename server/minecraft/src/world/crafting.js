@@ -1,3 +1,14 @@
+// Resolve after any previous command has settled. Match the recipe order of
+// Mindcraft's craftRecipe, including alternate recipes with different yields.
+export function itemCraft(bot, [item, quantity], recipes) {
+  const id = bot.registry.itemsByName[item]?.id;
+  const recipe = id && (bot.recipesFor(id, null, 1, null)[0] ?? bot.recipesFor(id, null, 1, true)[0]);
+  const perRun = recipe?.result?.count ?? recipes(item)?.[0]?.[1].craftedCount ?? null;
+  // With no recipe, let Mindcraft report that fact without assuming a yield.
+  const runs = perRun ? Math.ceil(quantity / perRun) : 1;
+  return { craft: [item, runs], quantity, perRun, text: `!craftRecipe("${item}", ${runs})` };
+}
+
 // The pinned Mindcraft command reports recipe runs. A run can produce several items.
 export function craftReport([item, requested], output) {
   const unknown = { item, requested, reported: null, status: 'unknown' };
@@ -61,6 +72,7 @@ export function craftSummary({ craft: c }) {
     Object.entries(inputs).map(([name, n]) => `${name} ${n}個`).join(' + ') + ` → ${item} ${output}個`);
   const amounts = (c.materials ?? []).map(m => `${m.item} 必要${m.required}個・所持${m.held}個・不足${m.missing}個`);
   const totals = amounts.length ? `。${c.requested}回分の材料例：${amounts.join('、')}` : '';
-  const details = batches.length ? `。craftRecipe 1回分の例：${batches.join('、')}` : '';
-  return `${c.item} の製作報告 ${c.reported ?? '不明'}/${c.requested}回${reason ? '、' + reason : ''}${totals}${details}`;
+  const unit = c.quantity && c.per_run ? `追加希望${c.quantity}個、1回で${c.per_run}個、` : '';
+  const details = batches.length ? `。製作1回分の例：${batches.join('、')}` : '';
+  return `${c.item} の製作報告 ${unit}${c.reported ?? '不明'}/${c.requested}回${reason ? '、' + reason : ''}${totals}${details}`;
 }

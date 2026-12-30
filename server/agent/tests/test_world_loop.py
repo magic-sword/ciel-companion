@@ -420,6 +420,15 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.token)
         self.assertEqual(client._call.await_args_list[0].args[2], {'diagnostics': 'pickup'})
 
+    async def test_item_quantities_require_explicit_support(self):
+        client = world_loop.WorldClient('http://example.invalid', craft_items=True)
+        self.addAsyncCleanup(client.close)
+        client._call = AsyncMock(side_effect=[(200, dict(token='seat')), (200, dict(ok=True))])
+        with self.assertRaisesRegex(RuntimeError, 'quantity mode unavailable'):
+            await client.join()
+        self.assertIsNone(client.token)
+        self.assertEqual(client._call.await_args_list[0].args[2], {'craft_items': True})
+
     async def test_capabilities_are_scoped_and_validated(self):
         client = world_loop.WorldClient('http://example.invalid')
         self.addAsyncCleanup(client.close)

@@ -11,7 +11,7 @@ import { BodyCommands } from '../src/body-command.js';
 import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
-import { craftReport, craftSummary, materialEvidence } from '../src/world/crafting.js';
+import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { worldId } from '../src/world-id.js';
@@ -735,6 +735,53 @@ test('a caller can leave actions out for its session, and skills cannot use them
     const [done] = await events(w, 'skill_done');
     assert.equal(done.result.error, 'unknown_action');
     assert.equal((await w.call('POST', '/join', { exclude: ['bad name'] })).status, 400);
+  } finally { w.close(); }
+});
+
+test('item quantities use the live recipe yield and round up once', () => {
+  const bot = { registry: { itemsByName: { stick: { id: 3 } } },
+    recipesFor: (_id, _meta, _n, table) => table ? [{ result: { count: 4 } }] : [] };
+  const absent = () => null;
+  for (const [quantity, runs] of [[1, 1], [3, 1], [4, 1], [5, 2]]) {
+    const result = itemCraft(bot, ['stick', quantity], absent);
+    assert.equal(result.text, `!craftRecipe("stick", ${runs})`);
+    assert.equal(result.perRun, 4);
+  }
+  bot.recipesFor = () => [{ result: { count: 1 } }];
+  assert.equal(itemCraft(bot, ['stick', 4], absent).craft[1], 4);
+});
+
+test('item mode scopes direct actions, query examples and reuse while skills retain runs', async () => {
+  const received = [];
+  const w = await setup({ run: async c => {
+    received.push(c.craftItems ?? c.craft);
+    return { ok: true, note: { output: 'done' } };
+  }});
+  try {
+    w.runner.agent = { bot: { ...fakeBot(), inventory: { slots: [{ name: 'oak_planks', count: 4 }] },
+      findBlocks: () => [] }, blocked_actions: [] };
+    const joined = (await w.call('POST', '/join', { craft_items: true })).json;
+    w.setToken(joined.token);
+    assert.equal(joined.craft_items, true);
+    assert.ok(joined.reusable_actions.includes('craftItems'));
+    const names = (await w.call('GET', '/actions')).json.actions.map(a => a.name);
+    assert.ok(names.includes('craftItems') && !names.includes('craftRecipe'));
+    const query = await w.call('POST', '/act', { action: 'getCraftingPlan', args: ['stick', 4] });
+    assert.match(query.json.output, /craftItems\("stick", 4\)/);
+    for (const n of [0, -1, 0.5, '4', 3.25]) {
+      assert.equal((await w.call('POST', '/act', { action: 'craftItems', args: ['stick', n] })).status, 400);
+    }
+    assert.equal((await w.call('POST', '/act', { command: '!craftRecipe("stick", 4)' })).status, 400);
+    const request = { action: 'craftItems', args: ['stick', 4], wait_ms: 2000 };
+    const r = (await w.call('POST', '/act', request)).json;
+    assert.equal((await w.call('POST', '/act', { ...request, reuse_action_id: r.action_id })).json.reused, true);
+    const content = 'async function main() { return await act("craftRecipe", "stick", 1); }';
+    await w.call('PUT', '/workspace/game/skills/sticks.js', { content, base_version: null });
+    await w.call('POST', '/run', { skill: 'sticks' });
+    const [done] = await events(w, 'skill_done');
+    assert.equal(done.result.ok, true);
+    assert.deepEqual(received, [['stick', 4], ['stick', 1]]);
+    assert.ok(!allowedCommands(['!craftRecipe'], true).some(c => c.name === '!craftItems'));
   } finally { w.close(); }
 });
 
