@@ -521,6 +521,34 @@ test('arrival synchronizes only a nearby item at the chosen coordinates', async 
   assert.equal(bot.inventory.listenerCount('updateSlot'), 0);
 });
 
+test('arrival during descent can observe pickup below the feet before the next decision', async () => {
+  const target = new Vec3(0.13, 62, 0.88);
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(0.5, 63.92, 0.5), velocity: new Vec3(0, -0.1, 0), onGround: true },
+    entities: { 5: { name: 'item', position: target, getDroppedItem: () => ({ name: 'cobblestone', count: 1 }) } },
+    inventory: new EventEmitter(),
+  });
+  bot.inventory.items = () => [];
+  const controller = new AbortController();
+  const wait = () => awaitArrivalPickup(bot, {}, [0.13, 62, 0.88], controller.signal);
+  assert.equal(wait(), undefined);
+  bot.entity.onGround = false;
+  bot.entity.velocity.y = 0.1;
+  assert.equal(wait(), undefined);
+  bot.entity.velocity.y = -0.1;
+  bot.entity.position.x = 2;
+  assert.equal(wait(), undefined);
+  bot.entity.position.x = 0.5;
+  bot.entity.position.y = 65;
+  assert.equal(wait(), undefined);
+  bot.entity.position.y = 63.92;
+  const pending = wait();
+  bot.inventory.items = () => [{ name: 'cobblestone', count: 1 }];
+  bot.inventory.emit('updateSlot');
+  assert.equal((await pending).reason, 'updated');
+  assert.equal(bot.inventory.listenerCount('updateSlot'), 0);
+});
+
 test('direct break waits for a nearby matching inventory gain only', async () => {
   const bot = Object.assign(new EventEmitter(), {
     entity: { position: new Vec3(-0.5, 62, 0.5) },

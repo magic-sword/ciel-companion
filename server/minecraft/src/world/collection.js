@@ -54,11 +54,15 @@ export function awaitBreakPickup(bot, before, target, output, signal, limitMs = 
 }
 
 // An item at the requested destination can still be visible on the arrival tick.
-export function awaitArrivalPickup(bot, before, [x, y, z], signal, limitMs = 200) {
-  if (!before || signal.aborted) return;
-  const drop = nearbyDrops(bot).find(d => d.item && d.count > 0 && d.distance <= 1.5 &&
+export function awaitArrivalPickup(bot, before, [x, y, z], signal) {
+  const feet = bot.entity?.position;
+  if (!before || signal.aborted || !feet) return;
+  // GoalNear can finish on the first tick of a fall through a newly opened floor.
+  const descending = bot.entity.onGround === false && bot.entity.velocity?.y < 0 &&
+    feet.y > y && feet.y - y <= 2 && Math.hypot(feet.x - x, feet.z - z) <= 1;
+  const drop = nearbyDrops(bot).find(d => d.item && d.count > 0 && (d.distance <= 1.5 || descending) &&
     Math.hypot(d.position[0] - x, d.position[1] - y, d.position[2] - z) <= 0.1);
-  if (drop) return awaitInventoryGain(bot, drop.item, (before[drop.item] ?? 0) + 1, signal, limitMs, 1);
+  if (drop) return awaitInventoryGain(bot, drop.item, (before[drop.item] ?? 0) + 1, signal, descending ? 350 : 200, 1);
 }
 
 export function actionSummary(id, report, { changed, output }) {
