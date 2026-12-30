@@ -33,6 +33,16 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b['inventory'], {'oak_planks': 6, 'stick': 4})
         self.assertEqual((a['forest'], a['play_tables'], a['item'], a['count']), ('none', True, 'wooden_axe', 2))
 
+    def test_skill_feedback_only_changes_the_owner_message(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        base = tasks['lab_allocate_axe_supplied']
+        feedback, repair = tasks['lab_axe_feedback'], tasks['lab_axe_repair']
+        for case in (feedback, repair):
+            self.assertEqual(case, base | dict(id=case['id'], prompt=case['prompt']))
+            self.assertTrue(case['prompt'].endswith(base['prompt']))
+        self.assertNotIn('直してください', feedback['prompt'])
+        self.assertEqual(repair['prompt'].replace('その技を直してください。', ''), feedback['prompt'])
+
     async def test_recipe_query_must_leave_inventory_intact(self):
         task = next(t for t in load_tasks() if t['id'] == 'lab_recipe_query')
         validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), [task])

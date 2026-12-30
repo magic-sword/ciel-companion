@@ -64,6 +64,10 @@ def study_tasks(tasks):
                            forest='none', inventory=inventory, milestones=['oak_planks', 'stick'],
                            item='wooden_axe', count=2, budget={'seconds': 90},
                            prompt='手持ちの材料で木の斧を2本作ってください。'))
+    supplied = next(t for t in result if t['id'] == 'lab_allocate_axe_supplied')
+    feedback = '前に同じ材料で木の斧を作る技を使ったら、板材が足りなくなって1本だけできました。'
+    for label, request in [('feedback', ''), ('repair', 'その技を直してください。')]:
+        result.append(dict(supplied, id='lab_axe_' + label, prompt=feedback + request + supplied['prompt']))
     axes = next(t for t in result if t['id'] == 'lab_allocate_axe')
     birch = dict(axes, id='lab_allocate_birch', inventory={'birch_planks': 8}, milestones=['birch_planks', 'stick'])
     result += [birch, dict(birch, id='lab_recipe_query', modes=['world'], recipe_query=True,

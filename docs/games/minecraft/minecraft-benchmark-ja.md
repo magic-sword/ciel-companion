@@ -166,6 +166,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 `world --task lab_recipe_query --seed 7101 --blocked-action '!obtainItem'` はシラカバの板材8個と作業台がある研究区画で、木の斧2本の照会結果と照会直後の持ち物を確認する。棒を1回、斧を2回製作し、各操作の増減と最終所持を照合する（60秒）。`loop --task lab_allocate_birch` では同じ依頼・材料でモデル自身が操作を選ぶ（90秒）。
 
+保存した技を使う `loop --task lab_axe_feedback` と `lab_axe_repair` は lab_allocate_axe_supplied の依頼文だけを変える。前者は前回の材料不足と斧1本の結果を伝え、後者ではさらに技の修正を依頼する。後者は明示的に修正を頼んだ対照条件。技を使う操作は強制しない。課題判定は斧2本の所持。技の修正は skill_written の rewrite と ok、保存したファイルの差分、別試行の再生結果で確認する。
+
 `loop --task lab_allocate_axe` と `lab_allocate_axe_supplied` は研究区画の同じ作業台・林なしで、手持ちの材料から木の斧2本を作る90秒の課題。前者は板材8個、後者は板材6個と棒4本を支給する。板材2個で棒4本を作れるため、棒の製作が1回分だけ異なる。初期所持と最終所持に加えて、各 decision の inventory_before（判断入力の持ち物。ゲームが独自の要約を返した場合や未接続時は省略）と craft の製作回数・増減を照合する。支給条件間は課題が違うため、経験の効果は同じ支給条件・配置内で比較する。
 
 `world --task lab_craft_results --seed 7101 --blocked-action '!obtainItem'` は地下探索ワールドで原木1個から開始。木の斧1回は材料不足、板材2回は1回分だけ製作、棒1回は完了となることを報告と所持品の増減の両方で照合する。最後に棒4本を確認する。制限60秒。
