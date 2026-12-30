@@ -205,7 +205,7 @@ test('placement movement preserves blocks, records route changes and restores th
       assert.deepEqual(this.movements.scafoldingBlocks, []);
       assert.equal(g.isEnd(new Vec3(1, 65, 1)), true);
       bot.emit('path_update', { status: 'partial', path: [] });
-      if (blocked) return bot.emit('path_update', { status: blocked, path: [] });
+      if (blocked) return bot.emit('path_update', blocked);
       queueMicrotask(() => bot.emit('goal_reached', g));
       bot.emit('blockUpdate', { name: 'oak_planks' }, { name: 'air', position: new Vec3(2, 66, 0) });
     }
@@ -219,10 +219,14 @@ test('placement movement preserves blocks, records route changes and restores th
   assert.equal(path.goal, null);
   assert.equal(path.movements, original);
   assert.equal(placementReport(bot, start).reason, undefined);
-  blocked = 'timeout';
+  blocked = { status: 'noPath', path: [] };
+  await path.goto(goal);
+  assert.equal(placementReport(bot, start).reason, 'no_build_route');
+  assert.equal(placementReport({ blockAt: () => ({ name: start.item }) }, start).reason, undefined);
+  blocked = { status: 'timeout', path: [{}] };
   await assert.rejects(path.goto(goal), /Timeout/);
   assert.equal(placementReport(bot, start).reason, 'route_timeout');
-  blocked = 'noPath';
+  blocked = { status: 'noPath', path: [{}] };
   await assert.rejects(path.goto(goal), /NoPath/);
   for (const event of ['goal_updated', 'goal_reached', 'path_stop', 'path_update'])
     assert.equal(bot.listenerCount(event), 0);

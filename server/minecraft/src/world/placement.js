@@ -36,6 +36,9 @@ async function approachPlacement(bot, goal, route, start) {
       listeners.path_update = result => {
         if (pf.goal !== goal || pf.movements !== route) return;
         start.route_search = { status: result.status, steps: result.path.length };
+        // A support face can be within click reach even when the goal is
+        // unreachable. Preserve goto's direct attempt on a final empty path.
+        if (!result.path.length && ['noPath', 'timeout'].includes(result.status)) return resolve();
         if (result.status === 'noPath') fail('NoPath');
         if (result.status === 'timeout') fail('Timeout');
       };
