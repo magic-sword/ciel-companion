@@ -135,6 +135,12 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     if (c.collection) {
       w.bot.collectBlock = { targets: { empty: false } };
       w.bot.emit('diggingCompleted', { position: new Vec3(10, 63, -5) });
+      const goal = { entity: { name: 'item', id: 9, position: new Vec3(12, 64, -5) } };
+      w.bot.emit('goal_updated', null);
+      w.bot.emit('goal_updated', { entity: { name: 'player' } });
+      w.bot.emit('goal_updated', goal);
+      goal.entity.position.x++;
+      w.bot.emit('goal_reached', goal);
       count = 7;
     }
     else {
@@ -156,6 +162,12 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     const action = await w.call('POST', '/act', { action: 'collectBlocks', args: ['cobblestone', 8], wait_ms: 1000 });
     const [dug] = await events(w, 'pickup_dig');
     assert.equal(dug.plugin, true);
+    assert.deepEqual((await events(w, 'pickup_approach')).map(e => e.position), [[12, 64, -5]]);
+    const [arrival] = await events(w, 'pickup_arrive');
+    assert.equal(arrival.entity, 9);
+    assert.equal(arrival.action_id, action.json.action_id);
+    assert.deepEqual(arrival.position, [13, 64, -5]);
+    assert.deepEqual(arrival.bot_position, [10, 64, -5]);
     assert.deepEqual(dug.position, [10, 63, -5]);
     const drop = { name: 'item', id: 3, position: b.entity.position, getDroppedItem: () => ({ name: 'cobblestone', count: 1 }) };
     b.entities[3] = drop;
@@ -191,6 +203,8 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     assert.equal(b.listenerCount('itemDrop'), 0);
     assert.equal(b.listenerCount('entityGone'), 0);
     assert.equal(b.listenerCount('diggingCompleted'), 0);
+    assert.equal(b.listenerCount('goal_updated'), 0);
+    assert.equal(b.listenerCount('goal_reached'), 0);
   } finally { w.close(); }
 });
 

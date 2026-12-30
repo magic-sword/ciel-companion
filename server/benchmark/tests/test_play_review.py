@@ -60,6 +60,8 @@ class ReviewTests(unittest.TestCase):
         directory.mkdir()
         records = [dict(kind='pickup_dig', at=102.003, plugin=False, action_id=2, extra='private'),
                    dict(kind='pickup_drop', at=102.006, entity=7, action_id=2),
+                   dict(kind='pickup_approach', at=102.01, entity=7, action_id=2),
+                   dict(kind='pickup_arrive', at=102.7, entity=7, action_id=2, bot_position=[2, 74, 0]),
                    dict(kind='pickup_notice', at=103, entity=7, action_id=2),
                    dict(kind='action_done', at=104, action_id=2,
                         collection=dict(drop_sync=dict(ms=3, extra='private')))]
@@ -67,7 +69,9 @@ class ReviewTests(unittest.TestCase):
         (directory / 'trace.jsonl').write_text('\n'.join(map(json.dumps, events)))
         row = export(self.root)['trials'][0]['rounds'][0]
         self.assertEqual(row['choices'], {})
-        joined, dig, drop, notice, done = row['events']
+        joined, dig, drop, approach, arrive, notice, done = row['events']
+        self.assertEqual(approach['entity'], arrive['entity'])
+        self.assertEqual(arrive['bot_position'], [2, 74, 0])
         self.assertIs(joined['immediate_dig'], False)
         self.assertEqual((dig['seconds'], dig['body_seconds'], dig['plugin']), (5, 2.003, False))
         self.assertEqual(drop['entity'], notice['entity'])

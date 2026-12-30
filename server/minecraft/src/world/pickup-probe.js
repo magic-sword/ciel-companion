@@ -30,6 +30,16 @@ export class PickupProbe {
         plugin: bot.collectBlock?.targets ? !bot.collectBlock.targets.empty : null,
         held: bot.heldItem?.name ?? null, bot_position: position(bot.entity) });
     };
+    const track = kind => goal => {
+      const entity = goal?.entity;
+      if (!this.active || this.active.done || entity?.name !== 'item') return;
+      this.events.push(kind, { action_id: this.active.id, entity: entity.id,
+        item: droppedItem(entity)?.name ?? null, position: position(entity), bot_position: position(bot.entity) });
+    };
+    this.approach = track('pickup_approach');
+    this.arrive = track('pickup_arrive');
+    bot.on('goal_updated', this.approach);
+    bot.on('goal_reached', this.arrive);
     bot.on('diggingCompleted', this.dug);
     bot.on('entityGone', this.gone);
     bot.on('itemDrop', this.drop);
@@ -83,6 +93,8 @@ export class PickupProbe {
   }
 
   close() {
+    this.bot.off('goal_updated', this.approach);
+    this.bot.off('goal_reached', this.arrive);
     this.bot.off('diggingCompleted', this.dug);
     this.bot.off('entityGone', this.gone);
     this.bot.off('itemDrop', this.drop);
