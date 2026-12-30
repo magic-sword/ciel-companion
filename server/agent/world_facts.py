@@ -15,6 +15,9 @@ def decision_evidence(seen, *, diagnostics=False):
         return {}
     inventory = seen.get('inventory')
     evidence = {'inventory_before': dict(inventory)} if isinstance(inventory, dict) else {}
+    owner = seen.get('owner_seen') or {}
+    if owner.get('name') and isinstance(owner.get('visible'), bool):
+        evidence['owner_visible_before'] = owner['visible']
     surroundings = seen.get('surroundings')
     if diagnostics and isinstance(surroundings, str) and surroundings.strip():
         evidence['surroundings_before'] = surroundings

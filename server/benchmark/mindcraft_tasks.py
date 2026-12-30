@@ -72,7 +72,10 @@ def progress(task, observed, initial, final):
     if task.get('farm') or task.get('house'):
         target = farm_progress(final.get('goal_blocks'))
     else:
-        gained = final['inventory'].get(task['item'], 0) - initial['inventory'].get(task['item'], 0)
+        if task.get('handoff') == 'give':
+            gained = final['owner_sticks'] - initial['owner_sticks']
+        else:
+            gained = final['inventory'].get(task['item'], 0) - initial['inventory'].get(task['item'], 0)
         target = max(0.0, min(1.0, gained/task['count']))
     milestones = task['milestones']
     reached = len(milestones) if target >= 1 else len(set(observed) & set(milestones))

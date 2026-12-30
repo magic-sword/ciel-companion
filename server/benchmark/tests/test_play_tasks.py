@@ -56,6 +56,46 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(commands[0], 'gamemode creative Bench_Owner')
         self.assertEqual(commands[-1], 'tp Bench_Owner 12 64 3')
 
+    async def test_delivery_requires_recipient_gain_and_crafting_requires_retention(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        make, give = tasks['lab_sticks_make'], tasks['lab_sticks_give']
+        self.assertEqual(make['prompt'], tasks['lab_sticks_far']['prompt'])
+        self.assertEqual(make['inventory'], give['inventory'])
+        initial = dict(inventory={'stick': 0}, health=20, deaths=0, position=[0, 64, 0], owner_sticks=7)
+        held = dict(initial, inventory={'stick': 4})
+        delivered = dict(initial, owner_sticks=11)
+        self.assertTrue(achieved(make, initial, held))
+        self.assertFalse(achieved(give, initial, held))
+        self.assertFalse(achieved(give, initial, dict(initial, owner_sticks=10)))
+        self.assertEqual(progress(give, set(), initial, dict(initial, owner_sticks=10))['target'], .75)
+        self.assertTrue(achieved(give, initial, delivered))
+        for task in (make, give):
+            now = 0
+            async def advance(seconds):
+                nonlocal now
+                now += seconds
+            driver = SimpleNamespace(submit=AsyncMock(), events=lambda: [], goal_state={})
+            trace = Mock()
+            trace.execution.return_value = []
+            self.world.snapshot = lambda items: held if now == 0 else delivered
+            result = await evaluate(task, self.world, driver, trace, initial, seconds=3, max_llm=20,
+                                    max_calls=80, report_grace=1, clock=lambda: now, sleep=advance)
+            self.assertEqual(result['reason'], 'time_budget' if task == make else 'delivery_verified')
+
+    def test_recipient_is_checked_and_returned_to_isolation(self):
+        self.world.scalar = Mock(return_value=1)
+        self.world._write = Mock()
+        self.world.move_target = Mock()
+        self.world.rcon = Mock()
+        task = dict(self.craft, handoff='give')
+        self.assertEqual(self.world.reset(task, 11)['owner'], 'recipient')
+        self.assertIn('gamemode=creative', self.world.scalar.call_args.args[0])
+        self.world.scalar.return_value = 0
+        with self.assertRaisesRegex(RuntimeError, 'recipient'):
+            self.world.snapshot([])
+        self.world.release()
+        self.assertIn('tp Bench_Owner 0.5 64 400.5', self.world._write.call_args.args[0])
+
     def test_late_owner_join_invalidates_snapshot(self):
         self.assertEqual(self.world.reset(self.craft, 11)['owner'], 'offline')
         self.world.scalar = Mock(return_value=0)

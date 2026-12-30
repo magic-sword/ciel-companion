@@ -235,8 +235,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         done = achieved(task, initial, current)
         if task.get('place_here'):
             done = done and driver.outcome == 'placement_verified'
-        # A repair must still be intact at the end of the reporting window.
-        if task.get('repair_wall') and not done:
+        # Repairs and possession must still hold at the end of the reporting window.
+        if (task.get('repair_wall') or task.get('handoff')) and not done:
             success_at = success_wall = None
         if done and success_at is None and not task.get('stop_after_gain') and not expected_decline and elapsed < seconds:
             success_at, success_wall = now, time.time()
@@ -306,6 +306,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         if reason:
             if passed and task.get('place_here'):
                 reason = 'placement_verified'
+            elif passed and task.get('handoff') == 'give':
+                reason = 'delivery_verified'
             elif passed and task.get('repair_wall'):
                 reason = 'repair_verified'
             return {'status':'passed' if passed else 'failed', 'reason':reason,

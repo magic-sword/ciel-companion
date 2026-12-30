@@ -110,6 +110,7 @@ class World:
         self.rcon, self.player = rcon, player
         self.lease = None
         self.owner_online = None
+        self.recipient = False
 
     def guard(self):
         answer = self.rcon.command('data get storage ciel_benchmark:meta suite')
@@ -140,6 +141,10 @@ class World:
 
     def release(self):
         if self.lease:
+            if self.recipient:
+                for command in ('gamemode spectator Bench_Owner', 'tp Bench_Owner 0.5 64 400.5'):
+                    self._write(f'execute if data storage ciel_benchmark:meta {{active:"{self.lease}"}} if entity Bench_Owner run {command}')
+                self.recipient = False
             self.rcon.command('execute if data storage ciel_benchmark:meta '
                               f'{{active:"{self.lease}"}} run data remove storage ciel_benchmark:meta active')
             self.lease = None
@@ -177,6 +182,9 @@ class World:
         self.house = None
         self.mobs = dict(task.get('mobs', {}))
         self.owner_online = bool(self.scalar('execute if entity Bench_Owner', success=True))
+        self.recipient = task.get('handoff') in ('make', 'keep', 'give')
+        if task.get('handoff') and not self.owner_online:
+            raise RuntimeError('Handoff fixture requires Bench_Owner')
         if self.navigation:
             if not self.owner_online:
                 raise RuntimeError('Benchmark fixture owner is not online')
@@ -355,8 +363,12 @@ class World:
                 raise RuntimeError('Fixture house placement failed')
         if self.navigation:
             self.move_target(self.navigation['targets'][0])
+        if self.recipient:
+            self._write('gamemode creative Bench_Owner')
+            self._write('tp Bench_Owner 2.5 64 0.5')
         self._check_owner()
-        return {'owner': 'target' if self.navigation else ('spectator' if self.owner_online else 'offline'),
+        owner = 'target' if self.navigation else 'spectator' if self.owner_online else 'offline'
+        return {'owner': 'recipient' if self.recipient else owner,
                 'layout_seed': seed, 'trees': trees, 'arena': [-48,floor,-48,48,81,48],
                 **({'mine': mine} if mine else {}),
                 **({'shaft_start': landing} if task.get('return_craft') else {}),
@@ -386,6 +398,10 @@ class World:
         return bool(self.scalar(f'execute if block {x} {y} {z} minecraft:{name}', success=True))
 
     def _check_owner(self):
+        if self.recipient:
+            if not self.scalar('execute if entity @a[name=Bench_Owner,gamemode=creative,x=2.5,y=64,z=0.5,distance=..1]', success=True):
+                raise RuntimeError('Handoff recipient left the fixture')
+            return
         if self.navigation:
             return
         check = ('execute if entity @a[name=Bench_Owner,gamemode=spectator,x=0.5,y=64,z=400.5,distance=..1]'
@@ -407,6 +423,8 @@ class World:
         health = self.scalar(f'data get entity {self.player} Health 1000') / 1000
         deaths = self.scalar(f'scoreboard players get {self.player} cieldeaths')
         result = {'inventory': inventory, 'position': position, 'health': health, 'deaths': deaths}
+        if self.recipient:
+            result['owner_sticks'] = self.scalar('clear Bench_Owner minecraft:stick 0')
         if getattr(self, 'workshop', False):
             result['workshop'] = workshop_state(self)
         if getattr(self, 'return_craft', False):
@@ -489,6 +507,8 @@ def achieved(task, initial, current):
     if task.get('farm') or task.get('house'):
         return bool(current.get('goal_blocks')) and all(current['goal_blocks'])
     item = task['item']
+    if task.get('handoff') == 'give':
+        return current['owner_sticks'] - initial['owner_sticks'] == task['count']
     if task.get('furnace_probe'):
         if current.get('furnace_drops') != 0:
             return False

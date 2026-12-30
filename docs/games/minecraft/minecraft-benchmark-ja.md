@@ -210,6 +210,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 `world --task lab_craft_results --seed 7101 --blocked-action '!obtainItem'` は地下探索ワールドで原木1個から開始。木の斧1回は材料不足、板材2回は1回分だけ製作、棒1回は完了となることを報告と所持品の増減の両方で照合する。最後に棒4本を確認する。制限60秒。
 
+`lab_sticks_far`・`lab_sticks_make`・`lab_sticks_keep`・`lab_sticks_give` は板材2個から棒4本を作る比較。loop、空の game、assisted-items、一括取得禁止、各60秒。far は通常の隔離位置。残る3件は専用ボットだけを (2.5,64,0.5) に置き、製作のみ、手元に残す指定、受け渡し指定の順で比較する。最初の3件はシエルの所持、最後は受取人の棒の純増4本を報告猶予中も照合する。操作を選んだ事実、成功報告、実際の取得を分ける。判定前の博士の見え方は decision.owner_visible_before を参照。
+
 `world --task lab_furnace_short --task lab_furnace_loaded --seed 7101 --blocked-action "!obtainItem"` は地下探索ワールドで各120秒。前者は鉄の原石3個、かまど1個、燃料は板材1個と原木1個。現行の精錬が一度に選ぶ燃料1種類では不足する。初回の報告、所持品と落下物を記録し、原木から板材を製作して再試行。鉄インゴット3個とかまど1個の所持を確認する。後者は石炭1個を入れた既設かまどと鉄の原石1個で開始し、鉄インゴット1個と設備の維持を確認する。両方とも開始地点から16マス以内にかまどの落下物がないことを最終条件に含める。
 
 同じ2課題を `loop --workspace empty --workspace-scope game --actions assisted-items` で実行すると、鉄の個数とかまどの保全だけを依頼し、操作はシエルが選ぶ。固定操作の試験とは分けて集計する。
