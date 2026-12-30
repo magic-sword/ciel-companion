@@ -111,6 +111,12 @@ def review(trace: Path):
                 for key in ("name", "ok", "added", "changed", "downgraded", "rewrite", "run_id"):
                     if key in e:
                         event[key] = e[key]
+            if kind in {"skill", "skill_done", "skill_read", "skill_written"}:
+                source = result if kind == "skill_done" else e
+                for key in ("version", "base_version"):
+                    value = source.get(key)
+                    if isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value):
+                        event[key] = value
             row["events"].append(event)
     return rounds
 

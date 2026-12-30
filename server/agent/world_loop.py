@@ -624,13 +624,15 @@ class WorldLoop:
             self.notes.append(f"技「{name}」は動かせなかった：{r.get('error') if isinstance(r, dict) else r} {detail}".strip())
             return
         run_id = r['run_id']
-        self.trace('skill', name=name, args=args, run_id=run_id)
+        self.trace('skill', name=name, args=args, run_id=run_id, version=r.get('version'))
         self.running_skill = (run_id, name)
         await self._watch(lambda events: self.running_skill is None, seconds)
 
     async def _read_skill(self, name):
-        r = await self.world.workspace_read(world_workspace.skill_path(name))
-        self.trace('skill_read', name=name)
+        path = world_workspace.skill_path(name)
+        r = await self.world.workspace_read(path)
+        self.book.versions[path] = r.get('version')
+        self.trace('skill_read', name=name, version=r.get('version'))
         code = r.get('content')
         self.notes.append(f'技「{name}」の中身（行番号つき）：\n' + '\n'.join(f'{n:>3}| {line}' for n, line in enumerate(
             (code or '').splitlines(), 1)) if code else f'技「{name}」は作業場に無い。')
@@ -644,10 +646,11 @@ class WorldLoop:
             return
         path = world_workspace.skill_path(name)
         code = world_workspace.skill_code(d.get('when', ''), [a.strip() for a in d.get('args', []) if a.strip()], d.get('code', ''))
-        current = await self.world.workspace_read(path)
-        status, r = await self.world.workspace_write(path, code, current.get('version'))
-        old = current.get('content') is not None
-        self.trace('skill_written', name=name, rewrite=old, ok=status == 200, lines=code.count('\n'),
+        base = self.book.versions.get(path)
+        status, r = await self.world.workspace_write(path, code, base)
+        old = base is not None
+        self.trace('skill_written', name=name, rewrite=old, ok=status == 200,
+                   base_version=base, version=r.get('version') if status == 200 else None, lines=code.count('\n'),
                    error=None if status == 200 else (r.get('detail') or r.get('error')) if isinstance(r, dict) else status)
         if status != 200:
             detail = (r.get('detail') or r.get('error')) if isinstance(r, dict) else status

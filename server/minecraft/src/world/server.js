@@ -246,13 +246,14 @@ export function createWorldApi(deps) {
     };
     const handle = runSkill(file.content, args, host);
     s.skill = { id, name, cancel: handle.cancel };
-    s.events.push('skill_started', { run_id: id, skill: name });
+    const execution = { run_id: id, skill: name, version: file.version };
+    s.events.push('skill_started', execution);
     void handle.done.then(r => {
       if (s.skill?.id === id) s.skill = null;
       const { done: _, ...out } = r;
-      s.events.push('skill_done', { run_id: id, skill: name, ...out, trail });
+      s.events.push('skill_done', { ...execution, ...out, trail });
     });
-    return [202, { run_id: id, status: 'running' }];
+    return [202, { run_id: id, status: 'running', version: file.version }];
   }
 
   async function stop(s) {
@@ -282,9 +283,15 @@ export function createWorldApi(deps) {
       last_result: runner.last ?? null, events_next: s.events.seq, ...(s.skill ? { skill_running: s.skill.name } : {}) }];
   }
 
-  async function workspace(method, rel, body) {
+  async function workspace(method, rel, body, params) {
     const ws = deps.workspace;
     if (!ws?.available) return [503, { error: 'workspace_unavailable' }];
+    if (params.has('version') || params.has('history')) {
+      if (method !== 'GET' || params.size !== 1 || (params.has('history') && params.get('history') !== '1'))
+        return [400, { error: 'bad_version' }];
+      const result = await ws.skillHistory(rel, params.get('version'));
+      return [result.error === 'no_version' ? 404 : result.error ? 400 : 200, result];
+    }
     if (!rel) return method === 'GET' ? [200, await ws.list()] : [405, { error: 'method' }];
     let r;
     if (method === 'GET') r = await ws.read(rel);
@@ -360,7 +367,7 @@ export function createWorldApi(deps) {
       const r = check(deps.bot(), body, { owner: deps.owner });
       return [r.error ? 400 : 200, r];
     }
-    if (p === '/workspace' || p.startsWith('/workspace/')) return workspace(m, decodeURIComponent(p.slice('/workspace/'.length)), body);
+    if (p === '/workspace' || p.startsWith('/workspace/')) return workspace(m, decodeURIComponent(p.slice('/workspace/'.length)), body, url.searchParams);
     return [404, { error: 'not_found' }];
   }
 

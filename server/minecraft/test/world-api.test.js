@@ -622,6 +622,56 @@ async function events(w, kind) {
   return [];
 }
 
+test('skill revisions survive two edits, conflicts and restoration without becoming runnable names', async () => {
+  const w = await setup();
+  const url = '/workspace/game/skills/get_logs.js';
+  const put = (content, base_version = null) => w.call('PUT', url, { content, base_version });
+  try {
+    await w.join();
+    const a = (await put(SKILL)).json.version;
+    const code = 'async function main(args) { return 2; }';
+    const edits = await Promise.all([put(code, a), put(code + ' ', a)]);
+    assert.deepEqual(edits.map(r => r.status).sort(), [200, 409]);
+    const b = edits.find(r => r.status === 200).json.version;
+    const run = await w.call('POST', '/run', { skill: 'get_logs' });
+    const c = (await put('async function main(args) { return 3; }', b)).json.version;
+    assert.equal(run.json.version, b);
+    assert.equal((await events(w, 'skill_started'))[0].version, b);
+    assert.equal((await events(w, 'skill_done'))[0].version, b);
+    assert.deepEqual((await w.call('GET', url + '?history=1')).json.archived, [a, b].sort());
+    const previous = (await w.call('GET', url + '?version=' + a)).json;
+    assert.equal(previous.content, SKILL);
+    assert.equal((await put(previous.content, b)).status, 409);
+    assert.equal((await put(previous.content, c)).json.version, a);
+    assert.deepEqual((await w.call('GET', url + '?history=1')).json.archived, [b, c].sort());
+    assert.equal((await w.call('GET', '/workspace')).json.files.length, 1);
+    assert.equal((await w.call('GET', url + '?version=../x')).status, 400);
+    assert.equal((await w.call('GET', url + '?version=' + '0'.repeat(64))).status, 404);
+    assert.equal((await w.call('GET', '/workspace/game/skills/other.js?version=' + b)).status, 404);
+    assert.equal((await w.call('PUT', url + '?version=' + a, { content: code, base_version: a })).status, 400);
+    assert.equal((await w.call('GET', '/workspace/game/KNOWLEDGE.md?history=1')).status, 400);
+  } finally { w.close(); }
+});
+
+test('archive errors preserve the active skill and corrupt history is not returned', async () => {
+  const w = await setup();
+  try {
+    const ws = new Workspace({ root: w.root, game: 'minecraft', world: 'w1' });
+    const rel = 'game/skills/test_skill.js';
+    const a = await ws.write(rel, SKILL, null);
+    const archive = path.join(w.root, 'minecraft', '.skill-history', 'test_skill.js');
+    await fs.mkdir(path.dirname(archive));
+    await fs.writeFile(archive, 'occupied');
+    await assert.rejects(ws.write(rel, 'next', a.version));
+    assert.equal((await ws.read(rel)).content, SKILL);
+    await fs.rename(archive, archive + '.occupied');
+    const b = await ws.write(rel, 'next', a.version);
+    assert.ok(b.version);
+    await fs.writeFile(path.join(archive, a.version), 'corrupt');
+    assert.equal((await ws.skillHistory(rel, a.version)).error, 'corrupt_version');
+  } finally { w.close(); }
+});
+
 test('a skill script is checked when written and runs actions through the same checks', async () => {
   const w = await setup();
   try {

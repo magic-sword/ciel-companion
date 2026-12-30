@@ -12,6 +12,18 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_skill_versions_join_edits_to_executions_without_source(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        rows = [dict(kind="skill_written", base_version="a"*64, version="b"*64, code="private"),
+                dict(kind="skill", run_id=7, version="b"*64),
+                dict(kind="world_event", event=dict(kind="skill_done", run_id=7, version="b"*64, ok=True)),
+                dict(kind="skill_read", version="private")]
+        (self.root / "trace.jsonl").write_text("\n".join(json.dumps(dict(row, t=i)) for i, row in enumerate(rows)))
+        events = export(self.root)["rounds"][0]["events"]
+        self.assertEqual(events[0]["base_version"], "a"*64)
+        self.assertEqual([e.get("version") for e in events], ["b"*64]*3 + [None])
+        self.assertNotIn("private", json.dumps(events))
+
     def test_quantity_choices_are_counted_like_recipe_runs(self):
         self.assertEqual(play_choices([{'choices': {'craftItems:stick': 2, 'craftItems:wooden_axe': 1}}]),
                          dict(decisions=3, preparation=2, craft_targets=['stick', 'wooden_axe'], skill_choices=0))

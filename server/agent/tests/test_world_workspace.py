@@ -134,6 +134,22 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('ログ：\n4つ', model.seen[2])
         self.assertNotIn('collected', model.seen[2])   # 技の中の操作は、技の終わりにまとめて知らせる
 
+    async def test_skill_edit_uses_last_seen_version_until_explicit_reread(self):
+        path = ws.skill_path('try_it')
+        events = []
+        world, _, loop = self.make([], files={path: 'old'}, trace=lambda kind, **e: events.append((kind, e)))
+        await loop.open()
+        world.files[path] = 'external'
+        edit = dict(name='try_it', code='async function main(args) { return 1; }')
+        await loop._write_skill(edit)
+        self.assertEqual(world.files[path], 'external')
+        self.assertEqual(events[-1][1]['error'], 'conflict')
+        await loop._read_skill('try_it')
+        await loop._write_skill(edit)
+        self.assertEqual(events[-1][1]['base_version'], events[-2][1]['version'])
+        self.assertEqual(events[-1][1]['version'], (await world.workspace_read(path))['version'])
+        self.assertTrue(events[-1][1]['ok'])
+
     async def test_a_failed_skill_is_read_and_fixed(self):
         broken = "// when: 試す\n// args: \nasync function main() {\n  missing();\n}\n"
         run = {'do': {'kind': 'skill', 'name': 'try_it', 'args': '{}'}, 'say': ''}

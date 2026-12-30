@@ -15,6 +15,8 @@ const worldStorage = name => name.toLowerCase().replace(/\.+$/, '') === 'worlds'
 export const version = text => createHash('sha256').update(text).digest('hex');
 
 export class Workspace {
+  #writes = Promise.resolve();
+
   constructor({ root, game, world }) {
     this.root = root ? path.resolve(root) : null;
     this.game = game;
@@ -53,7 +55,41 @@ export class Workspace {
   }
 
   // base_version は読んだときの版（新しく作るときは null）
-  async write(rel, content, baseVersion) {
+  write(rel, content, baseVersion) {
+    // One writer per workspace. Keep the version check, backup and rename together.
+    const pending = this.#writes.then(() => this.#write(rel, content, baseVersion));
+    this.#writes = pending.catch(() => {});
+    return pending;
+  }
+
+  #historyDir(full) {
+    return path.join(this.root, this.game, '.skill-history', path.basename(full));
+  }
+
+  async skillHistory(rel, wanted) {
+    const full = this.resolve(rel);
+    if (!full || !/^game[/]skills[/][a-z][a-z0-9_]{2,39}[.]js$/.test(rel)) return { error: 'bad_path' };
+    const current = await this.read(rel);
+    if (wanted !== null && !/^[a-f0-9]{64}$/.test(wanted)) return { error: 'bad_version' };
+    if (wanted !== null && wanted === current.version) return current;
+    const dir = this.#historyDir(full);
+    if (wanted === null) {
+      let versions = [];
+      try { versions = await fs.readdir(dir); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      return { path: rel, version: current.version,
+        archived: versions.filter(v => /^[a-f0-9]{64}$/.test(v) && v !== current.version).sort() };
+    }
+    try {
+      const content = await fs.readFile(path.join(dir, wanted), 'utf8');
+      if (version(content) !== wanted) return { error: 'corrupt_version' };
+      return { path: rel, content, version: wanted };
+    } catch (e) {
+      if (e.code === 'ENOENT') return { error: 'no_version' };
+      throw e;
+    }
+  }
+
+  async #write(rel, content, baseVersion) {
     const full = this.resolve(rel);
     if (!full) return { error: 'bad_path' };
     if (typeof content !== 'string') return { error: 'bad_content' };
@@ -63,6 +99,15 @@ export class Workspace {
     }
     const current = await this.read(rel);
     if ((current.version ?? null) !== (baseVersion ?? null)) return { error: 'conflict', version: current.version };
+    if (current.content === content) return { path: rel, version: current.version };
+    if (current.version && rel.startsWith('game/skills/') && rel.endsWith('.js')) {
+      const dir = this.#historyDir(full);
+      await fs.mkdir(dir, { recursive: true });
+      // A failed archive must leave the active file untouched.
+      const saved = path.join(dir, current.version);
+      await fs.writeFile(saved + '.tmp', current.content, 'utf8');
+      await fs.rename(saved + '.tmp', saved);
+    }
     await fs.mkdir(path.dirname(full), { recursive: true });
     const tmp = `${full}.${process.pid}.tmp`;
     await fs.writeFile(tmp, content, 'utf8');
