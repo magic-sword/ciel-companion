@@ -19,6 +19,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'server'))
 from benchmark import play_variants
+from benchmark.lab import scripted_lab_task
 from benchmark.run import provenance, source_hashes, load_tasks
 
 
@@ -228,9 +229,9 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
         code = code.replace("os.environ.update(", "os.environ.update(CIEL_BENCH_MANUAL_DROPS='1', ")
     scripted = False
     if mode == 'world' and any(lab):
-        probes = {t['id'] for t in load_tasks() if t.get('collect_block')}
-        fixed = {t['id'] for t in load_tasks() if t.get('production_reuse') or t.get('furnace_probe') or t.get('craft_results') or t.get('recipe_query')}
-        scripted = set(selected_tasks) <= (probes | fixed) and list(seeds) == [7101]
+        tasks = load_tasks()
+        probes = {t['id'] for t in tasks if t.get('collect_block')}
+        scripted = set(selected_tasks) <= {t['id'] for t in tasks if scripted_lab_task(t)} and list(seeds) == [7101]
     if immediate_dig:
         if not scripted or not set(selected_tasks) <= probes:
             raise ValueError('Immediate dig is only for scripted pickup trials')

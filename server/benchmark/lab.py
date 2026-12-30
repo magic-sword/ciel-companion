@@ -207,10 +207,15 @@ def study_tasks(tasks):
     return result
 
 
+def scripted_lab_task(task):
+    flags = ('collect_block', 'production_reuse', 'furnace_probe', 'craft_results', 'surface_exit', 'recipe_query')
+    return task['id'].startswith('lab_') and any(task.get(key) for key in flags)
+
+
 def validate_lab(args, tasks):
     lab = [task['id'].startswith('lab_') for task in tasks]
     if any(lab) and args.mode == 'world':
-        if not all((t.get('collect_block') or t.get('production_reuse') or t.get('furnace_probe') or t.get('craft_results') or t.get('surface_exit') or t.get('recipe_query')) and t['id'].startswith('lab_') for t in tasks) or args.seed != [7101]:
+        if not all(map(scripted_lab_task, tasks)) or args.seed != [7101]:
             raise ValueError('Scripted world trials require layout 7101')
         if args.workspace or args.save_workspace:
             raise ValueError('Scripted trials do not use a workspace')
