@@ -12,7 +12,7 @@ import time
 import uuid
 
 from .play_variants import build_grove, build_valley
-from .lab import check_isolation, build_workshop, workshop_state
+from .lab import place_drop, check_isolation, build_workshop, workshop_state
 from .farm import layout as farm_layout, commands as farm_commands, checks as farm_checks
 from .house import layout as house_layout, commands as house_commands, checks as house_checks, mob_spot as pasture_spot, LAND as PASTURE_LAND, far_ore_spots
 
@@ -268,6 +268,9 @@ class World:
                         f'spawnpoint {self.player} 0 64 0', f'tp {self.player} 0.5 64 0.5 0 0',
                         f'gamemode survival {self.player}']:
             self._write(command)
+        self.drop_terrain = task.get('drop_terrain') if study else None
+        if self.drop_terrain:
+            place_drop(self, self.drop_terrain)
         if study:
             supplies = task['inventory']
             if (self.scalar(f'data get entity {self.player} Inventory') != len(supplies)
@@ -349,6 +352,8 @@ class World:
             if not self.scalar('execute if entity Bench_Owner', success=True):
                 raise RuntimeError('Fixture owner disconnected')
             result['target_position'] = [self.scalar(f'data get entity Bench_Owner Pos[{i}] 1000') / 1000 for i in range(3)]
+        if getattr(self, 'drop_terrain', None):
+            result['drop_present'] = bool(self.scalar('execute if entity @e[type=item,tag=lab_drop]', success=True))
         return result
 
 

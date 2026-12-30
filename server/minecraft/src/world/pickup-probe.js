@@ -14,10 +14,10 @@ export class PickupProbe {
     this.bot = bot;
     this.events = events;
     this.collect = (who, drop) => {
-      if (who?.id !== bot.entity?.id || !this.active) return;
+      if (who?.id !== bot.entity?.id) return;
       const item = droppedItem(drop);
-      this.events.push('pickup_notice', { action_id: this.active.id, entity: drop.id, item: item?.name ?? null,
-        position: position(bot.entity), during: this.active.nextId ?? null });
+      this.events.push('pickup_notice', { action_id: this.active?.id ?? null, entity: drop.id, item: item?.name ?? null,
+        position: position(bot.entity), during: this.active?.nextId ?? null });
     };
     this.drop = entity => {
       if (!this.active) return;

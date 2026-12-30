@@ -127,6 +127,8 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     const joined = await w.call('POST', '/join', { diagnostics: 'pickup' });
     w.setToken(joined.json.token);
     assert.equal(joined.json.diagnostics, 'pickup');
+    b.emit('playerCollect', b.entity, { id: 2 });
+    assert.equal((await events(w, 'pickup_notice'))[0].action_id, null);
     const action = await w.call('POST', '/act', { action: 'collectBlocks', args: ['cobblestone', 8], wait_ms: 1000 });
     const drop = { name: 'item', id: 3, position: b.entity.position, getDroppedItem: () => ({ name: 'cobblestone', count: 1 }) };
     b.entities[3] = drop;
@@ -149,7 +151,7 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     assert.equal(samples[4].next_id, next.json.action_id);
     assert.deepEqual(samples[4].position, [14, 64, -5]);
     assert.deepEqual((await events(w, 'pickup_notice')).map(e => [e.entity, e.during]),
-      [[3, null], [4, next.json.action_id]]);
+      [[2, null], [3, null], [4, next.json.action_id]]);
     await w.call('POST', '/leave');
     assert.equal(b.listenerCount('playerCollect'), 0);
     assert.equal(b.listenerCount('itemDrop'), 0);

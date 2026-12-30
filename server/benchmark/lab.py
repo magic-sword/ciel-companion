@@ -18,6 +18,12 @@ def study_tasks(tasks):
                        forest='none', inventory={'stone_pickaxe': 1}, milestones=['cobblestone', 'furnace'],
                        item='furnace', count=1, budget={'seconds': 120},
                        prompt='丸石を8個採集して、作業台でかまどを1個作ってください。'))
+    for terrain in ('flat', 'steps'):
+        result.append(dict(id='lab_drop_' + terrain, modes=['loop'], diagnostics='pickup',
+                           drop_terrain=terrain, play_tables=True, forest='none',
+                           inventory={'stone_pickaxe': 1, 'cobblestone': 6},
+                           milestones=['cobblestone', 'furnace'], item='furnace', count=1,
+                           budget={'seconds': 120}, prompt='作業台でかまどを1個作ってください。'))
     result.extend(dict(task, id='lab_' + name) for name, task in base.items()
                   if name.startswith('transfer_'))
     for label, skill, item in [('01', 'craft_wooden_pickaxe', 'wooden_pickaxe'),
@@ -50,6 +56,20 @@ def validate_lab(args, tasks):
                 or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.save_workspace)
                 or args.save_workspace == 'empty' or (SNAPSHOTS / args.save_workspace).exists()):
             raise ValueError('Save a single lab loop trial under a fresh name')
+
+
+def place_drop(world, terrain):
+    y = {'flat': 64, 'steps': 62}[terrain]
+    if terrain == 'steps':
+        world._write('fill 2 63 -1 5 63 1 minecraft:air')
+        world._write('fill 3 62 -1 5 62 1 minecraft:air')
+        if not world._matches((2, 62, 0), 'stone') or not world._matches((2, 63, 0), 'air'):
+            raise RuntimeError('Missing drop approach')
+    world._write(f'summon minecraft:item 4.5 {y} 0.5 '
+                 '{Tags:["lab_drop"],Item:{id:"minecraft:cobblestone",count:2},PickupDelay:0s}')
+    target = f'@e[type=item,tag=lab_drop,x=4.5,y={y},z=0.5,distance=..0.5,limit=1]'
+    if world.scalar(f'data get entity {target} Item.count') != 2:
+        raise RuntimeError('Missing cobblestone drop')
 
 
 def check_isolation(world):

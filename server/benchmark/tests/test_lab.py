@@ -3,11 +3,22 @@ from types import SimpleNamespace
 from unittest.mock import Mock, AsyncMock
 
 from server.benchmark.drivers import LoopDriver
-from server.benchmark.lab import check_isolation, build_workshop, workshop_state, GAPS, validate_lab
+from server.benchmark.lab import place_drop, check_isolation, build_workshop, workshop_state, GAPS, validate_lab
 from server.benchmark.run import load_tasks
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
+    def test_drop_fixture(self):
+        for terrain, height in [('flat', 64), ('steps', 62)]:
+            world = Mock()
+            world.scalar.return_value = 2
+            place_drop(world, terrain)
+            self.assertIn(f'4.5 {height} 0.5', world._write.call_args.args[0])
+            self.assertIn(f'y={height},', world.scalar.call_args.args[0])
+            world.scalar.return_value = 0
+            with self.assertRaises(RuntimeError):
+                place_drop(world, terrain)
+
     def test_every_layer_checked(self):
         world = Mock()
         validated = {61, 62}
