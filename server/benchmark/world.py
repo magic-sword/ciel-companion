@@ -163,7 +163,12 @@ class World:
         if task.get('place_here'):
             self.wall = dict(holes=[(0, 64, 0)], original=[], passage=[])
         elif task.get('repair_wall'):
-            if task.get('gate'):
+            if task.get('dense_row'):
+                # All 16 floor cells are closer than the row, from the initial position.
+                self.wall = dict(original=[(x, 63, z) for x in range(-2, 2) for z in range(-2, 2)],
+                                 holes=[(x, 64, 3) if seed % 2 else (3, 64, x) for x in (1, 2, 3)],
+                                 passage=[])
+            elif task.get('gate'):
                 self.wall = gate_layout(seed, existing_pillars=task.get('existing_pillars', False),
                                         height=task.get('pillar_height', 2))
             else:

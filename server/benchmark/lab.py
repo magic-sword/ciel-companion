@@ -71,6 +71,10 @@ def study_tasks(tasks):
     result.append(dict(id='lab_place_here', modes=['loop'], forest='none', repair_wall=True,
                        place_here=True, holes=1, inventory={'stone_bricks': 1}, milestones=[],
                        budget={'seconds': 60}, prompt=''))
+    for mode in ('materials', 'materials-recent'):
+        result.append(dict(base['transfer_wall_six'], id='lab_row_' + mode.replace('-', '_'),
+                           dense_row=True, diagnostics=mode, holes=3, inventory={'stone_bricks': 3},
+                           prompt='手持ちの石レンガを指定の3マス（{holes}）に並べてください。元の床は残してください。'))
     gate = dict(base['transfer_wall_six'], gate=True, holes=7, inventory={'stone_bricks': 7})
     for suffix, geometry in [('', '柱の下端を{feet}として、左右に高さ2の柱を立て、その上に幅3の梁を渡し'),
                              ('_listed', '指定の7マス（{holes}）に設置し')]:

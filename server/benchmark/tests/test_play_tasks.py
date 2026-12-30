@@ -273,6 +273,27 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
             del self.blocks[layout['original'][-1]]
             self.assertFalse(achieved(task, initial, self.world.snapshot(task_items(task))))
 
+    def test_dense_row_observation_pair_uses_identical_floor_and_targets(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        task = tasks['lab_row_materials']
+        recent = tasks['lab_row_materials_recent']
+        self.assertEqual(dict(task, id=recent['id'], diagnostics='materials-recent'), recent)
+        for seed in (7211, 7212):
+            self.blocks.clear()
+            fixture = self.world.reset(dict(task, id='test'), seed)
+            layout = fixture['wall']
+            self.assertEqual(len(set(layout['original'])), 16)
+            self.assertEqual(bind_fixture(task, fixture)['prompt'], bind_fixture(recent, fixture)['prompt'])
+            initial = self.world.snapshot(task_items(task))
+            for x, y, z in layout['original']:
+                self.assertLess(x*x + (y-64)**2 + z*z, 10)
+            for x, y, z in layout['holes']:
+                self.assertGreaterEqual(x*x + (y-64)**2 + z*z, 10)
+                self.blocks[x, y, z] = 'minecraft:stone_bricks'
+            self.assertTrue(achieved(task, initial, self.world.snapshot(task_items(task))))
+            del self.blocks[layout['original'][0]]
+            self.assertFalse(achieved(task, initial, self.world.snapshot(task_items(task))))
+
     def test_compass_control_changes_only_the_fact_and_task_id(self):
         tasks = {t['id']: t for t in load_tasks()}
         for base in ('lab_gate_beam', 'lab_gate_beam_tall'):

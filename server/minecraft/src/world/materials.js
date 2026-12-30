@@ -16,24 +16,34 @@ for (let x = -6; x <= 6; x++) {
 }
 offsets.sort((a, b) => a.distance2 - b.distance2);
 
-export function describeMaterials(bot) {
+export function describeMaterials(bot, recent = null) {
   if (!bot?.entity) return '';
   const origin = bot.entity.position.floored();
-  const groups = new Map();
+  const visible = [];
   let candidates = 0;
-  let visible = 0;
   for (const { x, y, z } of offsets) {
     if (candidates === 48) break;
     const p = origin.offset(x, y, z);
     const block = bot.blockAt(p, false);
     if (!block || !MATERIAL.test(block.name)) continue;
     candidates++;
-    if (!canSee(bot, p)) continue;
-    if (!groups.has(block.name)) groups.set(block.name, []);
-    groups.get(block.name).push(`(${p.x},${p.y},${p.z})`);
-    if (++visible === 16) break;
+    const selected = recent && p.x === recent[0] && p.y === recent[1] && p.z === recent[2];
+    if (selected) recent = null;
+    // Keep the original nearest 16 unless the last target is still visible beyond them.
+    if (visible.length === 16) {
+      if (!selected) continue;
+      if (canSee(bot, p)) visible[15] = { name: block.name, p };
+      break;
+    }
+    if (canSee(bot, p)) visible.push({ name: block.name, p });
+    if (!recent && visible.length === 16) break;
   }
-  if (!visible) return '';
+  if (!visible.length) return '';
+  const groups = new Map();
+  for (const { name, p } of visible) {
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(`(${p.x},${p.y},${p.z})`);
+  }
   const parts = [...groups].map(([name, cells]) => name + ' ' + cells.join(' '));
   return '見える建材の位置（x,y,z）：' + parts.join('、') + '。';
 }

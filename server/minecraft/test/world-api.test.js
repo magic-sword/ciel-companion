@@ -161,6 +161,44 @@ test('material scan covers the whole sphere and bounds both ray checks and outpu
   assert.equal(describeMaterials(bot).match(/\(/g).length, 16);
 });
 
+test('recent placement can replace the last visible cell but cannot reveal a hidden or stale block', async () => {
+  const w = await setup({ run: async c => {
+    const [item, ...target] = c.placement;
+    return { ok: true, note: { placement: { item, target, status: 'placed' } } };
+  } });
+  try {
+    const { bot } = w;
+    bot.entity.position = new Vec3(0.5, 64, 0.5);
+    const target = new Vec3(3, 64, 3);
+    let candidate, hidden = false, material = 'oak_planks';
+    bot.blockAt = (p, extra) => {
+      if (extra === false) candidate = p;
+      if (p.equals(target)) return { name: material };
+      if (p.y === 63 && p.x >= -2 && p.x < 2 && p.z >= -2 && p.z < 2) return { name: 'stone_bricks' };
+      return { name: 'air', boundingBox: 'empty' };
+    };
+    bot.world = { raycast: () => hidden && target.equals(candidate) ? null : { position: candidate } };
+    const { json } = await w.call('POST', '/join', { diagnostics: 'materials-recent' });
+    assert.equal(json.diagnostics, 'materials-recent');
+    w.setToken(json.token);
+    const view = async () => (await w.call('GET', '/observe')).json.surroundings;
+    const original = await view();
+    assert.ok(!original.includes('oak_planks'));
+    await w.call('POST', '/act', { action: 'placeBlockAt', args: ['oak_planks', 3, 64, 3] });
+    assert.equal((await events(w, 'action_done')).length, 1);
+    const after = await view();
+    assert.equal(after.match(/\(/g).length, 16);
+    assert.ok(after.includes('oak_planks (3,64,3)'));
+    hidden = true;
+    assert.equal(await view(), original);
+    hidden = false;
+    material = 'glass';
+    assert.ok((await view()).includes('glass (3,64,3)'));
+    material = 'air';
+    assert.equal(await view(), original);
+  } finally { await w.close(); }
+});
+
 test('material view only shows visible cells on an opted-in session', async () => {
   const w = await setup();
   try {

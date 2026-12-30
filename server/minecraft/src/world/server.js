@@ -299,8 +299,9 @@ export function createWorldApi(deps) {
 
   function observe(s) {
     const st = deps.observe();
+    const recent = s.materials === 'materials-recent' ? s.results.get(s.nextId)?.placement?.target : null;
     const surroundings = st?.connected === false ? '' : [
-      describeDrops(deps.bot()), s.materials && describeMaterials(deps.bot()),
+      describeDrops(deps.bot()), s.materials && describeMaterials(deps.bot(), recent),
     ].filter(Boolean).join('\n');
     s.probe?.observe(surroundings);
     return [200, { world: deps.world, owner: deps.owner, ...st, ...(surroundings && { surroundings }), owner_seen: ownerSeen(), references: deps.references?.() ?? null,
@@ -360,14 +361,15 @@ export function createWorldApi(deps) {
       s.directExcluded = [...s.excluded, ...direct.map(x => `!${x}`)];
       if (!deps.claim(s)) return [409, { error: 'busy' }];
       session = s;
-      s.materials = body?.diagnostics === 'materials' && !!deps.bot()?.entity;
+      if (['materials', 'materials-recent'].includes(body?.diagnostics) && deps.bot()?.entity)
+        s.materials = body.diagnostics;
       if (body?.diagnostics === 'pickup' && deps.bot()?.entity) {
         s.runner = runner;
         s.probe = new PickupProbe(deps.bot(), s.events);
       }
       log('世界APIが体を受け持った');
       return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, ...(s.craftItems && { craft_items: true }),
-        ...(s.materials && { diagnostics: 'materials' }),
+        ...(s.materials && { diagnostics: s.materials }),
         reusable_actions: ['collectBlocks', s.craftItems ? 'craftItems' : 'craftRecipe', 'smeltItem'], ...(s.probe && {
         diagnostics: 'pickup', immediate_dig: process.env.CIEL_BENCH_IMMEDIATE_DIG === '1',
         idle_pickup: deps.bot().modes?.isOn('item_collecting'),
