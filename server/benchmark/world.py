@@ -334,12 +334,13 @@ class World:
             self._write(command)
         if landing:
             # A teleport resets the client ground flag. Verify landing before the timed trial.
+            tolerance = '0.0001' if self.surface_exit else '0.1'
             check = (f'execute if entity @a[name={self.player},x={sx},y={sy},z={sz},'
-                     'distance=..0.1,nbt={OnGround:1b}]')
+                     f'distance=..{tolerance},nbt={{OnGround:1b}}]')
             deadline = time.monotonic() + 3
             while not self.scalar(check, success=True):
                 if time.monotonic() >= deadline:
-                    raise RuntimeError('Pickup trial bot did not land at start')
+                    raise RuntimeError('Trial bot did not land at start')
                 time.sleep(0.05)
         self.drop_terrain = task.get('drop_terrain') if study else None
         if self.drop_terrain:
