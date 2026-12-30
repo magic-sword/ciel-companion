@@ -25,6 +25,24 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await hidden.observe(), {'inventory': {'stone': 1}})
         self.assertIn('surroundings', await drop_trial_client(Client, False)().observe())
 
+    async def test_production_reuse_checks_identity_and_fresh_smelt(self):
+        task = next(t for t in load_tasks() if t['id'] == 'lab_production_reuse')
+        args = SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101])
+        validate_lab(args, [task])
+        driver = WorldDriver('test', Mock())
+        replies = [dict(action_id=1), dict(action_id=1, reused=True, status='done'),
+                   dict(action_id=2), dict(action_id=3), dict(action_id=3, reused=True, status='running'),
+                   dict(action_id=4)]
+        driver.wait_action = AsyncMock()
+        driver.act = AsyncMock(side_effect=replies)
+        await driver._play(task)
+        self.assertEqual([c.kwargs.get('reuse') for c in driver.act.await_args_list], [None, 1, None, None, 3, None])
+        driver.wait_action.assert_awaited_once_with('!smeltItem("raw_iron", 1)', 3)
+        for bad in [dict(action_id=9), dict(status='done'), dict(reused=False)]:
+            driver.act = AsyncMock(return_value=replies[4] | bad)
+            with self.assertRaisesRegex(RuntimeError, 'reused'):
+                await driver.check_reuse('test', 3, 'running')
+
     async def test_single_scripted_collection(self):
         tasks = [t for t in load_tasks() if t.get('collect_block')]
         self.assertEqual([t['count'] for t in tasks if t['collect_block'] == 'iron_ore'], [1, 1, 3, 3])

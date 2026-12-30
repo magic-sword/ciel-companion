@@ -402,18 +402,23 @@ class WorldDriver:
                 self.trace('world_event', event=e)
         self.cursor = r['next']
 
-    async def act(self, command, *, wait=True):
+    async def act(self, command, *, wait=True, reuse=None):
         request = uuid.uuid4().hex
-        self.trace('game_call', id=request, name='minecraft_work_step', arguments={'command': command})
+        body = {'command': command}
+        if reuse is not None:
+            body['reuse_action_id'] = reuse
+        self.trace('game_call', id=request, name='minecraft_work_step', arguments=body)
         self.trace('work_activity', stage='executing', command=command.split('(')[0])
-        status, r = await self.call('POST', '/act', {'command': command})
+        status, r = await self.call('POST', '/act', body)
         ok = status in (200, 202)
         self.trace('game_result', id=request, name='minecraft_work_step', result={'ok': ok, **(r or {})})
         if not ok:
             raise RuntimeError(f'World API refused {command}: {r}')
         if r.get('query') or not wait:
             return r
-        action = r['action_id']
+        return await self.wait_action(command, r['action_id'])
+
+    async def wait_action(self, command, action):
         while action not in self.done:
             await self._events(20000)
         result = self.done[action]
@@ -421,12 +426,31 @@ class WorldDriver:
                    reason=result.get('reason'), title=command)
         return result
 
+    async def check_reuse(self, command, action, expected):
+        reply = await self.act(command, wait=False, reuse=action)
+        if reply.get('reused') is not True or reply.get('action_id') != action or reply.get('status') != expected:
+            raise RuntimeError(f'Expected {expected} action {action} to be reused')
+
     async def have(self, item, count):
         status, r = await self.call('POST', '/check', {'predicate': 'inventory_at_least', 'args': {'item': item, 'count': count}})
         self.trace('world_check', result=r)
         return status == 200 and r.get('result') is True
 
     async def _play(self, task):
+        if task.get('production_reuse'):
+            craft = '!craftRecipe("furnace", 1)'
+            smelt = '!smeltItem("raw_iron", 1)'
+            first = await self.act(craft)
+            await self.check_reuse(craft, first['action_id'], 'done')
+            await self.act('!placeHere("furnace")')
+            running = await self.act(smelt, wait=False)
+            await self.check_reuse(smelt, running['action_id'], 'running')
+            await self.wait_action(smelt, running['action_id'])
+            fresh = await self.act(smelt)
+            if fresh['action_id'] == running['action_id']:
+                raise RuntimeError('Fresh smelt did not start independently')
+            self.completed_at = time.time()
+            return
         if task.get('collect_block'):
             if tool := task.get('equip_first'):
                 await self.act(f'!equip("{tool}")')

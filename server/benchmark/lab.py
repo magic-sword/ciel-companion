@@ -20,6 +20,11 @@ def study_tasks(tasks):
                            inventory={'stone_pickaxe': 1, 'cobblestone': 8, **extra},
                            milestones=['cobblestone', 'dirt'], item='furnace', count=1,
                            budget={'seconds': 120}, prompt=''))
+    result.append(dict(id='lab_production_reuse', modes=['world'], production_reuse=True,
+                       deep=True, play_tables=True, forest='none',
+                       inventory={'cobblestone': 8, 'raw_iron': 2, 'coal': 2},
+                       milestones=['furnace', 'raw_iron', 'coal'], item='iron_ingot', count=2,
+                       budget={'seconds': 120}, prompt=''))
     for count in (1, 3):
         result.append(dict(id=f'lab_iron_{count}', modes=['world'], diagnostics='pickup', collect_block='iron_ore',
                            valley=True, forest=meadow['forest'], ores=meadow['ores'], mobs=meadow['mobs'],
@@ -69,8 +74,8 @@ def study_tasks(tasks):
 def validate_lab(args, tasks):
     lab = [task['id'].startswith('lab_') for task in tasks]
     if any(lab) and args.mode == 'world':
-        if not all(t.get('collect_block') and t['id'].startswith('lab_') for t in tasks) or args.seed != [7101]:
-            raise ValueError('Scripted pickup trials require layout 7101')
+        if not all((t.get('collect_block') or t.get('production_reuse')) and t['id'].startswith('lab_') for t in tasks) or args.seed != [7101]:
+            raise ValueError('Scripted world trials require layout 7101')
         if args.workspace or args.save_workspace:
             raise ValueError('Scripted trials do not use a workspace')
         return
