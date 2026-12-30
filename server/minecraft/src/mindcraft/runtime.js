@@ -1,6 +1,6 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
-import { collectionReport, inventoryDelta } from '../world/collection.js';
+import { awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
 import { ActionScope } from './action-scope.js';
 import { alignPlayerCollision } from '../player-physics.js';
@@ -350,6 +350,10 @@ export class MindcraftRunner extends BodyCommands {
     const note = { output: typeof output === 'string' ? output.slice(0, 4000) : output ?? '' };
     if (c.collection) {
       note.collection = collectionReport(c.collection, output);
+      if (bot === this.bot && bot?.inventory) {
+        const pickup = await awaitLastPickup(bot, before, note.collection, c.token.signal);
+        if (pickup) note.collection.pickup = pickup;
+      }
       note.changed = inventoryDelta(before, bot === this.bot && bot?.inventory ? inventory(bot) : null);
     }
     return note;

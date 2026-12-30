@@ -9,7 +9,7 @@ import { BodyCommands } from '../src/body-command.js';
 import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
-import { collectionReport, inventoryDelta } from '../src/world/collection.js';
+import { awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { Workspace } from '../src/world/workspace.js';
 import { check } from '../src/world/checks.js';
@@ -143,6 +143,32 @@ test('pickup diagnostics sample an existing observation and the next movement wi
     await w.call('POST', '/leave');
     assert.equal(b.listenerCount('playerCollect'), 0);
   } finally { w.close(); }
+});
+
+test('last pickup follows inventory changes, handles cancellation and never credits a timeout', async () => {
+  const bot = new EventEmitter();
+  const inv = bot.inventory = new EventEmitter();
+  bot.registry = { blocksByName: { gold_ore: { drops: [1] } }, items: { 1: { name: 'raw_gold' } } };
+  let amount = 3;
+  inv.items = () => [{ name: 'raw_gold', count: amount }];
+  const controller = new AbortController();
+  const wait = (reported, limit = 500) => awaitLastPickup(bot, { raw_gold: 2 },
+    { block: 'gold_ore', reported }, controller.signal, limit);
+  assert.equal(wait(null), undefined);
+  assert.equal(wait(1), undefined);
+  assert.equal(wait(3), undefined);
+  const pending = wait(2);
+  inv.emit('updateSlot');
+  assert.equal(inv.listenerCount('updateSlot'), 1);
+  amount++;
+  inv.emit('updateSlot');
+  assert.equal((await pending).reason, 'updated');
+  assert.equal((await wait(3, 5)).reason, 'timeout');
+  const cancelled = wait(3);
+  controller.abort();
+  assert.equal((await cancelled).reason, 'cancelled');
+  assert.equal(inv.listenerCount('updateSlot'), 0);
+  assert.equal(bot.listenerCount('end'), 0);
 });
 
 test('collection distinguishes tool failures, depleted blocks and incomplete evidence', () => {
