@@ -46,12 +46,27 @@ class PairedStudy(unittest.TestCase):
             rows = [dict(kind='skill', name='make', args={'count': 2}, run_id=1, version=version)]
             for kind in ('skill_started', 'skill_done'):
                 rows.append(dict(kind='world_event', event=dict(kind=kind, skill='make', run_id=1,
-                                                                version=version, ok=True)))
+                                                                version=version, ok=True, result='private' * 50, logs=['unrelated'])))
             path = root / 'task-s1-r0/trace.jsonl'
             path.write_text('\n'.join(json.dumps(dict(r, phase='execution')) for r in rows))
         self.right['trials'][0].update(status='failed', reason='no_progress')
         self.save(self.c, self.right)
-        self.assertEqual(compare_replays(self.b, self.c)['regressions'], 1)
+        result = compare_replays(self.b, self.c)
+        self.assertEqual(result['regressions'], 1)
+        self.assertNotIn('private', json.dumps(result))
+        for root, count in [(self.b, 2), (self.c, 0)]:
+            report = json.loads((root / 'report.json').read_text())
+            report['trials'][0]['final'] = {'inventory': {'axe': count}}
+            self.save(root, report)
+        row = compare_replays(self.b, self.c, include_observations=True)['pairs'][0]
+        self.assertEqual(row['initial_inventory'], {})
+        self.assertEqual(row['before']['final_inventory'], {'axe': 2})
+        self.assertEqual(row['after']['final_inventory'], {'axe': 0})
+        self.assertTrue(row['after']['script_ok'])
+        self.assertEqual(row['after']['status'], 'failed')
+        self.assertTrue(row['after']['truncated'])
+        self.assertEqual(len(row['after']['reported']), 240)
+        self.assertNotIn('unrelated', json.dumps(row))
         original = path.read_text()
         for changed in (original.replace('b'*64, 'a'*64, 1), original.replace('"run_id": 1', '"run_id": 2', 1),
                         original + '\n' + json.dumps(dict(kind='decision', phase='execution', do={'kind': 'end'})),
