@@ -388,7 +388,11 @@ export class MindcraftRunner extends BodyCommands {
     const rim = c.checkShaft && shaftExit(bot);
     if (rim) {
       const output = await executeCommand(this.agent, `!goToCoordinates(${rim.x}, ${rim.y}, ${rim.z}, 0)`);
-      if (bot !== this.bot || !bot.entity?.onGround || !bot.entity.position.floored().equals(rim)) {
+      // Pathfinder may finish during the final jump, before the landing tick.
+      const landed = () => bot.entity?.onGround && bot.entity.position.floored().equals(rim);
+      for (let tick = 0; tick < 10 && bot === this.bot && !c.token.cancelled && !landed(); tick++)
+        await pause(50);
+      if (bot !== this.bot || c.token.cancelled || !landed()) {
         throw new Failed('surface_not_reached', { output: `${output ?? ''}\nShaft rim not reached at ${rim}.` });
       }
       return { output: `${output ?? ''}\nReached shaft rim at ${rim}.` };

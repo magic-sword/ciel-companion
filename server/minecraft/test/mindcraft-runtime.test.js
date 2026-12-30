@@ -23,6 +23,12 @@ test('surface exit checks the position and landing even when navigation reports 
   entity.position = new Vec3(1.5, 61, -2.5);
   entity.onGround = false;
   assert.equal((await exit()).reason, 'surface_not_reached');
+  entity.position = new Vec3(1.5, 61, -2.5);
+  arrive = () => {
+    entity.position = new Vec3(2.5, 64, -2.5);
+    setTimeout(() => { entity.onGround = true; }, 60);
+  };
+  assert.equal((await exit()).ok, true);
 });
 
 test('direct vertical digging stops before bedrock and preserves earlier failures', async () => {
