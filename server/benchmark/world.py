@@ -109,6 +109,7 @@ class World:
             raise ValueError('Invalid benchmark player name')
         self.rcon, self.player = rcon, player
         self.lease = None
+        self.owner_online = None
 
     def guard(self):
         answer = self.rcon.command('data get storage ciel_benchmark:meta suite')
@@ -158,12 +159,15 @@ class World:
         self.farm = None
         self.house = None
         self.mobs = dict(task.get('mobs', {}))
+        self.owner_online = bool(self.scalar('execute if entity Bench_Owner', success=True))
         if self.navigation:
-            if not self.scalar('execute if entity Bench_Owner', success=True):
+            if not self.owner_online:
                 raise RuntimeError('Benchmark fixture owner is not online')
             self._write('gamemode creative Bench_Owner')
             self._write('tp Bench_Owner 0.5 85 0.5')
-        elif self.scalar('execute if entity Bench_Owner', success=True):
+        elif self.owner_online:
+            # Survival players fall, die and respawn inside the arena.
+            self._write('gamemode spectator Bench_Owner')
             self._write('tp Bench_Owner 0.5 128 400.5')
         if not self.scalar(f'execute if entity {self.player}', success=True):
             raise RuntimeError('Benchmark bot is not online')
@@ -319,7 +323,9 @@ class World:
                 raise RuntimeError('Fixture house placement failed')
         if self.navigation:
             self.move_target(self.navigation['targets'][0])
-        return {'layout_seed': seed, 'trees': trees, 'arena': [-48,60,-48,48,81,48],
+        self._check_owner()
+        return {'owner': 'target' if self.navigation else ('spectator' if self.owner_online else 'offline'),
+                'layout_seed': seed, 'trees': trees, 'arena': [-48,60,-48,48,81,48],
                 **({'route_targets': route} if route else {}),
                 **({'valley': valley} if task.get('valley') else {}),
                 **({'grove': grove} if task.get('grove') else {}),
@@ -345,7 +351,17 @@ class World:
         x, y, z = cell
         return bool(self.scalar(f'execute if block {x} {y} {z} minecraft:{name}', success=True))
 
+    def _check_owner(self):
+        if self.navigation:
+            return
+        check = ('execute if entity @a[name=Bench_Owner,gamemode=spectator,x=0.5,y=128,z=400.5,distance=..1]'
+                 if self.owner_online else 'execute unless entity Bench_Owner')
+        if not self.scalar(check, success=True):
+            raise RuntimeError('Benchmark owner isolation lost')
+
     def snapshot(self, items):
+        if self.owner_online is not None:
+            self._check_owner()
         if not self.scalar(f'execute if entity {self.player}', success=True):
             raise RuntimeError('Benchmark bot disconnected')
         inventory = {}

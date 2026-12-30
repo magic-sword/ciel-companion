@@ -34,7 +34,33 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
             return self.blocks.get((int(x), int(y), int(z)), 'minecraft:air') == name
         if cmd.endswith(' Health 1000'):
             return 20000
-        return int(cmd == 'execute if entity Ciel_Debug')
+        return int(cmd in ('execute if entity Ciel_Debug', 'execute unless entity Bench_Owner'))
+
+    def test_owner_isolation_and_navigation(self):
+        commands = []
+        self.world._write = commands.append
+        self.world.scalar = Mock(return_value=1)
+        self.assertEqual(self.world.reset(self.craft, 11)['owner'], 'spectator')
+        self.assertEqual(commands[:2], ['gamemode spectator Bench_Owner', 'tp Bench_Owner 0.5 128 400.5'])
+        self.assertIn('gamemode=spectator,x=0.5,y=128,z=400.5,distance=..1',
+                      self.world.scalar.call_args.args[0])
+        self.world.scalar.return_value = 0
+        with self.assertRaisesRegex(RuntimeError, 'isolation'):
+            self.world.snapshot([])
+        commands.clear()
+        nav = {**self.craft, 'navigation': {'targets': [[12, 64, 3]]}}
+        with self.assertRaisesRegex(RuntimeError, 'not online'):
+            self.world.reset(nav, 11)
+        self.world.scalar.return_value = 1
+        self.assertEqual(self.world.reset(nav, 11)['owner'], 'target')
+        self.assertEqual(commands[0], 'gamemode creative Bench_Owner')
+        self.assertEqual(commands[-1], 'tp Bench_Owner 12 64 3')
+
+    def test_late_owner_join_invalidates_snapshot(self):
+        self.assertEqual(self.world.reset(self.craft, 11)['owner'], 'offline')
+        self.world.scalar = Mock(return_value=0)
+        with self.assertRaisesRegex(RuntimeError, 'isolation'):
+            self.world.snapshot([])
 
     def test_wall_partial_complete_and_damage(self):
         items = task_items(self.wall)
