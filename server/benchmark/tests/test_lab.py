@@ -10,6 +10,21 @@ from server.benchmark.world import World
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
+    def test_mining_study_preserves_the_original_notes_and_fixture(self):
+        import hashlib
+        tasks = {t['id']: t for t in load_tasks()}
+        for ore in ('iron', 'gold'):
+            base = tasks['lab_transfer_' + ore]
+            notes = []
+            for label in ('surface', 'tools'):
+                variant = tasks[base['id'] + '_' + label]
+                notes.append(variant['study_knowledge'])
+                self.assertEqual(variant, dict(base, id=variant['id'], study_knowledge=notes[-1]))
+            self.assertEqual([n.count('[hypothesis]') for n in notes], [1, 2])
+            original = notes[0] + notes[1].split('## play\n')[1]
+            digest = hashlib.sha256(b'minecraft/KNOWLEDGE.md' + original.encode()).hexdigest()
+            self.assertEqual(digest, 'a36bb4fa51a16c9436611b9148143cefbad29a9ff83c0081d03b890f0b68db42')
+
     def test_gate_argument_conditions_differ_only_in_declaration_feedback(self):
         from server.benchmark.lab import GATE_CALL, gate_call_record
         control = gate_call_record(GATE_CALL, [], False)

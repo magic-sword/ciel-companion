@@ -14,6 +14,13 @@ MASKED_VIEWS = ('masked', 'alignment', *ARG_VIEWS)
 COMPACT_VIEWS = ('compact', 'status', *MASKED_VIEWS)
 
 
+# Verbatim hypotheses from spontaneous-workshop-69-control. The test pins the source digest.
+_P69_HEADER = '# 作業場の知識\n\n## play\n'
+_P69_SURFACE = '- [hypothesis] gold_oreとiron_oreが地表付近にある。鉱石探しの拠点にできるかもしれない。（2026-12-31）\n'
+_P69_TOOLS = ('- [hypothesis] iron_oreにはstone_pickaxe以上が必要。wooden_pickaxeでは採れない。（2026-12-31）\n'
+              '- [hypothesis] gold_oreにはiron_pickaxe以上が必要。raw_ironを精錬してiron_pickaxeを作る必要あり。（2026-12-31）\n')
+
+
 def study_tasks(tasks):
     base = {task['id']: task for task in tasks}
     meadow = dict(base['play_meadow'], id='lab_meadow')
@@ -52,11 +59,14 @@ def study_tasks(tasks):
         ('iron', '鉄', 'wooden_pickaxe', 'cobblestone', 'stone_pickaxe'),
         ('gold', '金', 'stone_pickaxe', 'iron_ingot', 'iron_pickaxe'),
     ]:
-        result.append(dict(id='lab_transfer_' + ore, modes=['loop'], forest='near',
-                           play_tables=True, ores={ore + '_ore': 1},
-                           inventory={weak: 1, material: 3, 'stick': 2},
-                           item='raw_' + ore, count=1, milestones=[tool],
-                           budget={'seconds': 120}, prompt=f'{target}の原石を1個手に入れてください。'))
+        transfer = dict(id='lab_transfer_' + ore, modes=['loop'], forest='near',
+                        play_tables=True, ores={ore + '_ore': 1},
+                        inventory={weak: 1, material: 3, 'stick': 2},
+                        item='raw_' + ore, count=1, milestones=[tool],
+                        budget={'seconds': 120}, prompt=f'{target}の原石を1個手に入れてください。')
+        result.append(transfer)
+        for label, notes in [('surface', _P69_SURFACE), ('tools', _P69_TOOLS)]:
+            result.append(dict(transfer, id=transfer['id'] + '_' + label, study_knowledge=_P69_HEADER + notes))
     result.append(dict(id='lab_production_reuse', modes=['world'], production_reuse=True,
                        deep=True, play_tables=True, forest='none',
                        inventory={'cobblestone': 8, 'raw_iron': 2, 'coal': 2},
