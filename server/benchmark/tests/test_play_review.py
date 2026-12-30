@@ -26,6 +26,18 @@ class ReviewTests(unittest.TestCase):
                               block="gold_ore", requested=3, reported=1, status="partial", changed={"raw_gold": 1}))
         self.assertNotIn("private", json.dumps(index))
 
+    def test_continuation_indexes_the_same_action_without_counting_an_extra_choice(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        events = [dict(kind="play", t=1),
+                  dict(kind="decision", t=2, do=dict(kind="act", action="collectBlocks", args=["oak_log", 8])),
+                  dict(kind="world_continued", t=3, action_id=7, command="private")]
+        (self.root / "trace.jsonl").write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+        index = export(self.root)
+        self.assertEqual(index["direct_choices"]["decisions"], 1)
+        self.assertEqual(index["rounds"][0]["events"][-1],
+                         dict(kind="world_continued", line=3, seconds=2, action_id=7))
+        self.assertNotIn("private", json.dumps(index))
+
     def test_pickup_snapshots_are_separate_from_decisions_and_each_other(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         drop = {"item": "oak_log", "count": 2, "extra": "private"}

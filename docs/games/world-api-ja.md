@@ -81,7 +81,9 @@ Minecraftの `/join` で `exclude_direct` を指定すると、直接の操作�
 
 Minecraftでは、固定版Mindcraftの命令をそのまま操作として出す（説明書は命令の定義から作る）。調べる命令（`inventory`・`nearbyBlocks`など）はすぐ答えを返し、体の命令にしない。動く命令は体の命令1件になり、`action_id`を返す。
 
-- 前の操作の途中で次を送ると、前の操作を`replaced`で止めて置き換える。
+- 動く操作の途中で次の動く操作を送ると、原則として前の操作を`replaced`で止めて置き換える。
+- `/join` の応答で継続可能な操作名を任意の配列 `reusable_actions` で知らせる。再判断のある自由遊びで実行中と同じ操作を選び直したときだけ、判断ループが `/act` に `reuse_action_id` を添える。博士の依頼、技の内部、未対応の世界には付けない。
+- Minecraftで継続できるのは `collectBlocks`。同じセッションで対象IDの直接操作が実行中であり、解析した対象と個数が一致し、停止・置換・技の実行中でなければ、直ちに202と元の `action_id`、`status: "running"`、`reused: true` を返す。開始通知や採集の計測を重ねず、次の判断までの時間は今回の選択に従う。推論中に完了していれば通常どおり新規に開始する。
 - 引数は数・真偽・二重引用符を含まない文字だけ。名前・引数の数・範囲・ブロックや持ち物の名前は、体へ渡す前にMindcraftの解析で確かめる。
 - 出さない命令：会話の制御（`newAction`・`stop`・`stfu`・`restart`・`clearChat`・`goal`・`endGoal`・`startConversation`・`endConversation`・`help`）と、作業場と重なる場所の記憶（`rememberHere`・`goToRememberedPlace`・`savedPlaces`）、`/stop`と重なる終わりのない待機（`stay`。止まった体はその場で待つ）、体で止めてある命令（`CIEL_MINDCRAFT_BLOCKED_ACTIONS`と既定の止める命令）。体のLLMにコードを書かせる`newAction`は動かさない（コードは下の技のスクリプトとしてだけ動く）。
 

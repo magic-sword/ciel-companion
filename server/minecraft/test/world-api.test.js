@@ -245,6 +245,32 @@ test('command, events and skills keep pickup evidence separate from block count'
   } finally { w.close(); }
 });
 
+test('twelve identical decisions during a long collection start one command with reuse', async () => {
+  for (const reuse of [false, true]) {
+    let starts = 0;
+    const w = await setup({ run: c => new Promise(resolve => {
+      starts++;
+      c.token.signal.addEventListener('abort', () => resolve({ ok: false }));
+    }) });
+    try {
+      await w.join();
+      let id;
+      for (let i = 0; i < 12; i++) {
+        const r = await w.call('POST', '/act', { action: 'collectBlocks', args: ['oak_log', 8],
+          reuse_action_id: reuse ? id : undefined });
+        assert.equal(r.status, 202);
+        assert.equal(Boolean(r.json.reused), reuse && i > 0);
+        id = r.json.action_id;
+      }
+      assert.equal(starts, reuse ? 1 : 12);
+      assert.equal((await w.call('POST', '/stop')).json.stopped, true);
+      const results = await events(w, 'action_done');
+      assert.equal(results.filter(e => e.reason === 'replaced').length, reuse ? 0 : 11);
+      assert.equal(results.at(-1).reason, 'stopped');
+    } finally { w.close(); }
+  }
+});
+
 test('collection reuse requires the exact live operation and never replaces stop or a fresh request', async () => {
   let finish;
   const w = await setup({ run: c => new Promise(resolve => {

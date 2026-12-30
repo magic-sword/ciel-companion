@@ -40,7 +40,7 @@ def review(trace: Path):
                     kind = "collection"
                 else:
                     continue
-            elif kind not in {"play", "decision", "skill", "skill_written", "world_refused",
+            elif kind not in {"play", "decision", "world_continued", "skill", "skill_written", "world_refused",
                             "reflect", "reflect_timeout", "reflect_unreadable"}:
                 continue
             if kind == "play" or not rounds:
@@ -49,6 +49,8 @@ def review(trace: Path):
             event = {"line": line, "seconds": round(e["t"] - start, 3), "kind": kind}
             if kind == "pickup_sample":
                 event.update(pickup_sample(result))
+            elif kind == "world_continued":
+                event["action_id"] = e["action_id"]
             elif kind == "collection":
                 fields = ("block", "requested", "reported", "status", "reason", "tool")
                 event.update({key: result["collection"][key] for key in fields if key in result["collection"]})
