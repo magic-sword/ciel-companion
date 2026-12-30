@@ -24,6 +24,11 @@ def pickup_sample(result):
             if drop.get('item') and isinstance(drop.get('count'), int):
                 counts[drop['item']] += drop['count']
         sample['nearby_counts'] = dict(counts)
+        sample['nearby_drops'] = [
+            {'entity': drop['id'], 'position': drop['position'], 'item': drop.get('item'), 'count': drop.get('count')}
+            for drop in nearby if type(drop.get('id')) is int and isinstance(drop.get('position'), list)
+            and len(drop['position']) == 3 and all(type(v) in (int, float) for v in drop['position'])
+        ]
     return sample
 
 

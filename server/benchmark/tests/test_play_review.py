@@ -458,16 +458,18 @@ class ReviewTests(unittest.TestCase):
 
     def test_pickup_snapshots_are_separate_from_decisions_and_each_other(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
-        drop = {"item": "oak_log", "count": 2, "extra": "private"}
+        drop = {"id": 9, "position": [1, 64, 2], "item": "oak_log", "count": 2, "extra": "private"}
         snapshots = [dict(kind="world_event", t=10+i, event=dict(kind="pickup_sample", phase=phase,
                      inventory={"oak_log": count}, nearby=nearby, action_id=7))
                      for i, (phase, count, nearby) in enumerate([
                          ("finish", 6, [drop, {"item": "oak_log", "count": 1}]),
-                         ("observe", 6, [drop]), ("before_action", 8, [])])]
+                         ("observe", 6, [dict(drop, position=[1.2, 64, 2])]), ("before_action", 8, [])])]
         (self.root / "trace.jsonl").write_text("\n".join(map(json.dumps, snapshots)), encoding="utf-8")
         index = export(self.root)
         samples = index["rounds"][0]["events"]
         self.assertEqual([s["nearby_counts"].get("oak_log", 0) for s in samples], [3, 2, 0])
+        self.assertEqual([[d["entity"] for d in s["nearby_drops"]] for s in samples], [[9], [9], []])
+        self.assertEqual(samples[1]["nearby_drops"][0]["position"], [1.2, 64, 2])
         self.assertEqual(index["direct_choices"]["decisions"], 0)
         self.assertNotIn("private", json.dumps(index))
 
