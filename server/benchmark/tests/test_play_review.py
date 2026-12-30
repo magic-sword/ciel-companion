@@ -156,6 +156,27 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual((result["wall_views"], result["floor_views"]), (2, 0))
         self.assertEqual((result["followups"], result["repeated_targets"]), (1, 1))
 
+    def test_failed_placement_followups_compare_geometry_without_inferring_intent(self):
+        from server.benchmark.play_review import placement_followup, workshop_summary
+        report = dict(kind="placement", item="glass", target=[-1, 68, 0], line=3,
+                      status="not_placed", reason="no_support")
+        choices = []
+        for item, target, relation in [
+                ("glass", [-1, 68, 0], "retry"), ("oak_planks", [-1, 68, 0], "change_item"),
+                ("oak_planks", [-1, 67, 0], "below"), ("glass", [-2, 68, 0], "adjacent"),
+                ("glass", [-2, 67, 0], "elsewhere")]:
+            decision = dict(do=dict(action="placeBlockAt", args=[item, *target]))
+            event = placement_followup(report, decision)
+            self.assertEqual(event["next_placement"], relation)
+            choices.append(dict(event, kind="decision", choice="placeBlockAt"))
+        wait = placement_followup(dict(report, reason="no_build_route"), dict(do=dict(kind="wait")))
+        self.assertNotIn("next_placement", wait)
+        choices.append(dict(wait, kind="decision", choice="wait"))
+        result = workshop_summary([dict(events=choices)], {})["after_not_placed"]
+        self.assertEqual(result["no_build_route"], {"wait": 1})
+        self.assertEqual(result["no_support"], dict(retry=1, change_item=1, below=1, adjacent=1, elsewhere=1))
+        self.assertNotIn("after_not_placed", placement_followup(dict(report, status="placed"), decision))
+
     def test_placement_followup_uses_next_decision_and_only_material_coordinates(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         result = dict(kind="action_done", action_id=4, placement=dict(

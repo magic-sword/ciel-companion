@@ -44,6 +44,24 @@ def placement_followup(placement, decision):
     same = (choice.get("action") == "placeBlockAt" and
             choice.get("args") == [placement.get("item"), *target])
     result = {"after_placement": placement["line"], "repeat_placement": same}
+    if placement.get("status") == "not_placed":
+        args = choice.get("args")
+        result["after_not_placed"] = placement.get("reason") or "unspecified"
+        if (choice.get("action") == "placeBlockAt" and isinstance(args, list) and len(args) == 4
+                and all(type(v) is int for v in args[1:])):
+            delta = [a - b for a, b in zip(args[1:], target)]
+            result["placement_delta"] = delta
+            if same:
+                relation = "retry"
+            elif not any(delta):
+                relation = "change_item"
+            elif delta == [0, -1, 0]:
+                relation = "below"
+            elif sum(map(abs, delta)) == 1:
+                relation = "adjacent"
+            else:
+                relation = "elsewhere"
+            result["next_placement"] = relation
     view = decision.get("surroundings_before")
     if isinstance(view, str):
         for line in view.splitlines():
@@ -341,6 +359,10 @@ def workshop_summary(rounds, play):
     reports = [e for e in events if e["kind"] == "placement"]
     placed = [e for e in reports if e.get("status") == "placed"]
     followups = [e for e in choices if "repeat_placement" in e]
+    after_failure = defaultdict(Counter)
+    for event in followups:
+        if "after_not_placed" in event:
+            after_failure[event["after_not_placed"]][event.get("next_placement", event["choice"])] += 1
     final = play.get("final") or {}
     checks = final.get("placement_checks")
     return {
@@ -359,6 +381,7 @@ def workshop_summary(rounds, play):
         "routes_with_changes": sum(bool(e.get("route_change_count")) for e in reports),
         "collections_with_exclusions": sum(e["kind"] == "collection" and bool(e.get("protected_cells"))
                                            for e in events),
+        "after_not_placed": {k: dict(v) for k, v in after_failure.items()},
         "followups": len(followups),
         "repeated_targets": sum(e["repeat_placement"] for e in followups),
         "final_workshop": final.get("workshop"),
