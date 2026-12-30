@@ -235,6 +235,34 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(progress(gate, set(), initial, state)['target'], 1)
                 self.blocks[cell] = old
 
+    def test_beam_supplies_change_only_inventory_and_pillars_are_protected(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        task, spare = tasks['lab_gate_beam'], tasks['lab_gate_beam_spare']
+        self.assertEqual(dict(task, id=spare['id'], inventory={'stone_bricks': 7}), spare)
+        self.assertEqual(task['inventory'], {'stone_bricks': 3})
+        for seed in (7113, 7114):
+            self.blocks.clear()
+            fixture = self.world.reset(dict(task, id='test'), seed)
+            layout = fixture['wall']
+            self.assertEqual(len(layout['original']), 6)
+            self.assertEqual(len(layout['holes']), 3)
+            prompt = bind_fixture(task, fixture)['prompt']
+            self.assertEqual(prompt, bind_fixture(spare, fixture)['prompt'])
+            for cell in layout['original']:
+                if cell[1] == 64:
+                    self.assertIn(str(cell), prompt)
+            initial = self.world.snapshot(task_items(task))
+            for i, cell in enumerate(layout['holes'], 1):
+                self.assertNotIn(str(cell), prompt)
+                self.assertEqual(cell[1], 66)
+                self.assertEqual(cell[0 if seed % 2 else 2], 3)
+                self.blocks[cell] = 'minecraft:stone_bricks'
+                state = self.world.snapshot(task_items(task))
+                self.assertEqual(achieved(task, initial, state), i == 3)
+                self.assertEqual(progress(task, set(), initial, state)['target'], round(i / 3, 3))
+            del self.blocks[layout['original'][-1]]
+            self.assertFalse(achieved(task, initial, self.world.snapshot(task_items(task))))
+
     def test_missing_wall_fails_setup(self):
         self.world._write = Mock()
         with self.assertRaisesRegex(RuntimeError, 'wall placement'):

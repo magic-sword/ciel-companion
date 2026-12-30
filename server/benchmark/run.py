@@ -102,7 +102,8 @@ def bind_fixture(task, fixture):
         return task
     cells = fixture['wall']['holes']
     holes = ', '.join(map(str, cells))
-    feet = ', '.join(str(cell) for cell in cells if cell[1] == 64)
+    pillars = fixture['wall']['original'] if task.get('existing_pillars') else cells
+    feet = ', '.join(str(cell) for cell in pillars if cell[1] == 64)
     return dict(task, prompt=task['prompt'].format(holes=holes, feet=feet))
 
 

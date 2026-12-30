@@ -163,7 +163,7 @@ class World:
         if task.get('place_here'):
             self.wall = dict(holes=[(0, 64, 0)], original=[], passage=[])
         elif task.get('repair_wall'):
-            self.wall = (gate_layout(seed) if task.get('gate') else
+            self.wall = (gate_layout(seed, existing_pillars=task.get('existing_pillars', False)) if task.get('gate') else
                          repair_layout(seed, task.get('holes', 2), task.get('rotate_wall', False)))
         self.farm = None
         self.house = None
@@ -426,14 +426,16 @@ class World:
         return result
 
 
-def gate_layout(seed):
+def gate_layout(seed, *, existing_pillars=False):
     # Two footings below the pillars, a three-block lintel, a two-block-high path.
     def point(offset, y, depth=3):
         return (depth, y, -offset) if seed % 2 else (offset, y, depth)
 
-    return {'original': [point(i, 63) for i in (-1, 1)],
-            'holes': [point(i, y) for y in (64, 65) for i in (-1, 1)]
-                     + [point(i, 66) for i in (-1, 0, 1)],
+    footings = [point(i, 63) for i in (-1, 1)]
+    pillars = [point(i, y) for y in (64, 65) for i in (-1, 1)]
+    beam = [point(i, 66) for i in (-1, 0, 1)]
+    return {'original': footings + pillars if existing_pillars else footings,
+            'holes': beam if existing_pillars else pillars + beam,
             'passage': [point(0, y, z) for y in (64, 65) for z in (2, 3, 4)]}
 
 
