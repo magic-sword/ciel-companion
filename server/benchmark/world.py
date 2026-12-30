@@ -353,7 +353,10 @@ class World:
                     raise RuntimeError('Trial bot did not land at start')
                 time.sleep(0.05)
         self.drop_terrain = task.get('drop_terrain') if study else None
-        if self.drop_terrain:
+        if self.drop_terrain == 'mined':
+            if not self._matches((0, 62, 0), 'stone') or not self._matches((0, 63, 0), 'grass_block'):
+                raise RuntimeError('Missing stone below the surface')
+        elif self.drop_terrain:
             place_drop(self, self.drop_terrain)
         if study:
             supplies = task['inventory']
@@ -480,7 +483,10 @@ class World:
             result['first_iron_intact'] = self._matches((12, 63, -16), 'iron_ore')
             result['first_iron_drops'] = self.scalar(
                 'execute if entity @e[type=item,x=12.5,y=63,z=-15.5,distance=..4,nbt={Item:{id:"minecraft:raw_iron"}}]')
-        if getattr(self, 'drop_terrain', None):
+        if getattr(self, 'drop_terrain', None) == 'mined':
+            result['stone_drops'] = self.scalar(
+                'execute if entity @e[type=item,x=0.5,y=64,z=0.5,distance=..8,nbt={Item:{id:"minecraft:cobblestone"}}]')
+        elif getattr(self, 'drop_terrain', None):
             result['drop_present'] = bool(self.scalar('execute if entity @e[type=item,tag=lab_drop]', success=True))
         return result
 

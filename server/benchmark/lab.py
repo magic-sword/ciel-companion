@@ -116,6 +116,8 @@ def study_tasks(tasks):
                   milestones=[], item='cobblestone', count=1, budget={'seconds': 60},
                   prompt='丸石を1個手に入れてください。')
     result.extend([buried, dict(buried, id='lab_drop_buried_hidden', hide_drops=True)])
+    mined = dict(buried, id='lab_drop_mined', drop_terrain='mined')
+    result.extend([mined, dict(mined, id='lab_drop_mined_hidden', hide_drops=True)])
     for terrain in ('flat', 'steps'):
         result.append(dict(id='lab_drop_' + terrain, modes=['loop'], diagnostics='pickup',
                            drop_terrain=terrain, play_tables=True, forest='none',

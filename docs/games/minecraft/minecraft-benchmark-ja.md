@@ -162,6 +162,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 専用環境の `loop --task lab_drop_buried --task lab_drop_buried_hidden --seed 7101 --workspace empty --workspace-scope game --actions assisted-items --blocked-action '!obtainItem' --blocked-action '!collectBlocks' --run-seconds 600` は、草の下 (0,62,1) に丸石1個を置き、手持ちに丸石1個を得るまでを測る（60秒）。待機中の自動回収は無効。hidden は判断に渡す周囲の説明を除く。開始時の落下物を拾ったか、別の石を掘ったかは `drop_present`、拾得の記録、操作と手持ちから区別する。 落下物がまとまるとタグが消える場合があるため、タグ消失だけでは回収と判定しない。
 
+上の2課題を `lab_drop_mined`・`lab_drop_mined_hidden` に替えると、草の下は石で、開始時に丸石は置かない。破壊対象はシエルが選ぶ。落下物の初回観測と次の動作直前の位置を同じエンティティIDで照合し、移動先、拾得、手持ち、完了判断を別々に確認する。`stone_drops` は開始地点から半径8マス以内の丸石の落下物エンティティ数。
+
 丸石の入手先に関する仮説は専用環境の `loop --task lab_cobblestone --seed 7201 --workspace empty --workspace-scope game --actions assisted-items --blocked-action '!obtainItem' --run-seconds 600` と、workspace だけを `spontaneous-workshop-97-recent97` に替えた条件で比べる。さらに両条件に `--blocked-action '!collectBlocks'` を加え、採掘先を選ぶ操作を分けて観測する。石のつるはしを持ち、地表に石炭・鉄鉱石を各1個置く。60秒以内の丸石3個の達成と別に、初手、鉱石への寄り道、石炭・鉄の原石の増減を確認する。 索引の `stone_break_reports` は操作結果の定型文にある石の破壊報告、`cobblestone_counts` は独立観測の初回と個数変化時の記録。報告がない操作でも手持ちは増えうる。
 
 鉄鉱石を固定操作で掘る場合は専用helperで `world --task lab_iron_1 --task lab_iron_3 --seed 7101 --blocked-action '!obtainItem' --run-seconds 600` を実行する。研究用の谷で石のつるはしを支給し、(10.5, 64, −12.5) から鉄鉱石1個または3個の採集を1回だけ発行する。`lab_iron_ready_1` と `lab_iron_ready_3` は z=−14.5 に近づけ、採集前に装備命令を出して手持ち品を確認する。いずれも試験区画の上空から開始地点の0.25ブロック上へ移し、RCONで着地を最大3秒確認する。失敗は準備エラーにする。LLM・作業場は使わず、他の課題と混ぜない。対照試験は同じ課題に `--immediate-dig` を付けて直接掘削後の出現待ちだけを外す。設定は `world_joined.immediate_dig` で照合する。所持数で採点し、最初の鉄鉱石 (12, 63, −16) の残存とその周囲4ブロックの鉄の原石のエンティティ数をRCONで追跡する。個数の合算やIDの照合は別に行う。

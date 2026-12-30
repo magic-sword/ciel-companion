@@ -52,7 +52,7 @@ export class WorldSession {
     else if (type === 'body') this.body = rest;
     else if (type === 'accepted') this.events.push('action_accepted', { action_id: id });
     else if (type === 'started') {
-      if (this.probe && this.runner.current?.collection) this.probe.start(id);
+      if (this.probe && (this.runner.current?.collection || this.runner.current?.breakAt)) this.probe.start(id);
       this.events.push('action_started', { action_id: id });
     }
     else if (type === 'done') {

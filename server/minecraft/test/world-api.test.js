@@ -225,6 +225,28 @@ test('material view only shows visible cells on an opted-in session', async () =
   } finally { await w.close(); }
 });
 
+test('pickup diagnostics separate consecutive direct digs and sample before movement', async () => {
+  const w = await setup({ run: async c => {
+    if (c.breakAt) w.bot.emit('diggingCompleted', { position: new Vec3(...c.breakAt) });
+    return { ok: true };
+  } });
+  try {
+    w.bot.inventory.items = () => [];
+    const joined = await w.call('POST', '/join', { diagnostics: 'pickup' });
+    w.setToken(joined.json.token);
+    const act = (action, args) => w.call('POST', '/act', { action, args, wait_ms: 1000 });
+    const a = await act('breakBlockAt', [0, 62, 0]);
+    const b = await act('breakBlockAt', [0, 62, 1]);
+    await w.call('GET', '/observe');
+    await act('goToCoordinates', [0.5, 62, 1.5, 1]);
+    assert.deepEqual((await events(w, 'pickup_dig')).map(e => e.action_id), [a.json.action_id, b.json.action_id]);
+    const samples = await events(w, 'pickup_sample');
+    const phases = id => samples.filter(e => e.action_id === id).map(e => e.phase);
+    assert.deepEqual(phases(a.json.action_id), ['start', 'finish', 'before_action']);
+    assert.deepEqual(phases(b.json.action_id), ['start', 'finish', 'observe', 'before_action', 'after_action']);
+  } finally { await w.close(); }
+});
+
 test('pickup diagnostics sample an existing observation and the next movement without changing either', async () => {
   let count = 0;
   const w = await setup({ run: async c => {

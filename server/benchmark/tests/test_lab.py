@@ -438,6 +438,9 @@ class Lab(unittest.IsolatedAsyncioTestCase):
     def test_covered_drop_is_one_item_and_hidden_trial_changes_only_observation(self):
         tasks = {t['id']: t for t in load_tasks()}
         task = tasks['lab_drop_buried']
+        mined = tasks['lab_drop_mined']
+        self.assertEqual(mined, dict(task, id='lab_drop_mined', drop_terrain='mined'))
+        self.assertEqual(tasks['lab_drop_mined_hidden'], dict(mined, id='lab_drop_mined_hidden', hide_drops=True))
         self.assertEqual(tasks['lab_drop_buried_hidden'], dict(task, id='lab_drop_buried_hidden', hide_drops=True))
         world = Mock()
         world.scalar.return_value = 1

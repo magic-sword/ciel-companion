@@ -99,8 +99,8 @@ export class PickupProbe {
     if (!this.active?.done || this.active.nextId) return;
     this.active.nextId = id;
     this.sample('before_action', name);
-    // Another collection starts its own window. Never credit its pickups to the previous one.
-    if (name === '!collectBlocks') this.active = null;
+    // Each collection or direct break starts its own window.
+    if (name === '!collectBlocks' || name === '!breakBlockAt') this.active = null;
   }
 
   close() {
