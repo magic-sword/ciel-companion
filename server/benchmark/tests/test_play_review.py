@@ -12,6 +12,20 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_inline_memo_counts_stay_in_their_round_and_separate_from_reflection(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        rows = [dict(kind="play"), dict(kind="reflect", added=2),
+                dict(kind="play_memos", added=0, conflicts=1, text="private"),
+                dict(kind="play"), dict(kind="play_memos", added=3, conflicts=["private"])]
+        (self.root / "trace.jsonl").write_text(
+            "\n".join(json.dumps(dict(e, t=i)) for i, e in enumerate(rows)))
+        rounds = export(self.root)["rounds"]
+        self.assertEqual(rounds[0]["events"][-1],
+                         dict(kind="play_memos", line=3, seconds=2, added=0, conflicts=1))
+        self.assertEqual(rounds[1]["events"][-1],
+                         dict(kind="play_memos", line=5, seconds=4, added=3))
+        self.assertNotIn("private", json.dumps(rounds))
+
     def test_skill_versions_join_edits_to_executions_without_source(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         rows = [dict(kind="skill_written", base_version="a"*64, version="b"*64, code="private"),
