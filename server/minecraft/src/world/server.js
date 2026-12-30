@@ -102,7 +102,8 @@ export function commandText(body, allowed) {
   if (!known) return { error: 'unknown_action', detail: name ?? text.slice(0, 40) };
   const parsed = parseCommandMessage(text);
   if (typeof parsed === 'string') return { error: 'bad_args', detail: parsed };
-  return { text, name, query: known.query, collection: name === '!collectBlocks' ? parsed.args : null };
+  return { text, name, query: known.query, collection: name === '!collectBlocks' ? parsed.args : null,
+    craft: name === '!craftRecipe' ? parsed.args : null };
 }
 
 // deps: runner（MindcraftRunner）、bot()、observe()、references()、docs()、workspace、owner、world、
@@ -154,7 +155,7 @@ export function createWorldApi(deps) {
     const id = ++s.nextId;
     s.probe?.beforeAction(cmd.name, id);
     if (inSkill) s.skillActs.set(id, inSkill);
-    const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, collection: cmd.collection, scope: s.bodyScope });
+    const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, collection: cmd.collection, craft: cmd.craft, scope: s.bodyScope });
     if (inSkill) {
       await done;
       s.skillActs.delete(id);

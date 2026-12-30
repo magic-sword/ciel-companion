@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
+import { protectCraftMaterials } from '../world/craft-route.js';
 import { syncDirectDig } from '../world/dig-sync.js';
 import { ActionScope } from './action-scope.js';
 import { alignPlayerCollision } from '../player-physics.js';
@@ -152,6 +153,7 @@ export class MindcraftRunner extends BodyCommands {
     if (!bot) return;
     alignPlayerCollision(bot);
     confirmedCrafting(bot);
+    protectCraftMaterials(bot, () => this.bot === bot ? this.current?.craft : null);
     if (process.env.CIEL_BENCH_IMMEDIATE_DIG !== '1') {
       syncDirectDig(bot, () => this.bot === bot ? this.current : null);
     }
