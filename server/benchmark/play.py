@@ -160,8 +160,9 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     trace_pickups = getattr(args, 'trace_pickups', False)
     driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')],
                         omit_examples=omit, style=style, single_wait=single_wait, trace_pickups=trace_pickups)
+    repeat_layout = getattr(args, 'repeat_layout', False)
     carry_actions = keep and style != 'baseline'
-    manifest['play_conditions'] = {'keep_arena': keep, 'carry_actions': carry_actions, 'omit_examples': omit, 'steps': PLAY_STEPS, 'style': style,
+    manifest['play_conditions'] = {'keep_arena': keep, 'repeat_layout': repeat_layout, 'carry_actions': carry_actions, 'omit_examples': omit, 'steps': PLAY_STEPS, 'style': style,
                                    'single_wait': single_wait, 'trace_pickups': trace_pickups}
     marker = LIVE.parent / "view-until"
     recording = getattr(args, "record_view", False)
@@ -192,12 +193,22 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
                     trace('round_carry', action_id=driver.loop.running,
                           run_id=driver.loop.running_skill[0] if driver.loop.running_skill else None)
                 else:
-                    await driver.loop.world.stop()
+                    action = driver.loop.running
+                    skill = driver.loop.running_skill
+                    status, result = await driver.loop.world.stop()
+                    if status != 200 or not isinstance(result, dict) or not result.get('stopped') or result.get('blocked'):
+                        raise RuntimeError('Could not confirm stop at play round boundary')
+                    trace('round_stop', action_id=action, run_id=skill[0] if skill else None)
                 if keep:
                     trace('arena_retained', round=len(rounds) + 1, state=finals[-1])
                 else:
-                    fixture = await asyncio.to_thread(world.reset, task, args.seed[0] + len(rounds))
-                    trace('fixture', fixture=fixture, round=len(rounds) + 1)
+                    reset_start = clock()
+                    seed = args.seed[0] if repeat_layout else args.seed[0] + len(rounds)
+                    fixture = await asyncio.to_thread(world.reset, task, seed)
+                    trace('fixture', fixture=fixture, round=len(rounds) + 1,
+                          reset_seconds=round(clock() - reset_start, 3))
+                    if clock() >= end:
+                        break
             before = driver.decisions
             outcome = 'time'
             missed = []
@@ -238,7 +249,8 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
         trace.phase = 'cleanup'
         await asyncio.wait_for(driver.close(), 10)
     final = await asyncio.to_thread(world.snapshot, items)
-    finals.append(final)
+    if len(finals) < len(rounds):
+        finals.append(final)
     manifest.update(play={
         'seconds': round(elapsed, 1), 'rounds': len(rounds), 'decisions': driver.decisions,
         'decisions_per_hour': round(driver.decisions * 3600 / max(elapsed, 1), 1),

@@ -4,6 +4,7 @@ import hashlib
 FLAGS = {
     'trace_pickups': 'record drop and pickup timing without changing play instructions',
     'single_wait': 'reserve body wait for skill scripts during play',
+    'repeat_layout': 'reset the arena to the initial seed on every play round',
     'keep_arena': 'retain the world and inventory across reflections',
     'no_play_examples': 'omit the activity examples from the cue',
 }
@@ -21,6 +22,8 @@ def selected(args, mode, parser):
     style = getattr(args, 'play_style', 'baseline')
     if style != 'baseline':
         flags.extend(['--play-style', style])
+    if '--repeat-layout' in flags and '--keep-arena' in flags:
+        parser.error('repeat-layout resets the arena and cannot be combined with keep-arena')
     if flags and mode != 'play':
         parser.error('play variants require play')
     return flags

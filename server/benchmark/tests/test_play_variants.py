@@ -44,6 +44,11 @@ class Variants(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(play_variants.selected(args, 'play', parser), ['--keep-arena', '--no-play-examples'])
         play_variants.selected(args, 'loop', parser)
         parser.error.assert_called_once()
+        args.repeat_layout = True
+        parser.error.reset_mock()
+        play_variants.selected(args, 'play', parser)
+        parser.error.assert_called_once()
+        args.repeat_layout = False
         args.single_wait = True
         self.assertIn('--single-wait', play_variants.selected(args, 'play', parser))
         args.single_wait = False
@@ -106,7 +111,7 @@ class Variants(unittest.IsolatedAsyncioTestCase):
         ]
         for keep, style, outcome, action_id, skill, carry in cases:
             args = SimpleNamespace(seed=[11], world_url='', play_seconds=60, keep_arena=keep, play_style=style,
-                                   trace_pickups=keep)
+                                   trace_pickups=keep, repeat_layout=not keep and style == 'inline')
             arena, trace, manifest = Mock(), Mock(), {}
             arena.snapshot.return_value = {'inventory': {}}
             now = 0
@@ -120,7 +125,7 @@ class Variants(unittest.IsolatedAsyncioTestCase):
 
             with tempfile.TemporaryDirectory() as tmp, patch.object(play, 'PlayDriver') as factory, \
                     patch.object(play, 'summary', return_value={}):
-                loop = SimpleNamespace(world=SimpleNamespace(stop=AsyncMock()), play=action, running=action_id,
+                loop = SimpleNamespace(world=SimpleNamespace(stop=AsyncMock(return_value=(200, {'stopped': True}))), play=action, running=action_id,
                                        running_skill=skill, play_note='test', policy=SimpleNamespace(note=''),
                                        reflect=AsyncMock(return_value=None))
                 driver = factory.return_value = SimpleNamespace(open=AsyncMock(), close=AsyncMock(), loop=loop,
@@ -131,7 +136,10 @@ class Variants(unittest.IsolatedAsyncioTestCase):
             carried = [c.kwargs for c in trace.call_args_list if c.args[0] == 'round_carry']
             self.assertEqual(carried, [dict(action_id=action_id, run_id=skill[0] if skill else None)] if carry else [])
 
-            self.assertEqual([call.args[1] for call in arena.reset.call_args_list], [11] if keep else [11, 12])
+            seeds = [11] if keep else [11, 11 if args.repeat_layout else 12]
+            self.assertEqual([call.args[1] for call in arena.reset.call_args_list], seeds)
+            self.assertEqual(manifest['play_conditions']['repeat_layout'], args.repeat_layout)
+            self.assertEqual(sum(c.args[0] == 'round_stop' for c in trace.call_args_list), int(not carry))
             self.assertEqual(arena.snapshot.call_count, 3)
             self.assertEqual(manifest['play']['rounds_detail'][0]['model_timeouts'], ['play'] if outcome == 'timeout' else [])
             self.assertEqual(loop.reflect.await_count, 2)
