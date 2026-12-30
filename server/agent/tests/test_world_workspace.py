@@ -134,6 +134,35 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('ログ：\n4つ', model.seen[2])
         self.assertNotIn('collected', model.seen[2])   # 技の中の操作は、技の終わりにまとめて知らせる
 
+    async def test_reread_shows_only_matching_session_examples_even_after_history_clears(self):
+        path = ws.skill_path('make_it')
+        world, _, loop = self.make([], files={path: 'old'}, learn=False)
+        await loop.open()
+        version = loop.book.versions[path]
+        for i in range(1, 7):
+            loop.running_skill = (i, 'make_it')
+            world.push('skill_done', run_id=i, skill='make_it', version=version, ok=True, acts=1,
+                       inventory_before={'logs': i}, inventory_after={'logs': i - 1}, result=f'run{i}',
+                       trail=[dict(action='build', args=['private'])], cancelled=i == 6)
+            await loop._drain()
+        await loop.reflect()
+        self.assertFalse(loop.notes)
+        await loop._read_skill('make_it')
+        text = loop.notes[-1]
+        self.assertIn('logs 5', text)
+        self.assertIn('build', text)
+        self.assertIn('run3', text)
+        self.assertNotIn('run2', text)
+        self.assertNotIn('run6', text)
+        self.assertNotIn('private', text)
+        world.files[path] = 'different'
+        loop.notes.clear()
+        await loop._read_skill('make_it')
+        self.assertEqual(len(loop.notes), 1)
+        world.files[path] = 'old'
+        await loop.open()
+        self.assertFalse(loop.skill_examples)
+
     async def test_skill_edit_uses_last_seen_version_until_explicit_reread(self):
         path = ws.skill_path('try_it')
         events = []

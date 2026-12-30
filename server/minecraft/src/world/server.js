@@ -223,7 +223,13 @@ export function createWorldApi(deps) {
       return out;
     };
     // 持ち物の増減。操作が「終わった」と答えても、作れていないことがあるので、技はこれで確かめられる
-    const inventory = () => { try { return { ...(deps.observe()?.inventory ?? {}) }; } catch { return {}; } };
+    const snapshot = () => {
+      try {
+        const items = deps.observe()?.inventory;
+        return items && typeof items === 'object' ? { ...items } : null;
+      } catch { return null; }
+    };
+    const inventory = () => snapshot() ?? {};
     const host = {
       act: async (action, args) => {
         if (s.skill?.id !== id) return { ok: false, error: 'stopped' };
@@ -244,6 +250,7 @@ export function createWorldApi(deps) {
         return q && Number.isFinite(q.x) ? { x: q.x, y: q.y, z: q.z } : null;
       },
     };
+    const inventory_before = snapshot();
     const handle = runSkill(file.content, args, host);
     s.skill = { id, name, cancel: handle.cancel };
     const execution = { run_id: id, skill: name, version: file.version };
@@ -251,7 +258,7 @@ export function createWorldApi(deps) {
     void handle.done.then(r => {
       if (s.skill?.id === id) s.skill = null;
       const { done: _, ...out } = r;
-      s.events.push('skill_done', { ...execution, ...out, trail });
+      s.events.push('skill_done', { ...execution, ...out, trail, inventory_before, inventory_after: snapshot() });
     });
     return [202, { run_id: id, status: 'running', version: file.version }];
   }

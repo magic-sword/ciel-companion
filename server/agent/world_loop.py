@@ -9,6 +9,7 @@
   `read_skill` で読んで直す。スクリプトは世界の側の隔離された所で動く（世界の説明書の「技のスクリプト」）。
 """
 import asyncio
+from collections import deque
 import json
 import time
 
@@ -19,7 +20,7 @@ import models
 import speech_vocabulary
 import world_workspace
 from world_play import PlayPolicy
-from world_facts import decision_evidence, describe, event_fact
+from world_facts import decision_evidence, describe, describe_example, event_fact, skill_example
 
 ROLE = 'mind'
 PREDICATES = ['inventory_at_least', 'near_position', 'near_player', 'block_at', 'height_at_least', 'health_at_least']
@@ -347,12 +348,14 @@ class WorldLoop:
         self.skill_run = (None, 0)   # 続けて選んだ技（名前と引数）と回数
         self.exclude = list(exclude)
         self.coding = coding
+        self.skill_examples = deque(maxlen=12)
         self.running_skill = None    # 走っている技の (run_id, 名前)
 
     async def open(self):
         joined = await self.world.join(self.exclude)
         if not joined:
             raise RuntimeError('world_busy')
+        self.skill_examples.clear()
         self.owner = joined.get('owner')
         reusable = joined.get('reusable_actions')
         self.reusable_actions = reusable if isinstance(reusable, list) else []
@@ -419,6 +422,9 @@ class WorldLoop:
             if e.get('kind') == 'action_done' and e.get('action_id') == self.running:
                 self.running = None
             if e.get('kind') == 'skill_done' and self.running_skill and e.get('run_id') == self.running_skill[0]:
+                example = skill_example(e)
+                if example and e.get('skill') == self.running_skill[1]:
+                    self.skill_examples.append((e['skill'], e['version'], example))
                 self.running_skill = None
             if e.get('in_skill') or e.get('kind') == 'skill_started':
                 continue   # 技の中の操作は、技の終わりにまとめて知らせる
@@ -632,10 +638,14 @@ class WorldLoop:
         path = world_workspace.skill_path(name)
         r = await self.world.workspace_read(path)
         self.book.versions[path] = r.get('version')
-        self.trace('skill_read', name=name, version=r.get('version'))
+        examples = [example for skill, version, example in self.skill_examples
+                    if skill == name and version == r.get('version')][-3:]
+        self.trace('skill_read', name=name, version=r.get('version'), examples=len(examples))
         code = r.get('content')
         self.notes.append(f'技「{name}」の中身（行番号つき）：\n' + '\n'.join(f'{n:>3}| {line}' for n, line in enumerate(
             (code or '').splitlines(), 1)) if code else f'技「{name}」は作業場に無い。')
+        if code and examples:
+            self.notes.append('この版の直近の実行記録：\n' + '\n'.join(map(describe_example, examples)))
 
     async def _write_skill(self, d):
         """技を書く・直す。世界の側が文法を確かめ、誤りなら断る"""

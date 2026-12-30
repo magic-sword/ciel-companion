@@ -97,6 +97,40 @@ def battle_fact(e):
     return None
 
 
+def skill_example(event):
+    """Compact, session-only observations. A returned string is not a verified outcome."""
+    if event.get('kind') != 'skill_done' or not event.get('version') or event.get('cancelled'):
+        return None
+    before, after = event.get('inventory_before'), event.get('inventory_after')
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return None
+    sample = {'acts': event.get('acts'), 'actions': [str(t.get('action', ''))[:64] for t in (event.get('trail') or [])[-6:]]}
+    for label, counts in [('before', before), ('after', after)]:
+        sample[label] = {key: value for key, value in list(counts.items())[:16] if type(value) is int}
+        if len(counts) > 16:
+            sample[label + '_omitted'] = len(counts) - 16
+    result = event.get('result') if event.get('ok') else event.get('error')
+    if isinstance(result, str):
+        sample['reported' if event.get('ok') else 'error'] = result[:240] + ('…' if len(result) > 240 else '')
+    return sample
+
+
+def describe_example(sample):
+    def items(label):
+        counts = '、'.join(f'{k} {v}' for k, v in sample[label].items()) or 'なし'
+        omitted = sample.get(label + '_omitted')
+        return counts + (f'（ほか{omitted}件）' if omitted else '')
+
+    text = f"開始時の持ち物は{items('before')}。終了時は{items('after')}。操作は{sample['acts']}回。"
+    if sample['actions']:
+        text += '末尾の操作は' + '、'.join(sample['actions']) + '。'
+    if 'reported' in sample:
+        text += '技の戻り値は' + json.dumps(sample['reported'], ensure_ascii=False) + '。'
+    if 'error' in sample:
+        text += '実行エラーは' + json.dumps(sample['error'], ensure_ascii=False) + '。'
+    return text
+
+
 def skill_fact(e):
     """技の終わりを、次の決定へ渡す文にする（結果・誤りの行・ログ）"""
     name = e.get('skill')

@@ -31,7 +31,7 @@ function fakeBot() {
   };
 }
 
-async function setup({ claim = () => true, run } = {}) {
+async function setup({ claim = () => true, run, observe } = {}) {
   let link = null;
   const send = (type, fields) => {
     if (fields?.command_scope && fields.command_scope !== link?.bodyScope) return;
@@ -43,7 +43,7 @@ async function setup({ claim = () => true, run } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ciel-world-'));
   const released = [];
   const api = createWorldApi({
-    runner, bot: () => bot, observe: () => ({ position: [10, 64, -5] }), references: () => [], docs: () => '# docs',
+    runner, bot: () => bot, observe: observe ?? (() => ({ position: [10, 64, -5] })), references: () => [], docs: () => '# docs',
     workspace: new Workspace({ root, game: 'minecraft', world: 'w1' }), owner: 'Hakase', world: 'w1', blocked: [],
     claim: (s) => { if (!claim(s)) return false; link = s; return true; },
     release: (s) => { released.push(s); runner.stop('unlinked'); if (link === s) link = null; },
@@ -669,6 +669,23 @@ test('archive errors preserve the active skill and corrupt history is not return
     assert.ok(b.version);
     await fs.writeFile(path.join(archive, a.version), 'corrupt');
     assert.equal((await ws.skillHistory(rel, a.version)).error, 'corrupt_version');
+  } finally { w.close(); }
+});
+
+test('skill completion records inventory snapshots even without actions', async () => {
+  const inventory = { oak_planks: 6, stick: 4 };
+  const w = await setup({ observe: () => ({ inventory }) });
+  try {
+    await w.join();
+    const content = 'async function main(args) { return "skipped"; }';
+    await w.call('PUT', '/workspace/game/skills/sample.js', { content });
+    await w.call('POST', '/run', { skill: 'sample' });
+    const [done] = await events(w, 'skill_done');
+    assert.equal(done.acts, 0);
+    assert.deepEqual(done.inventory_before, inventory);
+    assert.deepEqual(done.inventory_after, inventory);
+    inventory.stick = 7;
+    assert.equal((await events(w, 'skill_done'))[0].inventory_after.stick, 4);
   } finally { w.close(); }
 });
 
