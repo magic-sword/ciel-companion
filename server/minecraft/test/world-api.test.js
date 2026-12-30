@@ -13,6 +13,7 @@ import { createWorldApi, commandText } from '../src/world/server.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
+import { worldId } from '../src/world-id.js';
 import { Workspace } from '../src/world/workspace.js';
 import { check } from '../src/world/checks.js';
 import { useVersion } from '../src/vendor/mindcraft/src/utils/mcdata.js';
@@ -461,12 +462,37 @@ test('checks read only the world, and say unknown when they cannot see', () => {
   assert.match(check(bot, { predicate: 'health_at_least', args: { value: 10 } }).check_id, /^[0-9a-f-]{36}$/);
 });
 
+test('different levels at one address share game skills but keep separate places', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ciel-levels-'));
+  try {
+    const open = level => new Workspace({ root, game: 'minecraft',
+      world: worldId(path.join(root, 'world-id', level), 'mc', 25565) });
+    const valley = open('ciel-research-v1');
+    const deep = open('ciel-deep-v1');
+    assert.ok(valley.world && deep.world);
+    assert.notEqual(valley.world, deep.world);
+    await valley.write('game/skills/sample.js', 'async function main() {}', null);
+    await valley.write('world/places.json', '{"home":[1,64,2]}', null);
+    assert.equal((await deep.read('game/skills/sample.js')).content, 'async function main() {}');
+    assert.equal((await deep.read('world/places.json')).content, null);
+    assert.deepEqual((await deep.list()).files.map(f => f.path), ['game/skills/sample.js']);
+    const returned = open('ciel-research-v1');
+    assert.equal(returned.world, valley.world);
+    assert.equal((await returned.read('world/places.json')).content, '{"home":[1,64,2]}');
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test('workspace: game and world scopes, versions, appends and path limits', async () => {
   const w = await setup();
   try {
     await w.join();
     const created = await w.call('PUT', '/workspace/game/KNOWLEDGE.md', { content: '# 知識\n', base_version: null });
     assert.equal(created.status, 200);
+    for (const name of ['worlds', 'WORLDS', 'Worlds.']) {
+      const file = '/workspace/game/' + name + '/w2/places.json';
+      assert.equal((await w.call('GET', file)).status, 400);
+      assert.equal((await w.call('PUT', file, { content: '{}', base_version: null })).status, 400);
+    }
     const again = await w.call('PUT', '/workspace/game/KNOWLEDGE.md', { content: 'x', base_version: null });
     assert.equal(again.status, 409);
     const read = await w.call('GET', '/workspace/game/KNOWLEDGE.md');

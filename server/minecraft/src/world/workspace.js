@@ -10,6 +10,7 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const KINDS = ['.md', '.jsonl', '.json', '.js'];   // .js は game/skills の技だけ（server.js が検査する）
 export const MAX_BYTES = 256 * 1024;
 const MAX_DEPTH = 3;
+const worldStorage = name => name.toLowerCase().replace(/\.+$/, '') === 'worlds';
 
 export const version = text => createHash('sha256').update(text).digest('hex');
 
@@ -30,6 +31,8 @@ export class Workspace {
     if (!rest.length || rest.length > MAX_DEPTH || !rest.every(p => NAME.test(p) && p !== '..' && !p.startsWith('.'))) return null;
     if (!KINDS.includes(path.extname(rest[rest.length - 1]))) return null;
     let base;
+    // The worlds directory is private storage, never a game-level workspace path.
+    if (scope === 'game' && worldStorage(rest[0])) return null;
     if (scope === 'game') base = path.join(this.root, this.game);
     else if (scope === 'world' && this.world) base = path.join(this.root, this.game, 'worlds', this.world);
     else return null;
@@ -92,7 +95,7 @@ export class Workspace {
       for (const e of entries) {
         if (e.name.startsWith('.')) continue;
         if (e.isDirectory()) {
-          if (prefix === 'game' && depth === 0 && e.name === 'worlds') continue;   // ワールドの分は world/ で出す
+          if (prefix === 'game' && depth === 0 && worldStorage(e.name)) continue;   // ワールドの分は world/ で出す
           if (depth < MAX_DEPTH - 1) out.push(...await walk(path.join(dir, e.name), `${prefix}/${e.name}`, depth + 1));
         } else if (KINDS.includes(path.extname(e.name))) {
           const st = await fs.stat(path.join(dir, e.name));

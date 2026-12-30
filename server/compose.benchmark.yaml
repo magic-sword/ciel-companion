@@ -119,7 +119,7 @@ services:
       WORLD_PORT: '8776'
       CIEL_WORKSPACE_DIR: /app/benchmark-data/workspace
       # The world's id for the workspace's world/ folder (the bench body keeps no base, so not CIEL_BODY_DATA)
-      CIEL_WORLD_ID_DIR: /app/benchmark-data/world-id
+      CIEL_WORLD_ID_DIR: /app/benchmark-data/world-id/${CIEL_BENCH_LEVEL:-.}
       EYE_PORT: '3008'
       KNOWLEDGE_DATA: /app/knowledge-data
       CIEL_POINTING_FILE: /app/pointing/selection.json
