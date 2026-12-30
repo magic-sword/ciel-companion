@@ -67,6 +67,11 @@ def study_tasks(tasks):
         result.append(transfer)
         for label, notes in [('surface', _P69_SURFACE), ('tools', _P69_TOOLS)]:
             result.append(dict(transfer, id=transfer['id'] + '_' + label, study_knowledge=_P69_HEADER + notes))
+        if ore == 'gold':
+            original = _P69_HEADER + _P69_SURFACE + _P69_TOOLS
+            requirement = original.replace('raw_ironを精錬してiron_pickaxeを作る必要あり。', '')
+            for label, notes in [('original', original), ('requirement', requirement)]:
+                result.append(dict(transfer, id=transfer['id'] + '_' + label, study_knowledge=notes))
     result.append(dict(id='lab_production_reuse', modes=['world'], production_reuse=True,
                        deep=True, play_tables=True, forest='none',
                        inventory={'cobblestone': 8, 'raw_iron': 2, 'coal': 2},

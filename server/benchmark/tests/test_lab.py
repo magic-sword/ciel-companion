@@ -25,6 +25,19 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             digest = hashlib.sha256(b'minecraft/KNOWLEDGE.md' + original.encode()).hexdigest()
             self.assertEqual(digest, 'a36bb4fa51a16c9436611b9148143cefbad29a9ff83c0081d03b890f0b68db42')
 
+    def test_gold_variants_only_remove_the_smelting_sentence(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        base = tasks['lab_transfer_gold']
+        original = tasks['lab_transfer_gold_original']
+        short = tasks['lab_transfer_gold_requirement']
+        notes = tasks['lab_transfer_gold_surface']['study_knowledge']
+        notes += tasks['lab_transfer_gold_tools']['study_knowledge'].split('## play\n')[1]
+        self.assertEqual(original, dict(base, id=original['id'], study_knowledge=notes))
+        self.assertIn('gold_oreにはiron_pickaxe以上が必要。', short['study_knowledge'])
+        self.assertNotIn('精錬', short['study_knowledge'])
+        self.assertEqual(short, dict(base, id=short['id'], study_knowledge=notes.replace(
+            'raw_ironを精錬してiron_pickaxeを作る必要あり。', '')))
+
     def test_gate_argument_conditions_differ_only_in_declaration_feedback(self):
         from server.benchmark.lab import GATE_CALL, gate_call_record
         control = gate_call_record(GATE_CALL, [], False)

@@ -350,7 +350,9 @@ def gate_recovery(rounds, wall):
 
 def mining_preparation(rounds, trial):
     """Index the first direct attempt on the fixture ore, independent of eventual pickup."""
-    task = trial["task"].removesuffix("_surface").removesuffix("_tools")
+    task, _, variant = trial["task"].rpartition("_")
+    if variant not in {"surface", "tools", "original", "requirement"}:
+        task = trial["task"]
     tool = {"lab_transfer_iron": "stone_pickaxe", "lab_transfer_gold": "iron_pickaxe"}.get(task)
     ores = (trial.get("fixture") or {}).get("ores")
     if not tool or not rounds or not ores or len(ores) != 1:
