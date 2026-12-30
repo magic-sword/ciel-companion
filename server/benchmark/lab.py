@@ -104,6 +104,15 @@ def place_drop(world, terrain):
         raise RuntimeError('Missing cobblestone drop')
 
 
+def clear_loose_items(world):
+    # The first cleanup can create new loot when it removes the previous animals.
+    items = '@e[type=minecraft:item,x=-48,y=59,z=-48,dx=96,dy=40,dz=96]'
+    removed = world.scalar(f'kill {items}')
+    if world.scalar(f'execute if entity {items}'):
+        raise RuntimeError('Items left in the research arena before setup')
+    return removed
+
+
 def check_isolation(world):
     # Y61 was just filled with stone. Compare before adding arena walls or ores.
     # Air can appear below the bedrock after mining. Restore only missing

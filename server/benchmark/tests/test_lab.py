@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, AsyncMock
 
 from server.benchmark.drivers import LoopDriver, WorldDriver
-from server.benchmark.lab import drop_trial_client, place_drop, check_isolation, build_workshop, workshop_state, GAPS, validate_lab
+from server.benchmark.lab import clear_loose_items, drop_trial_client, place_drop, check_isolation, build_workshop, workshop_state, GAPS, validate_lab
 from server.benchmark.run import load_tasks
 
 
@@ -52,6 +52,16 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             world.scalar.return_value = 0
             with self.assertRaises(RuntimeError):
                 place_drop(world, terrain)
+
+    def test_cleanup_counts_only_items_and_rechecks_the_arena(self):
+        world = Mock()
+        world.scalar.side_effect = [4, 0, 0, 1]
+        self.assertEqual(clear_loose_items(world), 4)
+        target = '@e[type=minecraft:item,x=-48,y=59,z=-48,dx=96,dy=40,dz=96]'
+        self.assertEqual([c.args[0] for c in world.scalar.call_args_list],
+                         ['kill ' + target, 'execute if entity ' + target])
+        with self.assertRaises(RuntimeError):
+            clear_loose_items(world)
 
     def test_every_layer_checked(self):
         world = Mock()

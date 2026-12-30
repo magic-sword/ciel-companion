@@ -12,7 +12,7 @@ import time
 import uuid
 
 from .play_variants import build_grove, build_valley
-from .lab import place_drop, check_isolation, build_workshop, workshop_state
+from .lab import clear_loose_items, place_drop, check_isolation, build_workshop, workshop_state
 from .farm import layout as farm_layout, commands as farm_commands, checks as farm_checks
 from .house import layout as house_layout, commands as house_commands, checks as house_checks, mob_spot as pasture_spot, LAND as PASTURE_LAND, far_ore_spots
 
@@ -258,6 +258,8 @@ class World:
                 name = 'stone_bricks' if group == 'original' else 'air'
                 if not all(self._matches(cell, name) for cell in cells):
                     raise RuntimeError('Fixture wall placement failed')
+        if study:
+            self.removed_items = clear_loose_items(self)
         for item, count in task['inventory'].items():
             if not ITEM.fullmatch(item) or not 1 <= count <= 64:
                 raise ValueError('Invalid fixture inventory')
@@ -315,7 +317,7 @@ class World:
                 **({'grove': grove} if task.get('grove') else {}),
                 **({'ores': [[name, x, 63, z] for name, x, z in ores]} if ores else {}),
                 **({'underground_checked': [-63, 59], 'workshop': self.workshop,
-                    'restored_air': self.restored_air} if study else {}),
+                    'restored_air': self.restored_air, 'removed_items': self.removed_items} if study else {}),
                 **({'play_tables': PLAY_TABLES} if task.get('play_tables') else {}),
                 **({'wall': self.wall} if self.wall else {}),
                 **({'farm': self.farm} if self.farm else {}),
