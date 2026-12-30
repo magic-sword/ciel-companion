@@ -31,6 +31,28 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(placement_alignment([cell(3, 64, 1)] * 2), "")
         self.assertEqual(placement_alignment([cell(3, 64, 1), cell(1, 64, 3)]), "")
 
+    async def test_vertical_observations_only_change_first_direct_existing_placement_summary(self):
+        from server.benchmark.lab import neighbor_trial_client
+        tasks = {t['id']: t for t in load_tasks()}
+        for show, label in [(True, 'shown'), (False, 'hidden')]:
+            task = tasks['lab_beam_neighbors_' + label]
+            self.assertEqual(task, dict(tasks['lab_gate_beam'], id=task['id'], show_neighbors=show))
+            event = dict(kind='action_done', summary='設置済み。',
+                         placement=dict(status='already_present', target=[1, 65, 3]))
+            class Client:
+                async def events(self, after, wait_ms):
+                    return dict(events=[dict(event, in_skill=2), event.copy()])
+            client = neighbor_trial_client(Client, show)()
+            client.check = AsyncMock(side_effect=[(200, dict(observed=dict(name='air'))),
+                                                  (200, dict(observed=dict(loaded=False)))])
+            inside, first = (await client.events(0))['events']
+            self.assertNotIn('vertical_neighbors', inside)
+            self.assertEqual(first['vertical_neighbors'], [dict(target=[1, 66, 3], name='air'),
+                                                          dict(target=[1, 64, 3], name='未確認')])
+            self.assertEqual('上下の観測' in first['summary'], show)
+            self.assertEqual((await client.events(1))['events'][-1], event)
+            self.assertEqual(client.check.await_count, 2)
+
     async def test_existing_pillar_feedback_requires_matching_observation_and_return(self):
         from server.benchmark.lab import EXISTING_NOTE, GATE_CALL
         tasks = {t['id']: t for t in load_tasks()}

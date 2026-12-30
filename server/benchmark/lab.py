@@ -82,6 +82,10 @@ def study_tasks(tasks):
                            inventory={'stone_bricks': count},
                            prompt='石レンガの門を完成させてください。高さ2の柱は2本とも建っていて、下端は{feet}です。'
                                   '両方の柱の上を幅3の梁でつないでください。中央の通路は空け、柱と土台は残してください。'))
+        if count == 3:
+            beam = result[-1]
+            for label, show in [('hidden', False), ('shown', True)]:
+                result.append(dict(beam, id='lab_beam_neighbors_' + label, show_neighbors=show))
     for label in ('hidden', 'shown', *COMPACT_VIEWS, *EXISTING_VIEWS):
         result.append(dict(gate, id='lab_gate_retry_' + label, gate_view=label,
                            prompt='石レンガの門を完成させてください。柱の下端は{feet}、左右の柱は高さ2、'
@@ -237,6 +241,39 @@ def compact_gate_record(event, *, mask_misses=False):
 
 
 PLACEMENT_FIELDS = '設置操作の戻り値 r では r.ok は操作の正常終了。r.placement?.status は placed（設置確認）、already_present（設置済み）、not_placed（未設置）、unknown（未確認）。'
+
+
+def neighbor_note(cells):
+    return '上下の観測：' + '、'.join(f"{tuple(cell['target'])} は {cell['name']}" for cell in cells) + '。'
+
+
+def neighbor_trial_client(base, show):
+    """Read the same two cells in both arms, once, after a direct placement hits an existing block."""
+    class NeighborTrialClient(base):
+        pending = True
+
+        async def events(self, after, wait_ms=0):
+            page = await super().events(after, wait_ms)
+            for event in page['events']:
+                p = event.get('placement') or {}
+                if (not self.pending or event.get('kind') != 'action_done' or event.get('in_skill')
+                        or p.get('status') != 'already_present' or not p.get('target')):
+                    continue
+                x, y, z = p['target']
+                cells = []
+                for level in (y + 1, y - 1):
+                    status, r = await self.check('block_at', dict(x=x, y=level, z=z, name='air'))
+                    if status != 200:
+                        raise RuntimeError('Neighbor observation failed')
+                    cells.append(dict(target=[x, level, z], name=r['observed'].get('name', '未確認')))
+                event['vertical_neighbors'] = cells
+                event['neighbors_shown'] = show
+                if show:
+                    event['summary'] += neighbor_note(cells)
+                self.pending = False
+            return page
+
+    return NeighborTrialClient
 
 
 def gate_trial_client(base, view):
