@@ -124,12 +124,23 @@ def play_activity(trace, rounds):
     pairs = defaultdict(list)
     counts = Counter()
     previous = None
+    boundary_events = []
+    round_by_line = {}
+    round_number = 0
     with trace.open(encoding="utf-8") as stream:
         for line, raw in enumerate(stream, 1):
             if not raw.strip():
                 continue
             e = json.loads(raw)
             kind = e["kind"]
+            if kind == "play":
+                round_number += 1
+            elif kind == "fixture":
+                boundary_events.append({"line": line, "kind": kind, "seed": e["fixture"].get("layout_seed"),
+                                        "reset_seconds": e.get("reset_seconds")})
+            elif kind in ("round_stop", "round_carry", "arena_retained"):
+                boundary_events.append({"line": line, "kind": kind,
+                                        **{k: e[k] for k in ("action_id", "run_id") if k in e}})
             if kind in ("fixture", "world_joined", "skill", "world_refused", "world_left"):
                 previous = None
             if kind == "model_request" and e.get("purpose") != "reflect":
@@ -142,6 +153,7 @@ def play_activity(trace, rounds):
             if kind != "world_act":
                 continue
             counts["started"] += 1
+            round_by_line[line] = round_number
             command = e.get("command")
             if not command:
                 previous = None
@@ -170,9 +182,13 @@ def play_activity(trace, rounds):
                 skills["read"] += 1
             elif kind == "skill_done":
                 skills[{True: "completed", False: "failed"}.get(event.get("ok"), "unknown")] += 1
+    repeated = [lines for lines in pairs.values() if len(lines) > 1]
+    # A pair spanning a round boundary is not a complete sequence in either round.
+    across = [lines for lines in repeated if len({round_by_line[a] for a, b in lines
+                                                 if round_by_line[a] == round_by_line[b]}) >= 2]
     return {"direct_starts": counts["started"], "continued": counts["world_continued"],
             "already_done": counts["world_already_done"],
-            "repeated_pairs": [lines for lines in pairs.values() if len(lines) > 1],
+            "repeated_pairs": repeated, "across_rounds": across, "boundaries": boundary_events,
             "availability": {flag: {"observed": counts[flag + "_observed"], "enabled": counts[flag]}
                              for flag in ("can_write_skill", "can_run_skill") if counts[flag + "_observed"]},
             "skills": dict(skills)}

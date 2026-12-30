@@ -712,8 +712,9 @@ class WorldLoop:
             return await self.run()
         return result
 
-    async def reflect(self):
+    async def reflect(self, *, carry_history=False):
         """区切りの振り返り。作業場と思い出を書き、会話の履歴を捨てて作業場から始め直す。
+        遊びの実験で判断数の上限に達したときだけ、指定があれば直近の履歴を残す。
         書くことが無い・learn が偽なら、履歴を捨てるだけ。戻り値は world_workspace.Applied か None"""
         if self._rest is not None:
             await asyncio.gather(self._rest, return_exceptions=True)
@@ -752,8 +753,13 @@ class WorldLoop:
             await world_workspace.save(self.world, self.book, merged, evidence=[])
             self.trace('play_memos', added=merged.added, conflicts=len(merged.conflicts))
             self.memos.clear()
+        self.notes = []
+        if carry_history and not self.reflect_requested and self.policy.inline and not self.inbox:
+            self.history = self.history[-MAX_HISTORY:]
+            self.trace('history_carried', messages=len(self.history))
+        else:
+            self.history = []
         self.reflect_requested = True
-        self.history, self.notes = [], []
         self.proven, self.evidence = set(), []
         self.since_reflect = 0
         self.commands = {k: v for k, v in self.commands.items() if k == self.running}

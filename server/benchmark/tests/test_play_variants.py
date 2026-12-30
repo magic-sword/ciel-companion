@@ -96,6 +96,20 @@ class Variants(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(blocks[0, 64, -19], 'air')
         self.assertEqual(blocks[0, 62, 24], 'sandstone')
 
+    async def test_unconfirmed_stop_never_resets_the_occupied_arena(self):
+        args = SimpleNamespace(seed=[11], world_url='', play_seconds=60, repeat_layout=True)
+        arena = Mock()
+        loop = SimpleNamespace(world=SimpleNamespace(stop=AsyncMock(return_value=(200, {'stopped': False}))),
+                               play=AsyncMock(return_value='end'), running=17, running_skill=None,
+                               play_note='test', reflect=AsyncMock(return_value=None))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(play, 'PlayDriver') as factory:
+            driver = factory.return_value = SimpleNamespace(open=AsyncMock(), close=AsyncMock(),
+                                                           loop=loop, decisions=0)
+            with self.assertRaisesRegex(RuntimeError, 'confirm stop'):
+                await play.run_play(args, {'id': 'lab_deep_valley'}, arena, Mock(), Path(tmp), {})
+            driver.close.assert_awaited_once()
+        arena.reset.assert_called_once()
+
     async def test_only_continuous_timed_play_carries_at_the_step_limit(self):
         import httpx
         from openai import APITimeoutError
@@ -111,7 +125,8 @@ class Variants(unittest.IsolatedAsyncioTestCase):
         ]
         for keep, style, outcome, action_id, skill, carry in cases:
             args = SimpleNamespace(seed=[11], world_url='', play_seconds=60, keep_arena=keep, play_style=style,
-                                   trace_pickups=keep, repeat_layout=not keep and style == 'inline')
+                                   trace_pickups=keep, repeat_layout=not keep and style == 'inline',
+                                   carry_history=style == 'inline')
             arena, trace, manifest = Mock(), Mock(), {}
             arena.snapshot.return_value = {'inventory': {}}
             now = 0
@@ -143,6 +158,9 @@ class Variants(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(arena.snapshot.call_count, 3)
             self.assertEqual(manifest['play']['rounds_detail'][0]['model_timeouts'], ['play'] if outcome == 'timeout' else [])
             self.assertEqual(loop.reflect.await_count, 2)
+            self.assertEqual([c.kwargs['carry_history'] for c in loop.reflect.await_args_list],
+                             [args.carry_history and outcome == 'step_budget', False])
+            self.assertEqual(manifest['play_conditions']['seconds'], args.play_seconds)
             self.assertEqual(manifest['play_conditions']['keep_arena'], keep)
             self.assertEqual(manifest['play_conditions']['carry_actions'], keep and style != 'baseline')
             self.assertEqual(manifest['play_conditions']['trace_pickups'], keep)

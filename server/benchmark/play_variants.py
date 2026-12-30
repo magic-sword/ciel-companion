@@ -4,6 +4,7 @@ import hashlib
 FLAGS = {
     'trace_pickups': 'record drop and pickup timing without changing play instructions',
     'single_wait': 'reserve body wait for skill scripts during play',
+    'carry_history': 'carry bounded decision history at the inline play step limit',
     'repeat_layout': 'reset the arena to the initial seed on every play round',
     'keep_arena': 'retain the world and inventory across reflections',
     'no_play_examples': 'omit the activity examples from the cue',
@@ -22,6 +23,8 @@ def selected(args, mode, parser):
     style = getattr(args, 'play_style', 'baseline')
     if style != 'baseline':
         flags.extend(['--play-style', style])
+    if '--carry-history' in flags and style != 'inline':
+        parser.error('carry-history requires inline play')
     if '--repeat-layout' in flags and '--keep-arena' in flags:
         parser.error('repeat-layout resets the arena and cannot be combined with keep-arena')
     if flags and mode != 'play':

@@ -26,6 +26,21 @@ class ReviewTests(unittest.TestCase):
                               block="gold_ore", requested=3, reported=1, status="partial", changed={"raw_gold": 1}))
         self.assertNotIn("private", json.dumps(index))
 
+    def test_pairs_across_resets_exclude_commands_split_by_reset(self):
+        (self.root / 'report.json').write_text(json.dumps({'manifest': {'mode': 'play'}}))
+        initial = dict(kind='fixture', fixture=dict(layout_seed=7101))
+        a = dict(kind='world_act', command='first')
+        b = dict(kind='world_act', command='second')
+        rows = [initial, dict(kind='play'), a, b, a, dict(kind='round_stop', action_id=3),
+                dict(initial, reset_seconds=1.25), dict(kind='play'), b, a, b]
+        (self.root / 'trace.jsonl').write_text('\n'.join(json.dumps(dict(t=i, **row))
+                                                        for i, row in enumerate(rows)))
+        activity = export(self.root)['activity']
+        self.assertEqual(activity['across_rounds'], [[[3, 4], [10, 11]], [[4, 5], [9, 10]]])
+        self.assertEqual(activity['boundaries'][1]['action_id'], 3)
+        self.assertEqual(activity['boundaries'][2]['reset_seconds'], 1.25)
+        self.assertEqual(activity['boundaries'][2]['seed'], 7101)
+
     def test_repeated_commands_and_skill_edits_are_separate(self):
         (self.root / 'report.json').write_text(json.dumps({'manifest': {'mode': 'play'}}))
         first = dict(kind='world_act', command='collectBlocks("private", 3)')
@@ -50,7 +65,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(index['activity'], dict(direct_starts=9, continued=1, already_done=1,
                          availability={'can_write_skill': dict(observed=1, enabled=1),
                                        'can_run_skill': dict(observed=1, enabled=0)},
-                         repeated_pairs=[[[2, 4], [5, 6]], [[4, 5], [6, 7]]],
+                         across_rounds=[], boundaries=[], repeated_pairs=[[[2, 4], [5, 6]], [[4, 5], [6, 7]]],
                          skills=dict(created=1, revised=1, write_failed=1, read=1, started=1, failed=1, legacy=1)))
 
     def test_continuation_indexes_the_same_action_without_counting_an_extra_choice(self):

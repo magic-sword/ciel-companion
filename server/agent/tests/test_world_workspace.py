@@ -247,6 +247,23 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         await loop.play()
         self.assertIn('直近の選択は end', model.seen[-1])
 
+    async def test_optional_history_preserves_recent_decisions_but_clears_proof(self):
+        world, model, loop = self.autonomous('inline', [dict(end('done'), remember='')])
+        await loop.open()
+        await loop.play()
+        loop.history = loop.history * 25
+        loop.proven.add('old')
+        loop.evidence.append('old')
+        await loop.reflect(carry_history=True)
+        self.assertEqual(len(loop.history), world_loop.MAX_HISTORY)
+        self.assertFalse(loop.proven)
+        self.assertFalse(loop.evidence)
+        self.assertEqual(len(model.seen), 1)
+        loop.hear('止めて')
+        loop.reflect_requested = False
+        await loop.reflect(carry_history=True)
+        self.assertFalse(loop.history)
+
     async def test_optional_reflection_only_when_requested(self):
         world, model, loop = self.autonomous('optional', [end('done'),
             {'do': {'kind': 'reflect'}, 'say': ''}, reflection(episode='実験')])

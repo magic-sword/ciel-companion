@@ -161,8 +161,10 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')],
                         omit_examples=omit, style=style, single_wait=single_wait, trace_pickups=trace_pickups)
     repeat_layout = getattr(args, 'repeat_layout', False)
+    carry_history = getattr(args, 'carry_history', False)
     carry_actions = keep and style != 'baseline'
-    manifest['play_conditions'] = {'keep_arena': keep, 'repeat_layout': repeat_layout, 'carry_actions': carry_actions, 'omit_examples': omit, 'steps': PLAY_STEPS, 'style': style,
+    manifest['play_conditions'] = {'keep_arena': keep, 'repeat_layout': repeat_layout, 'seconds': args.play_seconds,
+                                   'carry_actions': carry_actions, 'carry_history': carry_history, 'omit_examples': omit, 'steps': PLAY_STEPS, 'style': style,
                                    'single_wait': single_wait, 'trace_pickups': trace_pickups}
     marker = LIVE.parent / "view-until"
     recording = getattr(args, "record_view", False)
@@ -226,7 +228,8 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
             applied = None
             carry_next = False
             try:
-                applied = await asyncio.wait_for(driver.loop.reflect(), 240)
+                retain = carry_history and outcome == 'step_budget'
+                applied = await asyncio.wait_for(driver.loop.reflect(carry_history=retain), 240)
                 carry_next = (carry_actions and outcome == 'step_budget'
                               and (driver.loop.running is not None or driver.loop.running_skill is not None))
             except APITimeoutError:
