@@ -265,3 +265,8 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         await LoopDriver.submit(driver, {"replay": "craft_wooden_pickaxe"})
         await driver.task
         driver.loop._skill.assert_awaited_once_with("craft_wooden_pickaxe", {"wood": "oak"})
+        for task in (t for t in load_tasks() if t['id'].startswith('lab_replay_two_axes_')):
+            driver.loop._skill.reset_mock()
+            await LoopDriver.submit(driver, task)
+            await driver.task
+            driver.loop._skill.assert_awaited_once_with("craft_wooden_axe", {"count": 2})
