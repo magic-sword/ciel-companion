@@ -11,7 +11,7 @@ import { BodyCommands } from '../src/body-command.js';
 import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
 import { describeMaterials } from '../src/world/materials.js';
-import { smeltShortage } from '../src/world/smelting.js';
+import { awaitSmeltOutput, smeltShortage } from '../src/world/smelting.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
 import { beginPlacement, placementReport, reviewPlacements } from '../src/world/placement.js';
@@ -379,6 +379,36 @@ test('only the direct drop on a clear level landing gets a closer approach once'
   bot.blockAt = () => ({ name: 'air' });
   assert.equal(await follow(drop), 1);
   assert.equal(command.dropSync.closer, 1);
+});
+
+test('successful smelting waits only for the reported gain and releases listeners', async () => {
+  const bot = new EventEmitter();
+  const inv = bot.inventory = new EventEmitter();
+  let count = 2;
+  inv.items = () => [{ name: 'iron_ingot', count }];
+  const signal = new AbortController().signal;
+  const success = 'Action output:\nSuccessfully smelted raw_iron, got 3 iron_ingot.\n';
+  const wait = (output = success, ms = 500) => awaitSmeltOutput(bot, { iron_ingot: 2 },
+    ['raw_iron', 3], output, signal, ms);
+  for (const output of ['', success + success, success.replace('3', '2'), success.replace('raw_iron', 'raw_gold')])
+    assert.equal(wait(output), undefined);
+  const pending = wait();
+  count = 4;
+  inv.emit('updateSlot');
+  assert.equal(inv.listenerCount('updateSlot'), 1);
+  count = 5;
+  inv.emit('updateSlot');
+  const result = await pending;
+  assert.equal(result.reason, 'updated');
+  assert.equal(result.target, 5);
+  assert.equal(wait(), undefined);
+  count = 2;
+  const disconnected = wait();
+  bot.emit('end');
+  assert.equal((await disconnected).reason, 'cancelled');
+  assert.equal((await wait(success, 5)).reason, 'timeout');
+  assert.equal(inv.listenerCount('updateSlot'), 0);
+  assert.equal(bot.listenerCount('end'), 0);
 });
 
 test('last pickup follows inventory changes, handles cancellation and never credits a timeout', async () => {

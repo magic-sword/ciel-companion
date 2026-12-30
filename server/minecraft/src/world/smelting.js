@@ -1,3 +1,4 @@
+import { awaitInventoryGain } from './inventory-sync.js';
 import { getFuelSmeltOutput, getSmeltingFuel, isSmeltable } from '../vendor/mindcraft/src/utils/mcdata.js';
 import { getInventoryCounts, getNearestBlock } from '../vendor/mindcraft/src/agent/library/world.js';
 
@@ -16,4 +17,14 @@ export function smeltShortage(bot, [item, count = 1]) {
     reason = `You don't have enough ${fuel.name} to smelt ${count} ${item}; you need ${needed}.`;
   if (!reason || getNearestBlock(bot, 'furnace', 16)) return null;
   return reason;
+}
+
+// The upstream command schedules an inventory refresh 500 ms after successful smelting.
+export function awaitSmeltOutput(bot, before, [input, count = 1], output, signal, limitMs = 1000) {
+  if (!before || typeof output !== 'string') return;
+  const reports = [...output.matchAll(/^Successfully smelted (\w+), got (\d+) (\w+)\.$/gm)];
+  if (reports.length !== 1) return;
+  const [, source, quantity, item] = reports[0];
+  if (source !== input || Number(quantity) !== count || !Number.isSafeInteger(count) || count < 1) return;
+  return awaitInventoryGain(bot, item, (before[item] ?? 0) + count, signal, limitMs);
 }

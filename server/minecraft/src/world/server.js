@@ -55,6 +55,7 @@ export class WorldSession {
     else if (type === 'done') {
       const result = { ok: Boolean(rest.ok), ...(rest.reason ? { reason: rest.reason } : {}), ...(rest.detail ? { detail: rest.detail } : {}),
         ...(rest.note?.output !== undefined ? { output: rest.note.output } : {}) };
+      if (result.ok && rest.note?.smelt_sync) result.smelt_sync = rest.note.smelt_sync;
       if (result.ok && rest.note?.placement) {
         result.placement = rest.note.placement;
         result.summary = '操作 #' + id + '：' + placementSummary(result.placement) + '。';

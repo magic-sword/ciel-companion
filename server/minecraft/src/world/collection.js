@@ -1,3 +1,5 @@
+import { awaitInventoryGain } from './inventory-sync.js';
+
 // Mindcraft reports blocks worked, not items picked up. Only recognize its pinned log lines.
 export function collectionReport([block, requested], output) {
   const lines = typeof output === 'string' ? output.split(/\r?\n/) : [];
@@ -30,27 +32,7 @@ export function awaitLastPickup(bot, before, report, signal, limitMs = 700) {
   if (drops?.length !== 1) return;
   const item = bot.registry.items[drops[0]]?.name;
   if (!item) return;
-  const window = bot.inventory;
-  const count = () => window.items().reduce((n, i) => n + (i.name === item ? i.count : 0), 0);
-  const initial = count();
-  const target = (before[item] ?? 0) + report.reported;
-  if (target - initial !== 1) return;
-  const started = performance.now();
-  return new Promise(resolve => {
-    const finish = reason => {
-      clearTimeout(timer);
-      window.off('updateSlot', update);
-      signal.removeEventListener('abort', abort);
-      bot.off('end', abort);
-      resolve({ item, initial, target, reason, ms: Math.round(performance.now() - started) });
-    };
-    const update = () => { if (count() >= target) finish('updated'); };
-    const abort = () => finish('cancelled');
-    const timer = setTimeout(() => finish('timeout'), limitMs);
-    signal.addEventListener('abort', abort, { once: true });
-    bot.once('end', abort);
-    window.on('updateSlot', update);
-  });
+  return awaitInventoryGain(bot, item, (before[item] ?? 0) + report.reported, signal, limitMs, 1);
 }
 
 export function actionSummary(id, report, { changed, output }) {
