@@ -33,6 +33,17 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b['inventory'], {'oak_planks': 6, 'stick': 4})
         self.assertEqual((a['forest'], a['play_tables'], a['item'], a['count']), ('none', True, 'wooden_axe', 2))
 
+    async def test_recipe_query_must_leave_inventory_intact(self):
+        task = next(t for t in load_tasks() if t['id'] == 'lab_recipe_query')
+        validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), [task])
+        driver = WorldDriver('test', Mock())
+        output = 'craftRecipe("stick", 1) birch_planks ×2 → stick ×4\ncraftRecipe("wooden_axe", 2) birch_planks ×6'
+        driver.act = AsyncMock(return_value=dict(query=True, output=output))
+        driver.call = AsyncMock(return_value=(200, dict(inventory={'stick': 4, 'birch_planks': 6})))
+        with self.assertRaisesRegex(RuntimeError, 'Inventory changed'):
+            await driver._play(task)
+        driver.act.assert_awaited_once_with('!getCraftingPlan("wooden_axe", 2)')
+
     async def test_craft_results_require_recipe_counts_and_inventory(self):
         task = next(t for t in load_tasks() if t['id'] == 'lab_craft_results')
         validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), [task])

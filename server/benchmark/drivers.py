@@ -437,6 +437,24 @@ class WorldDriver:
         return status == 200 and r.get('result') is True
 
     async def _play(self, task):
+        if task.get('recipe_query'):
+            reply = await self.act('!getCraftingPlan("wooden_axe", 2)')
+            output = reply.get('output', '')
+            expected = ['craftRecipe("stick", 1)', 'birch_planks ×2', 'stick ×4',
+                        'craftRecipe("wooden_axe", 2)', 'birch_planks ×6']
+            if (not reply.get('query') or not all(s in output for s in expected)
+                    or 'oak_log' in output or 'obtainItem' in output):
+                raise RuntimeError(f'Unexpected recipe query: {reply}')
+            status, seen = await self.call('GET', '/observe')
+            if status != 200 or seen.get('inventory') != task['inventory']:
+                raise RuntimeError('Inventory changed during the recipe query')
+            for command, delta in [('!craftRecipe("stick", 1)', {'birch_planks': -2, 'stick': 4}),
+                                   ('!craftRecipe("wooden_axe", 2)', {'birch_planks': -6, 'stick': -4, 'wooden_axe': 2})]:
+                result = await self.act(command)
+                if result.get('changed') != delta or (result.get('craft') or {}).get('status') != 'complete':
+                    raise RuntimeError(f'Unexpected result for {command}: {result}')
+            self.completed_at = time.time()
+            return
         if task.get('craft_results'):
             for item, requested, status, runs, delta in [
                 ('wooden_axe', 1, 'blocked', 0, {}),

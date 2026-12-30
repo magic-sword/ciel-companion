@@ -64,6 +64,10 @@ def study_tasks(tasks):
                            forest='none', inventory=inventory, milestones=['oak_planks', 'stick'],
                            item='wooden_axe', count=2, budget={'seconds': 90},
                            prompt='手持ちの材料で木の斧を2本作ってください。'))
+    axes = next(t for t in result if t['id'] == 'lab_allocate_axe')
+    birch = dict(axes, id='lab_allocate_birch', inventory={'birch_planks': 8}, milestones=['birch_planks', 'stick'])
+    result += [birch, dict(birch, id='lab_recipe_query', modes=['world'], recipe_query=True,
+                           budget={'seconds': 60}, prompt='')]
     for label, skill, item in [('01', 'craft_wooden_pickaxe', 'wooden_pickaxe'),
                                ('03', 'make_wooden_pickaxe', 'wooden_pickaxe'),
                                ('axe', 'make_wooden_axe', 'wooden_axe')]:
@@ -83,7 +87,7 @@ def study_tasks(tasks):
 def validate_lab(args, tasks):
     lab = [task['id'].startswith('lab_') for task in tasks]
     if any(lab) and args.mode == 'world':
-        if not all((t.get('collect_block') or t.get('production_reuse') or t.get('craft_results')) and t['id'].startswith('lab_') for t in tasks) or args.seed != [7101]:
+        if not all((t.get('collect_block') or t.get('production_reuse') or t.get('craft_results') or t.get('recipe_query')) and t['id'].startswith('lab_') for t in tasks) or args.seed != [7101]:
             raise ValueError('Scripted world trials require layout 7101')
         if args.workspace or args.save_workspace:
             raise ValueError('Scripted trials do not use a workspace')
