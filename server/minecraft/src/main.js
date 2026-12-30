@@ -141,7 +141,6 @@ const world = WORLD_PORT === null ? null : createWorldApi({
     if (link) return false;
     link = s;
     runner.direct = true;
-    refreshBlocks();
     return true;
   },
   release: (s) => {
@@ -166,19 +165,18 @@ async function look(id) {
 }
 
 let blocks = {};
-const state = () => ({ ...summarize(bot, runner.doing(), blocks), body: runner.snapshot(), world: WORLD });
+const state = () => ({ ...summarize(bot, runner.doing(), link?.blockView?.read(bot) ?? blocks), body: runner.snapshot(), world: WORLD });
 setInterval(() => {
   if (link) send('state', state());
 }, STATE_EVERY_MS);
-function refreshBlocks() {
-  if (!link) return;
+setInterval(() => {
+  if (!link || link.blockView) return;
   try {
-    blocks = nearbyBlocks(bot, p => link.rememberTable?.(p));
+    blocks = nearbyBlocks(bot);
   } catch {
     blocks = {};
   }
-}
-setInterval(refreshBlocks, BLOCKS_EVERY_MS);
+}, BLOCKS_EVERY_MS);
 
 // ---- マイクラ ----
 let retry = RETRY_MIN_MS;

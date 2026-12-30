@@ -2,7 +2,7 @@
 // ブロックと敵は、シエルの目から見えるものだけを入れる（sight.js。地中の鉱石を話して不自然だった。2026-11-06）
 import { Vec3 } from 'vec3';
 import { FLOWER_NAMES } from './names.js';
-import { canSee, notices, remember } from './sight.js';
+import { canSee, known, notices, remember } from './sight.js';
 import { base as readBase } from './vendor/mindcraft/src/agent/library/base.js';
 
 const NEAR = 16;          // 近くとみなす距離（ブロック）
@@ -47,6 +47,48 @@ export function nearbyBlocks(bot, onTable) {
     counts[name] = (counts[name] ?? 0) + 1;
   }
   return counts;
+}
+
+// One World API claim. Refresh after walking a quarter of the scan radius,
+// without polling the whole neighborhood on each stationary observation.
+export class BlockView {
+  tables = new Map();
+
+  read(bot, now = performance.now()) {
+    if (!bot?.entity) return {};
+    const here = bot.entity.position;
+    if (this.body !== bot.entity || this.dimension !== bot.game?.dimension) {
+      this.tables.clear();
+      this.body = bot.entity;
+      this.dimension = bot.game?.dimension;
+    } else if (now - this.scanned < 10000 && here.distanceTo(this.origin) < BLOCKS_NEAR / 4) {
+      return this.blocks;
+    }
+    this.origin = here.clone();
+    this.scanned = now;
+    try {
+      this.blocks = nearbyBlocks(bot, pos => {
+        const key = pos.toString();
+        this.tables.delete(key);
+        this.tables.set(key, pos);
+        if (this.tables.size > 8) this.tables.delete(this.tables.keys().next().value);
+      });
+    } catch {
+      this.blocks = {};
+    }
+    return this.blocks;
+  }
+
+  nearestTable(bot) {
+    if (!bot?.entity || bot.entity !== this.body || bot.game?.dimension !== this.dimension) return;
+    const here = bot.entity.position;
+    let nearest;
+    for (const [key, pos] of this.tables) {
+      if (!known(bot, pos) || bot.blockAt(pos)?.name !== 'crafting_table') this.tables.delete(key);
+      else if (!nearest || here.distanceTo(pos) < here.distanceTo(nearest)) nearest = pos;
+    }
+    return nearest && [nearest.x, nearest.y, nearest.z];
+  }
 }
 
 // 今の拠点（決めていなければ null）。道具の置き場は、読み込まれている所で別のブロックになっていたら gone に入れる

@@ -33,21 +33,40 @@ test('a table shortage can report only a visible, still present table from this 
     return session.results.get(1);
   };
   set(0, 58, 0, 'crafting_table');
-  nearbyBlocks(bot, p => session.rememberTable(p));
+  session.blockView.read(bot, 0);
   assert.equal(report().craft.known_table, undefined);
   set(4, 64, 0, 'crafting_table');
   set(0, 64, 5, 'crafting_table');
-  nearbyBlocks(bot, p => session.rememberTable(p));
+  session.blockView.read(bot, 10000);
   assert.equal(report('missing_materials').craft.known_table, undefined);
   assert.deepEqual(report().craft.known_table, [4, 64, 0]);
   bot.entity.position = new Vec3(0.5, 64, 25);
   assert.deepEqual(report().craft.known_table, [0, 64, 5]);
   assert.match(report().summary, /作業台の位置 \(0, 64, 5\)/);
-  assert.equal(new WorldSession(() => bot).nearestTable(), undefined);
+  assert.equal(new WorldSession(() => bot).blockView.nearestTable(bot), undefined);
   set(0, 64, 5, 'air');
   assert.deepEqual(report().craft.known_table, [4, 64, 0]);
   bot.entity = { ...bot.entity };
   assert.equal(report().craft.known_table, undefined);
+});
+
+test('movement refreshes visible blocks but does not erase a previously seen table', () => {
+  const { bot, set } = world();
+  const view = new WorldSession(() => bot).blockView;
+  set(4, 64, 0, 'crafting_table');
+  const first = view.read(bot, 0);
+  assert.equal(first.crafting_table, 1);
+  bot.entity.position.x += 1;
+  assert.equal(view.read(bot, 500), first);
+  bot.entity.position.y = 58;
+  assert.equal(view.read(bot, 600).crafting_table, undefined);
+  assert.deepEqual(view.nearestTable(bot), [4, 64, 0]);
+  bot.entity.position.y = 64;
+  assert.equal(view.read(bot, 700).crafting_table, 1);
+  bot.game = { dimension: 'other' };
+  set(4, 64, 0, 'air');
+  assert.equal(view.read(bot, 800).crafting_table, undefined);
+  assert.equal(view.nearestTable(bot), undefined);
 });
 
 // 地面（y 63 まで石、上に草）。シエルは (0, 64, 0) に立つ

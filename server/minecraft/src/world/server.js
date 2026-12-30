@@ -5,7 +5,7 @@
 import http from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/agent/commands/index.js';
-import { known } from '../sight.js';
+import { BlockView } from '../state.js';
 import { describeDrops } from './drops.js';
 import { describeMaterials } from './materials.js';
 import { heldRecipeText } from './recipe-query.js';
@@ -28,7 +28,7 @@ const TEXT = /^[^"\n\r]{0,200}$/;
 export class WorldSession {
   constructor(bot) {
     this.bot = bot;
-    this.tables = new Map();
+    this.blockView = new BlockView();
     this.token = randomUUID();
     this.bodyScope = randomUUID();
     this.readyState = 1;
@@ -42,32 +42,6 @@ export class WorldSession {
     this.skill = null;       // 走っている技のスクリプト {id, name, cancel}
     this.nextSkill = 0;
     this.skillActs = new Map();   // 技の中で送った操作の action_id → 技の番号
-  }
-
-  // Record only tables seen during this claim. The sight cache also checks the
-  // current body and loaded block before a past observation can be reused.
-  rememberTable(pos) {
-    const bot = this.bot();
-    if (this.tableBody !== bot.entity || this.tableDimension !== bot.game?.dimension) {
-      this.tables.clear();
-      this.tableBody = bot.entity;
-      this.tableDimension = bot.game?.dimension;
-    }
-    this.tables.delete(pos.toString());
-    this.tables.set(pos.toString(), pos);
-    if (this.tables.size > 8) this.tables.delete(this.tables.keys().next().value);
-  }
-
-  nearestTable() {
-    const bot = this.bot?.();
-    if (!bot?.entity || bot.entity !== this.tableBody || bot.game?.dimension !== this.tableDimension) return;
-    const here = bot.entity.position;
-    let nearest;
-    for (const [key, pos] of this.tables) {
-      if (!known(bot, pos) || bot.blockAt(pos)?.name !== 'crafting_table') this.tables.delete(key);
-      else if (!nearest || here.distanceTo(pos) < here.distanceTo(nearest)) nearest = pos;
-    }
-    return nearest && [nearest.x, nearest.y, nearest.z];
   }
 
   send(raw) {
@@ -96,7 +70,7 @@ export class WorldSession {
         else result.collection = rest.note.collection;
         result.changed = rest.note.changed ?? null;
         if (result.craft?.reason === 'missing_table') {
-          const table = this.nearestTable();
+          const table = this.blockView.nearestTable(this.bot?.());
           if (table) result.craft.known_table = table;
         }
         const report = result.craft ? craftSummary(result) : collectionSummary(result);
