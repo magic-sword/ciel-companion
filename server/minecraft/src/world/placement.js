@@ -1,0 +1,39 @@
+import { Vec3 } from 'vec3';
+
+// Observe the cell Mindcraft uses, including the floored position at placeHere execution.
+function blockName(bot, target) {
+  if (!target) return null;
+  try { return bot?.blockAt(new Vec3(...target))?.name ?? null; }
+  catch { return null; }
+}
+
+export function beginPlacement(bot, [item, ...coords]) {
+  const pos = bot?.entity?.position;
+  const xyz = coords.length ? coords : [pos?.x, pos?.y, pos?.z];
+  const target = xyz.length === 3 && xyz.every(Number.isFinite) ? xyz.map(Math.floor) : null;
+  return { item, target, before: blockName(bot, target) };
+}
+
+export function placementReport(bot, start, output) {
+  const { item, target, before } = start;
+  const after = blockName(bot, target);
+  const at = target && '(' + target.join(', ') + ')';
+  let status = 'unknown', reason;
+  if (before && after) {
+    if (after === item) status = before === after ? 'already_present' : 'placed';
+    else if (before === after) {
+      status = 'not_placed';
+      if (String(output).includes('Cannot place ' + item + ' at ' + at + ': nothing to place on.'))
+        reason = 'no_support';
+    }
+    // Different item and block names (e.g. wall torches) need an independent check.
+  }
+  return { ...start, after, status, ...(reason ? { reason } : {}) };
+}
+
+export function placementSummary(p) {
+  const state = { placed: '設置確認', already_present: '設置済み', not_placed: '未設置', unknown: '未確認' };
+  const at = p.target ? '(' + p.target.join(', ') + ')' : '座標不明';
+  return p.item + ' ' + at + ' ' + state[p.status] + '（' + (p.before ?? '不明') + ' → ' +
+    (p.after ?? '不明') + '）' + (p.reason === 'no_support' ? '。隣接する6面に支えがない' : '');
+}

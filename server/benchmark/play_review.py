@@ -48,10 +48,11 @@ def review(trace: Path):
                     kind = "skill_done"
                 elif result.get("kind") == "pickup_sample" or result.get("kind") in PICKUP_EVENTS:
                     kind = result["kind"]
-                elif result.get("kind") == "action_done" and isinstance(result.get("collection"), dict):
-                    kind = "collection"
-                elif result.get("kind") == "action_done" and isinstance(result.get("craft"), dict):
-                    kind = "craft"
+                elif result.get("kind") == "action_done":
+                    kind = next((key for key in ("collection", "craft", "placement")
+                                 if isinstance(result.get(key), dict)), None)
+                    if not kind:
+                        continue
                 else:
                     continue
             elif kind == "world_joined":
@@ -80,9 +81,12 @@ def review(trace: Path):
                 event.update(action_id=e.get("action_id"), run_id=e.get("run_id"))
             elif kind in ("world_continued", "world_already_done"):
                 event["action_id"] = e["action_id"]
-            elif kind in ("collection", "craft"):
-                fields = ("requested", "reported", "status", "reason")
-                fields += ("block", "tool") if kind == "collection" else ("item", "limiting", "quantity", "per_run")
+            elif kind in ("collection", "craft", "placement"):
+                fields = ("status", "reason") + {
+                    "placement": ("item", "target", "before", "after"),
+                    "collection": ("requested", "reported", "block", "tool"),
+                    "craft": ("requested", "reported", "item", "limiting", "quantity", "per_run"),
+                }[kind]
                 report = result[kind]
                 event.update({key: report[key] for key in fields if key in report})
                 event.update(action_id=result["action_id"], changed=result.get("changed"))

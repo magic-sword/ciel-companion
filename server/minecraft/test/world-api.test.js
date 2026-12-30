@@ -12,6 +12,7 @@ import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
+import { beginPlacement, placementReport } from '../src/world/placement.js';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { worldId } from '../src/world-id.js';
@@ -396,6 +397,55 @@ test('blocked craft retains its evidence for a direct request, replay and skill'
     assert.match(done.result.output, /oak_planks/);
     assert.match(done.trail[0].output, /birch_planks/);
     assert.doesNotMatch(done.trail[0].output, /oak_planks/);
+  } finally { w.close(); }
+});
+
+test('placement evidence uses the same target even if the player moves, and requires observations', () => {
+  let block = 'air';
+  const bot = { entity: { position: new Vec3(-0.3, 64.4, 3.2) },
+    blockAt: p => { assert.deepEqual(p, new Vec3(-1, 64, 3)); return block && { name: block }; } };
+  const start = beginPlacement(bot, ['stone_bricks']);
+  assert.deepEqual(start, { item: 'stone_bricks', target: [-1, 64, 3], before: 'air' });
+  bot.entity.position = new Vec3(3, 65, 2);
+  block = 'stone_bricks';
+  assert.equal(placementReport(bot, start, 'Failed to place').status, 'placed');
+  const existing = beginPlacement(bot, ['stone_bricks', -1, 64, 3]);
+  assert.equal(placementReport(bot, existing).status, 'already_present');
+  block = null;
+  assert.equal(placementReport(bot, start, 'Placed stone_bricks').status, 'unknown');
+  const missing = beginPlacement(bot, ['stone_bricks', -1, 64, 3]);
+  block = 'stone_bricks';
+  assert.equal(placementReport(bot, missing).status, 'unknown');
+  assert.equal(placementReport(null, start).status, 'unknown');
+  block = 'wall_torch';
+  assert.equal(placementReport(bot, { ...start, item: 'torch' }).status, 'unknown');
+});
+
+test('direct placement and a scripted placeHere distinguish support failure from command completion', async () => {
+  const output = 'Action output:\nCannot place stone_bricks at (3, 65, 2): nothing to place on.';
+  const w = await setup({ run: async c => {
+    const bot = { entity: { position: new Vec3(3, 65, 2) }, blockAt: () => ({ name: 'air' }) };
+    const start = beginPlacement(bot, c.placement);
+    return { ok: true, note: { placement: placementReport(bot, start, output), output } };
+  } });
+  try {
+    await w.join();
+    const { json } = await w.call('POST', '/act', { action: 'placeBlockAt', args: ['stone_bricks', 3, 65, 2], wait_ms: 2000 });
+    const [event] = await events(w, 'action_done');
+    assert.equal(json.result.ok, true);
+    assert.deepEqual(event.placement, { item: 'stone_bricks', target: [3, 65, 2], before: 'air', after: 'air',
+      status: 'not_placed', reason: 'no_support' });
+    assert.deepEqual(json.result.placement, event.placement);
+    assert.match(event.summary, /未設置.*支え/);
+    assert.equal(event.output, output);
+    const content = 'async function main() { return await act("placeHere", "stone_bricks"); }';
+    await w.call('PUT', '/workspace/game/skills/build.js', { content, base_version: null });
+    await w.call('POST', '/run', { skill: 'build' });
+    const [done] = await events(w, 'skill_done');
+    assert.deepEqual(done.result.placement, event.placement);
+    assert.deepEqual(done.trail[0].placement, event.placement);
+    assert.match(done.trail[0].output, /未設置/);
+    assert.equal(done.result.output, output);
   } finally { w.close(); }
 });
 

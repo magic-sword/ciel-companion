@@ -26,6 +26,20 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([e.get("version") for e in events], ["b"*64]*3 + ["a"*64, None])
         self.assertNotIn("private", json.dumps(events))
 
+    def test_placement_status_is_separate_from_command_and_script_completion(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        placement = dict(item="stone_bricks", target=[3, 65, 2], before="air", after="air",
+                         status="not_placed", reason="no_support")
+        rows = [dict(kind="action_done", action_id=3, ok=True, in_skill=8, placement=placement, output="private"),
+                dict(kind="skill_done", run_id=8, ok=True)]
+        (self.root / "trace.jsonl").write_text("\n".join(json.dumps(dict(kind="world_event", t=i, event=e))
+                                                       for i, e in enumerate(rows)))
+        report, done = export(self.root)["rounds"][0]["events"]
+        self.assertEqual({k: report[k] for k in placement}, placement)
+        self.assertTrue(done["ok"])
+        self.assertEqual(done["operations"], [dict(line=1, kind="placement", status="not_placed")])
+        self.assertNotIn("output", report)
+
     def test_trace_links_only_exact_skill_revisions_across_rounds(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         def row(kind, name="gate", version="a", **kwargs):

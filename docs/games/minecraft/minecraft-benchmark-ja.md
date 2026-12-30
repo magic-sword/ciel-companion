@@ -168,6 +168,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 `world --task lab_recipe_query --seed 7101 --blocked-action '!obtainItem'` はシラカバの板材8個と作業台がある研究区画で、木の斧2本の照会結果と照会直後の持ち物を確認する。棒を1回、斧を2回製作し、各操作の増減と最終所持を照合する（60秒）。`loop --task lab_allocate_birch` では同じ依頼・材料でモデル自身が操作を選ぶ（90秒）。
 
+行動索引の placement は対象座標・設置前後のブロック名・成否と理由を残す。技内の設置結果は skill_done の operations からも行番号でたどれる。
+
 行動索引の play は `activity.skills`、loop・world は試行ごとの `skills` で、シエルによる修正（revised）と区切りや退出時の自動復元（restored・restore_failed）を区別する。同じ記録で先行する保存・復元成功と技名・本文の版が一致した実行には、source_event と source_line で直近の保存元を示す。対応がなければ由来は未確定。実行例外の script_line は技の行番号、line は記録ファイルの行番号。復元しても終了済みの課題の合否は変えない。
 
 部分修正の効果を見るときは下記の shown と同じ材料の full（`lab_reread_birch_full` または `lab_reread_supplied_full`）を比べる。どちらも実行例を残し、full は全文の書き直しのみ、shown と hidden は再読後に部分修正も選べる。他の課題や通常の遊びでは部分修正は無効。実際の選択と保存成否は decision と skill_written の partial・ok で区別する。

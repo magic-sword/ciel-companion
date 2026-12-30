@@ -1,5 +1,6 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
+import { beginPlacement, placementReport } from '../world/placement.js';
 import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
@@ -229,7 +230,11 @@ export class MindcraftRunner extends BodyCommands {
       const c=this.current;
       if(!(this.coreModel || this.direct) || c?.token.cancelled)return Promise.resolve({success:false,interrupted:true});
       // Keep upstream results and timeout choices intact. Only revoke stale I/O.
-      const pending=nativeRun(label,()=>this.actionScope.run(fn),options);
+      const pending=nativeRun(label,()=>this.actionScope.run(()=>{
+        if (c?.placement && (label === 'action:placeHere' || label === 'action:placeBlockAt'))
+          c.placementStart = beginPlacement(bot, c.placement);
+        return fn();
+      }),options);
       this.modeActions.add(pending);
       pending.then(()=>this.modeActions.delete(pending),()=>this.modeActions.delete(pending));
       return pending;
@@ -361,6 +366,8 @@ export class MindcraftRunner extends BodyCommands {
     const before = (c.collection || c.craft) && bot?.inventory ? inventory(bot) : null;
     const output = await executeCommand(this.agent, converted?.text ?? c.args.text);
     const note = { output: typeof output === 'string' ? output.slice(0, 4000) : output ?? '' };
+    if (c.placementStart)
+      note.placement = placementReport(bot === this.bot ? bot : null, c.placementStart, output);
     if (c.collection) {
       note.collection = collectionReport(c.collection, output);
       if (c.dropSync) note.collection.drop_sync = c.dropSync;

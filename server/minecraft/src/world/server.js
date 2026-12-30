@@ -8,6 +8,7 @@ import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/age
 import { describeDrops } from './drops.js';
 import { heldRecipeText } from './recipe-query.js';
 import { craftSummary } from './crafting.js';
+import { placementSummary } from './placement.js';
 import { actionSummary, collectionSummary, inventoryDelta } from './collection.js';
 import { PickupProbe } from './pickup-probe.js';
 import { EventLog } from './events.js';
@@ -53,6 +54,12 @@ export class WorldSession {
     else if (type === 'done') {
       const result = { ok: Boolean(rest.ok), ...(rest.reason ? { reason: rest.reason } : {}), ...(rest.detail ? { detail: rest.detail } : {}),
         ...(rest.note?.output !== undefined ? { output: rest.note.output } : {}) };
+      if (result.ok && rest.note?.placement) {
+        result.placement = rest.note.placement;
+        result.summary = '操作 #' + id + '：' + placementSummary(result.placement) + '。';
+        if (result.placement.status === 'unknown' || (result.placement.status === 'not_placed' && !result.placement.reason))
+          result.summary += '\n' + (result.output ?? '');
+      }
       if (result.ok && (rest.note?.collection || rest.note?.craft)) {
         if (rest.note.craft) result.craft = rest.note.craft;
         else result.collection = rest.note.collection;
@@ -112,6 +119,7 @@ export function commandText(body, allowed) {
   const parsed = parseCommandMessage(items ? text.replace(/^!craftItems/, '!craftRecipe') : text);
   if (typeof parsed === 'string') return { error: 'bad_args', detail: parsed };
   return { text, name, query: known.query, collection: name === '!collectBlocks' ? parsed.args : null,
+    placement: name === '!placeBlockAt' || name === '!placeHere' ? parsed.args : null,
     recipeQuery: name === '!getCraftingPlan' ? parsed.args : null,
     craftItems: items ? parsed.args : null,
     craft: name === '!craftRecipe' ? parsed.args : null };
@@ -180,7 +188,7 @@ export function createWorldApi(deps) {
     s.lastProduction = !inSkill && production ? cmd.text : null;
     s.probe?.beforeAction(cmd.name, id);
     if (inSkill) s.skillActs.set(id, inSkill);
-    const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, collection: cmd.collection, craft: cmd.craft, craftItems: cmd.craftItems, scope: s.bodyScope });
+    const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, collection: cmd.collection, placement: cmd.placement, craft: cmd.craft, craftItems: cmd.craftItems, scope: s.bodyScope });
     if (inSkill) {
       await done;
       s.skillActs.delete(id);
@@ -217,7 +225,8 @@ export function createWorldApi(deps) {
     const id = ++s.nextSkill;
     const trail = [];   // 技の中の操作と結果の文（最後の12件）。結果の文に失敗の理由が書かれていることがある
     const note = (action, args, out) => {
-      const output = out.craft?.materials ? craftSummary(out) : out.output;
+      const output = out.placement ? placementSummary(out.placement) + ' ' + (out.output ?? '')
+        : out.craft?.materials ? craftSummary(out) : out.output;
       trail.push({ action, args, ...out, ...(typeof output === 'string' ? { output: output.replace(/^Action output:\n/, '').trim().slice(0, 240) } : {}) });
       if (trail.length > 12) trail.shift();
       return out;
@@ -237,6 +246,7 @@ export function createWorldApi(deps) {
         const [status, r] = await act(s, { action, args }, { inSkill: id });
         if (status === 200 && r.query) return { ok: true, output: r.output };
         if (status === 200) return note(action, args, { ok: Boolean(r.ok), output: r.output ?? '', changed: r.changed ?? inventoryDelta(before, inventory()),
+          ...(r.placement ? { placement: r.placement } : {}),
           ...(r.craft ? { craft: r.craft } : {}), ...(r.collection ? { collection: r.collection } : {}), ...(r.reason ? { reason: r.reason } : {}) });
         return note(action, args, { ok: false, error: r.error, ...(r.detail ? { detail: r.detail } : {}) });
       },

@@ -96,6 +96,11 @@ Minecraftでは、固定版Mindcraftの命令をそのまま操作として出�
 
 ### Minecraftの採集報告
 
+`placeBlockAt` と `placeHere` では設置処理の開始時に対象を特定し、命令終了時に同じマスを観測する。足元は開始時の位置を各軸とも切り下げる。action_done と待ち合わせた結果、技の act の戻り値・trail に `placement`（item、target の [x,y,z]、before・after のブロック名、status）を添える。ok は命令の終了を示す。
+
+- 前後とも観測でき、指定名に変われば placed、元から指定名のままなら already_present。別名のまま変化がなければ not_placed。対象と一致する支え不足の報告は reason に no_support を付ける。観測欠落や別名への変化は unknown とする。
+- 観測はボットが読み取った時点のブロック名に限る。向きや状態、操作と変化の因果関係は判定しない。設置処理に入らない中断などでは placement がない場合がある。元の出力は output に残す。最終的な建築の合否はサーバー側で確認する。
+
 `collectBlocks` が通常終了した場合、`action_done` と待ち合わせた `/act` の result に次の情報を添える。`ok` は従来通り命令の終了を示す。拒否・中断・置換を採集数0と数えない。
 
 - `collection` は対象 block、要求数 requested、Mindcraftが報告したブロック数 reported。status は報告数が要求通りなら complete、一部なら partial、0なら none。報告数を読めない場合は reported を null にし、道具不足や対象枯渇が明示されていれば blocked、それ以外は unknown。固定版の出力行に対応し、認識できた reason と必要な tool も添える。
