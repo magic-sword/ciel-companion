@@ -466,7 +466,7 @@ class WorldDriver:
             self.completed_at = time.time()
             self.outcome = 'surface_done' if result.get('ok') else 'surface_failed'
             return
-        if task.get('recipe_query') or task.get('furnace_probe'):
+        if task.get('recipe_query') or task.get('furnace_probe') or task.get('station_probe'):
             # RCON may see the reset before the bot receives its inventory and chunks.
             from .world import PLAY_TABLES
             x, y, z = PLAY_TABLES[0]
@@ -483,6 +483,17 @@ class WorldDriver:
                 await asyncio.sleep(0.1)
             else:
                 raise RuntimeError('Recipe fixture not visible to the body')
+        if task.get('station_probe'):
+            if task['station_probe'] == 'placement':
+                await self.act(f'!placeBlockAt("oak_planks", {x}, {y}, {z})')
+                await self.act('!placeBlockAt("oak_planks", 2, 64, 1)')
+            else:
+                result = await self.act('!smeltItem("oak_log", 4)')
+                if 'need 3' not in result.get('output', ''):
+                    raise RuntimeError('Expected insufficient fuel in the placed furnace')
+                await self.act('!craftItems("oak_planks", 4)')
+            self.completed_at = time.time()
+            return
         if task.get('furnace_probe'):
             smelt = f'!smeltItem("raw_iron", {task["count"]})'
             if task['furnace_probe'] == 'short':

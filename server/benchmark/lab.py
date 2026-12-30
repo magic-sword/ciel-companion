@@ -54,6 +54,11 @@ def study_tasks(tasks):
                        deep=True, play_tables=True, forest='none', inventory={'oak_log': 1},
                        milestones=['oak_log', 'oak_planks'], item='stick', count=4,
                        budget={'seconds': 60}, prompt=''))
+    for case, inv in [('placement', {'oak_planks': 2}), ('fuel', {'oak_planks': 1, 'oak_log': 8})]:
+        result.append(dict(id='lab_station_' + case, modes=['world'], station_probe=case,
+                           play_tables=True, forest='none', inventory=inv, craft_items=True,
+                           milestones=list(inv), item='oak_planks', count=4 if case == 'fuel' else 1,
+                           budget={'seconds': 60}, prompt=''))
     for case, inventory in [('short', dict(furnace=1, raw_iron=3, oak_planks=1, oak_log=1, stone_pickaxe=1)),
                             ('loaded', dict(raw_iron=1))]:
         prompt = ('鉄インゴットを3個作ってください。最後にかまども手元に残してください。' if case == 'short' else
@@ -232,7 +237,7 @@ def study_tasks(tasks):
 
 
 def scripted_lab_task(task):
-    flags = ('drop_action', 'break_probe', 'collect_block', 'production_reuse', 'furnace_probe', 'craft_results', 'surface_exit', 'recipe_query')
+    flags = ('station_probe', 'drop_action', 'break_probe', 'collect_block', 'production_reuse', 'furnace_probe', 'craft_results', 'surface_exit', 'recipe_query')
     return task['id'].startswith('lab_') and any(task.get(key) for key in flags)
 
 

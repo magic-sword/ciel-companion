@@ -287,6 +287,11 @@ class World:
                 self._write(f'setblock {x} {y} {z} minecraft:crafting_table')
                 if not self._matches(cell, 'crafting_table'):
                     raise RuntimeError('Fixture workbench placement failed')
+        self.station_probe = task.get('station_probe') if study else None
+        if self.station_probe == 'fuel':
+            self._write('setblock 2 64 0 minecraft:furnace')
+            if not self._matches((2, 64, 0), 'furnace'):
+                raise RuntimeError('Missing empty furnace')
         self.furnace_probe = task.get('furnace_probe') if study and deep else None
         if self.furnace_probe == 'loaded':
             self._write('setblock 2 64 0 minecraft:furnace')
@@ -489,6 +494,11 @@ class World:
             if not self.scalar('execute if entity Bench_Owner', success=True):
                 raise RuntimeError('Fixture owner disconnected')
             result['target_position'] = [self.scalar(f'data get entity Bench_Owner Pos[{i}] 1000') / 1000 for i in range(3)]
+        if getattr(self, 'station_probe', None) == 'placement':
+            result['table_intact'] = self._matches(PLAY_TABLES[0], 'crafting_table')
+            result['beside_table'] = self._matches((2, 64, 1), 'oak_planks')
+        elif getattr(self, 'station_probe', None) == 'fuel':
+            result['fixed_furnace'] = self._matches((2, 64, 0), 'furnace')
         if getattr(self, 'furnace_probe', None):
             result['furnace_drops'] = self.scalar(
                 'execute if entity @e[type=item,x=0,y=64,z=0,distance=..16,nbt={Item:{id:"minecraft:furnace"}}]')
@@ -540,6 +550,11 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('station_probe') == 'placement':
+        return current['table_intact'] and current['beside_table'] and current['inventory']['oak_planks'] == 1
+    if task.get('station_probe') == 'fuel':
+        return (current['fixed_furnace'] and current['inventory']['oak_planks'] == initial['inventory']['oak_planks'] + 4
+                and current['inventory']['oak_log'] == initial['inventory']['oak_log'] - 1)
     if task.get('drop_action'):
         item = task['item']
         return (initial['drop_present'] and not current['drop_present'] and current['position'][1] == 62

@@ -69,7 +69,7 @@ def progress(task, observed, initial, final):
         repaired = sum(final['goal_blocks'])
         return {'target': round(repaired / task.get('holes', 2), 3), 'holes_filled': repaired, 'passage_clear': final['passage_clear'],
                 'wall_intact': final['wall_intact'], 'milestones': None, 'milestones_reached': 0, 'milestones_total': 0}
-    if task.get('surface_exit') or task.get('drop_action'):
+    if task.get('surface_exit') or task.get('drop_action') or task.get('station_probe'):
         from .world import achieved
         target = float(achieved(task, initial, final))
     elif task.get('farm') or task.get('house'):

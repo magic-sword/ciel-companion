@@ -372,6 +372,31 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, 'oak_planks'):
                 await driver._play(task)
 
+    async def test_station_probes_require_preservation_and_next_action(self):
+        from server.benchmark.world import achieved
+        from server.benchmark.mindcraft_tasks import progress
+        tasks = [t for t in load_tasks() if t.get('station_probe')]
+        self.assertEqual(len(tasks), 2)
+        validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), tasks)
+        for task in tasks:
+            driver = WorldDriver('test', Mock())
+            initial = dict(inventory=task['inventory'])
+            driver.call = AsyncMock(side_effect=[(200, initial), (200, dict(result=True))])
+            driver.act = AsyncMock(return_value=dict(output='need 3'))
+            await driver._play(task)
+            if task['station_probe'] == 'placement':
+                expected = ['!placeBlockAt("oak_planks", 1, 64, 1)', '!placeBlockAt("oak_planks", 2, 64, 1)']
+                final = dict(table_intact=True, beside_table=True, inventory=dict(oak_planks=1))
+                failed = dict(final, table_intact=False)
+            else:
+                expected = ['!smeltItem("oak_log", 4)', '!craftItems("oak_planks", 4)']
+                final = dict(fixed_furnace=True, inventory=dict(oak_planks=5, oak_log=7))
+                failed = dict(final, inventory=initial['inventory'])
+            self.assertEqual([c.args[0] for c in driver.act.await_args_list], expected)
+            self.assertTrue(achieved(task, initial, final))
+            self.assertFalse(achieved(task, initial, failed))
+            self.assertEqual(progress(task, [], initial, failed)['target'], 0)
+
     async def test_furnace_shortage_and_preloaded_station(self):
         from server.benchmark.world import achieved
         tasks = {t['id']: t for t in load_tasks()}
