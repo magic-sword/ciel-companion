@@ -533,7 +533,10 @@ class WorldLoop:
                 self.notes.append(f"{command} の答え：{r.get('output')}")
                 return
             continued = r.get('reused') is True and r['action_id'] == options.get('reuse_action_id')
-            self.trace('world_continued' if continued else 'world_act', command=command, action_id=r['action_id'])
+            event = 'world_act'
+            if continued:
+                event = 'world_already_done' if r.get('status') == 'done' else 'world_continued'
+            self.trace(event, command=command, action_id=r['action_id'])
             self.commands[r['action_id']] = command
             self.running = r['action_id']
             action = r['action_id']

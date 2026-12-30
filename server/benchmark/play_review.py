@@ -49,7 +49,7 @@ def review(trace: Path):
             elif kind == "world_joined":
                 if not isinstance(e.get("immediate_dig"), bool):
                     continue
-            elif kind not in {"play", "decision", "world_continued", "round_carry", "skill", "skill_read", "skill_written", "world_refused",
+            elif kind not in {"play", "decision", "world_continued", "world_already_done", "round_carry", "skill", "skill_read", "skill_written", "world_refused",
                             "reflect", "reflect_timeout", "reflect_unreadable"}:
                 continue
             if kind == "play" or not rounds:
@@ -67,7 +67,7 @@ def review(trace: Path):
                 event["immediate_dig"] = e["immediate_dig"]
             elif kind == "round_carry":
                 event.update(action_id=e.get("action_id"), run_id=e.get("run_id"))
-            elif kind == "world_continued":
+            elif kind in ("world_continued", "world_already_done"):
                 event["action_id"] = e["action_id"]
             elif kind == "collection":
                 fields = ("block", "requested", "reported", "status", "reason", "tool")
@@ -137,8 +137,8 @@ def play_activity(trace, rounds):
                     if isinstance(e.get(flag), bool):
                         counts[flag + "_observed"] += 1
                         counts[flag] += int(e[flag])
-            if kind == "world_continued":
-                counts["continued"] += 1
+            if kind in ("world_continued", "world_already_done"):
+                counts[kind] += 1
             if kind != "world_act":
                 continue
             counts["started"] += 1
@@ -170,7 +170,8 @@ def play_activity(trace, rounds):
                 skills["read"] += 1
             elif kind == "skill_done":
                 skills[{True: "completed", False: "failed"}.get(event.get("ok"), "unknown")] += 1
-    return {"direct_starts": counts["started"], "continued": counts["continued"],
+    return {"direct_starts": counts["started"], "continued": counts["world_continued"],
+            "already_done": counts["world_already_done"],
             "repeated_pairs": [lines for lines in pairs.values() if len(lines) > 1],
             "availability": {flag: {"observed": counts[flag + "_observed"], "enabled": counts[flag]}
                              for flag in ("can_write_skill", "can_run_skill") if counts[flag + "_observed"]},

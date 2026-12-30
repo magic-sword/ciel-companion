@@ -378,6 +378,31 @@ test('twelve identical decisions during a long collection start one command with
   }
 });
 
+test('production reselection covers a pending result without duplicating a craft or cancelling a smelt', async () => {
+  const w = await setup({ run: c => c.craft ? Promise.resolve({ ok: true }) :
+    new Promise(resolve => c.token.signal.addEventListener('abort', () => resolve({ ok: false }))) });
+  try {
+    await w.join();
+    const craft = async (id, count = 1) => (await w.call('POST', '/act', { action: 'craftRecipe',
+      args: ['diamond_pickaxe', count], reuse_action_id: id, wait_ms: 1000 })).json;
+    const first = await craft();
+    assert.equal(first.status, 'done');
+    assert.deepEqual(await craft(first.action_id), { ...first, reused: true });
+    assert.equal((await events(w, 'action_started')).length, 1);
+    const changed = await craft(first.action_id, 2);
+    const fresh = await craft();
+    assert.equal(fresh.action_id, changed.action_id + 1);
+    await w.call('POST', '/stop', {});
+    assert.equal((await craft(fresh.action_id)).action_id, fresh.action_id + 1);
+    const smelt = async id => (await w.call('POST', '/act', { action: 'smeltItem',
+      args: ['raw_gold', 8], reuse_action_id: id })).json;
+    const running = await smelt();
+    assert.equal(running.status, 'running');
+    assert.deepEqual(await smelt(running.action_id), { ...running, reused: true });
+    await w.call('POST', '/stop', {});
+  } finally { w.close(); }
+});
+
 test('collection reuse requires the exact live operation and never replaces stop or a fresh request', async () => {
   let finish;
   const w = await setup({ run: c => new Promise(resolve => {
@@ -385,7 +410,7 @@ test('collection reuse requires the exact live operation and never replaces stop
     c.token.signal.addEventListener('abort', () => resolve({ ok: false }));
   }) });
   try {
-    assert.deepEqual((await w.join()).json.reusable_actions, ['collectBlocks']);
+    assert.deepEqual((await w.join()).json.reusable_actions, ['collectBlocks', 'craftRecipe', 'smeltItem']);
     const collect = async (id, block = 'oak_log', count = 8) =>
       (await w.call('POST', '/act', { action: 'collectBlocks', args: [block, count], reuse_action_id: id })).json;
     const first = await collect();

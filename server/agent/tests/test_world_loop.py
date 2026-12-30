@@ -131,6 +131,28 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         loop = world_loop.WorldLoop(world, '指示\n{docs}', client=model, on_say=said.append)
         return world, model, loop, said
 
+    async def test_craft_finished_while_deciding_consumes_original_event_once(self):
+        world, _, loop, _ = self.make([])
+        await loop.open()
+        loop.playing = True
+        loop.trace = Mock()
+        loop.reusable_actions = ['craftRecipe']
+        d = act('craftRecipe', 'diamond_pickaxe', 1)['do']
+        loop.running = 7
+        loop.commands[7] = world_loop.command_text(d)
+        world.push('action_done', action_id=7, ok=True, output='crafted')
+        world.act = AsyncMock(return_value=(202, dict(action_id=7, reused=True, status='done')))
+        await asyncio.wait_for(loop._do(d), 1)
+        world.act.assert_awaited_once_with('craftRecipe', d['args'], reuse_action_id=7)
+        self.assertIsNone(loop.running)
+        self.assertEqual(loop.cursor, 1)
+        self.assertEqual(loop.trace.call_args_list[0].args[0], 'world_already_done')
+        world.act.return_value = 202, dict(action_id=8)
+        loop._watch = AsyncMock()
+        await loop._do(d)
+        world.act.assert_awaited_with('craftRecipe', d['args'])
+        self.assertEqual(loop.running, 8)
+
     async def test_only_autonomous_repeats_offer_the_running_id(self):
         world, _, loop, _ = self.make([])
         await loop.open()

@@ -39,14 +39,15 @@ class ReviewTests(unittest.TestCase):
                 dict(kind='skill_written', name='make', rewrite=True, ok=True),
                 dict(kind='skill_written', name='make', rewrite=True, ok=False)]
         rows.extend([dict(kind='skill', steps=['private']), dict(kind='world_joined')] + [first] * 3)
-        rows.extend([dict(kind='model_request', can_write_skill=True, can_run_skill=False),
+        rows.extend([dict(kind='world_already_done', action_id=4, command='private'),
+                     dict(kind='model_request', can_write_skill=True, can_run_skill=False),
                      dict(kind='model_request', purpose='reflect', can_write_skill=True),
                      dict(kind='model_request')])
         (self.root / 'trace.jsonl').write_text('\n'.join(json.dumps(dict(t=i, **row))
                                                         for i, row in enumerate(rows)))
         index = export(self.root)
         self.assertNotIn('private', json.dumps(index))
-        self.assertEqual(index['activity'], dict(direct_starts=9, continued=1,
+        self.assertEqual(index['activity'], dict(direct_starts=9, continued=1, already_done=1,
                          availability={'can_write_skill': dict(observed=1, enabled=1),
                                        'can_run_skill': dict(observed=1, enabled=0)},
                          repeated_pairs=[[[2, 4], [5, 6]], [[4, 5], [6, 7]]],

@@ -83,7 +83,8 @@ Minecraftでは、固定版Mindcraftの命令をそのまま操作として出�
 
 - 動く操作の途中で次の動く操作を送ると、原則として前の操作を`replaced`で止めて置き換える。
 - `/join` の応答で継続可能な操作名を任意の配列 `reusable_actions` で知らせる。再判断のある自由遊びで実行中と同じ操作を選び直したときだけ、判断ループが `/act` に `reuse_action_id` を添える。博士の依頼、技の内部、未対応の世界には付けない。
-- Minecraftで継続できるのは `collectBlocks`。同じセッションで対象IDの直接操作が実行中であり、解析した対象と個数が一致し、停止・置換・技の実行中でなければ、直ちに202と元の `action_id`、`status: "running"`、`reused: true` を返す。開始通知や採集の計測を重ねず、次の判断までの時間は今回の選択に従う。推論中に完了していれば通常どおり新規に開始する。
+- Minecraftの `collectBlocks` は採集中に継続できる。同じセッションで対象IDの直接操作が実行中であり、解析した対象と個数が一致し、停止・置換・技の実行中でなければ、直ちに202と元の `action_id`、`status: "running"`、`reused: true` を返す。開始通知や採集の計測を重ねず、次の判断までの時間は今回の選択に従う。採集が推論中に完了していれば通常どおり新規に開始する。
+- `craftRecipe` と `smeltItem` は自由遊びで直前と同じ実行IDと命令文を指定した場合、実行中は継続する。判断中に正常終了した場合は元のIDと結果を `status: "done"`、`reused: true` で返し、判断ループは元の完了通知を受け取る。停止・別の操作・技の開始後には使わない。通知を受け取った後の新しい判断では同じ品を再び作れる。
 - 引数は数・真偽・二重引用符を含まない文字だけ。名前・引数の数・範囲・ブロックや持ち物の名前は、体へ渡す前にMindcraftの解析で確かめる。
 - 出さない命令：会話の制御（`newAction`・`stop`・`stfu`・`restart`・`clearChat`・`goal`・`endGoal`・`startConversation`・`endConversation`・`help`）と、作業場と重なる場所の記憶（`rememberHere`・`goToRememberedPlace`・`savedPlaces`）、`/stop`と重なる終わりのない待機（`stay`。止まった体はその場で待つ）、体で止めてある命令（`CIEL_MINDCRAFT_BLOCKED_ACTIONS`と既定の止める命令）。体のLLMにコードを書かせる`newAction`は動かさない（コードは下の技のスクリプトとしてだけ動く）。
 

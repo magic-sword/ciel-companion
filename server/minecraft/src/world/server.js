@@ -142,17 +142,27 @@ export function createWorldApi(deps) {
       const output = await executeCommand(agent, cmd.text);
       return [200, { status: 'done', query: true, output: typeof output === 'string' ? output.slice(0, 8000) : output ?? '' }];
     }
-    // Recheck at dispatch: a collection may have finished while the model was deciding.
+    // A repeated production decision may cross the completion event. Its
+    // original result is already queued for the loop's pending event cursor.
     const current = runner.current;
-    if (!inSkill && !s.skill && cmd.collection && current?.collection &&
-        current.scope === s.bodyScope && current.id === body.reuse_action_id &&
-        current.phase === 'running' && !current.token.cancelled && !runner.pending &&
-        !s.skillActs.has(current.id) && current.collection.length === cmd.collection.length &&
-        current.collection.every((value, i) => value === cmd.collection[i])) {
-      return [202, { action_id: current.id, status: 'running', reused: true }];
+    const production = cmd.name === '!craftRecipe' || cmd.name === '!smeltItem';
+    if (!inSkill && !s.skill && !runner.pending && body.reuse_action_id === s.nextId) {
+      const sameProduction = production && s.lastProduction === cmd.text;
+      const result = sameProduction && s.results.get(s.nextId);
+      if (!current && result?.ok) {
+        return [202, { action_id: s.nextId, status: 'done', reused: true, result }];
+      }
+      if (current?.scope === s.bodyScope && current.id === s.nextId &&
+          current.phase === 'running' && !current.token.cancelled && !s.skillActs.has(current.id) &&
+          (sameProduction || (cmd.collection && current.collection &&
+           current.collection.length === cmd.collection.length &&
+           current.collection.every((value, i) => value === cmd.collection[i])))) {
+        return [202, { action_id: current.id, status: 'running', reused: true }];
+      }
     }
     if (!inSkill) stopSkill(s, '次の操作で止めた');
     const id = ++s.nextId;
+    s.lastProduction = !inSkill && production ? cmd.text : null;
     s.probe?.beforeAction(cmd.name, id);
     if (inSkill) s.skillActs.set(id, inSkill);
     const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, collection: cmd.collection, craft: cmd.craft, scope: s.bodyScope });
@@ -187,6 +197,7 @@ export function createWorldApi(deps) {
     const problem = lintSkill(file.content);
     if (problem) return [400, { error: 'bad_skill_code', detail: problem }];
     if (!deps.bot()?.entity || !runner.agent) return [409, { error: 'not_spawned' }];
+    s.lastProduction = null;
     stopSkill(s, '次の技で止めた');
     const id = ++s.nextSkill;
     const trail = [];   // 技の中の操作と結果の文（最後の12件）。結果の文に失敗の理由が書かれていることがある
@@ -229,6 +240,7 @@ export function createWorldApi(deps) {
   }
 
   async function stop(s) {
+    s.lastProduction = null;
     stopSkill(s, '止めた');
     let timer;
     await Promise.race([runner.stop('stopped', undefined, s.bodyScope), new Promise(r => { timer = setTimeout(r, STOP_WAIT_MS); })]);
@@ -305,7 +317,7 @@ export function createWorldApi(deps) {
         s.probe = new PickupProbe(deps.bot(), s.events);
       }
       log('世界APIが体を受け持った');
-      return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, reusable_actions: ['collectBlocks'], ...(s.probe && {
+      return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, reusable_actions: ['collectBlocks', 'craftRecipe', 'smeltItem'], ...(s.probe && {
         diagnostics: 'pickup', immediate_dig: process.env.CIEL_BENCH_IMMEDIATE_DIG === '1',
         idle_pickup: deps.bot().modes?.isOn('item_collecting'),
       }) }];
