@@ -31,6 +31,19 @@ class WorkspaceCopies(unittest.TestCase):
         (game / 'skills' / 'get_logs.js').write_text('// when: x\n// args: \nasync function main() {}\n', encoding='utf-8')
         (game / 'worlds' / 'w1' / 'places.json').write_text(json.dumps({'拠点': {'x': 1, 'y': 2, 'z': 3}}), encoding='utf-8')
 
+    def test_study_note_is_isolated_and_included_in_workspace_digest(self):
+        kw = dict(live=self.live, snapshots=self.snaps)
+        baseline = play.place_workspace('empty', 'game', **kw)
+        note = '## 高さ\n- [fact] test\n'
+        record = play.place_workspace('empty', 'game', study_knowledge=note, **kw)
+        self.assertTrue(record['study_knowledge'])
+        self.assertNotEqual(record['sha256'], baseline['sha256'])
+        self.assertEqual((self.live / 'minecraft/KNOWLEDGE.md').read_bytes(), note.encode())
+        with self.assertRaises(ValueError):
+            play.place_workspace('played', 'game', study_knowledge=note, **kw)
+        self.assertEqual(play.digest(self.live), record['sha256'])
+        self.assertEqual(play.place_workspace('empty', 'game', **kw), baseline)
+
     def test_without_skills_is_a_fresh_copy_and_preserves_the_snapshot(self):
         source = self.snaps / 'played'
         archive = source / 'minecraft' / '.skill-history'

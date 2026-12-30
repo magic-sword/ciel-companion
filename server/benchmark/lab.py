@@ -87,6 +87,10 @@ def study_tasks(tasks):
     for label, show in [('hidden', False), ('shown', True)]:
         result.append(dict(beam, id='lab_beam_neighbors_' + label, show_neighbors=show))
     result.append(dict(beam, id='lab_gate_beam_spare', inventory={'stone_bricks': 7}))
+    result.append(dict(beam, id='lab_gate_beam_vertical',
+                       study_knowledge='## ブロックの位置\n- [fact] 座標はブロック1個分のマスを表す。'
+                                       '下端の高さが y で縦に n 個積むと、最上段は y+n-1、'
+                                       'そのすぐ上のマスは y+n。\n'))
     result.append(dict(beam, id='lab_gate_beam_tops',
                        prompt=beam['prompt'].replace('下端は{feet}', '上端は{tops}')))
     for label in ('hidden', 'shown', *COMPACT_VIEWS, *EXISTING_VIEWS):
@@ -159,6 +163,10 @@ def validate_lab(args, tasks):
             raise ValueError('Lab trials require a separate run with game scope')
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.workspace or ''):
             raise ValueError('Choose an initial workspace or empty')
+        if any(t.get('study_knowledge') for t in tasks) and not (
+                args.mode == 'loop' and args.workspace == 'empty' and args.workspace_scope == 'game'
+                and not args.save_workspace):
+            raise ValueError('Study knowledge requires an empty game workspace without export')
         if any(t.get('place_here') for t in tasks) and not (
                 args.mode == 'loop' and args.workspace == 'empty' and args.workspace_scope == 'game'
                 and args.seed == [7101] and not args.save_workspace):

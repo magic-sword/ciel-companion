@@ -401,6 +401,10 @@ async def run(args, *, clock=time.monotonic):
                 'workspace':{'name':args.workspace,'scope':args.workspace_scope,'learn':args.mode == 'play'} if args.workspace else None,
                 'actions':{'set':args.actions,'excluded':ACTION_SETS[args.actions]},
                 **provenance()}
+    study_tasks_with_notes = [t['id'] for t in tasks if t.get('study_knowledge')]
+    if study_tasks_with_notes:
+        # Prevent standard play comparisons from treating a prepared note as an empty workspace.
+        manifest['workspace']['study_knowledge_tasks'] = study_tasks_with_notes
     rows = []
     def skip_remaining(reason, completion):
         manifest.update(completion=completion,stop_reason=reason)
@@ -446,7 +450,8 @@ async def run(args, *, clock=time.monotonic):
                         safe_release = False
                         if args.workspace:
                             # Every trial starts from the same copy: trials do not learn from each other.
-                            result['workspace'] = place_workspace(args.workspace, args.workspace_scope)
+                            result['workspace'] = place_workspace(
+                                args.workspace, args.workspace_scope, study_knowledge=task.get('study_knowledge'))
                         async with asyncio.timeout(min(args.setup_seconds,available)):
                             fixture = await asyncio.to_thread(world.reset, task, seed)
                             trial_task = bind_fixture(task, fixture)
@@ -466,6 +471,11 @@ async def run(args, *, clock=time.monotonic):
                                                  craft_items=args.actions == 'assisted-items' or task.get('craft_items', False),
                                                  drop_terrain=task.get('drop_terrain'), hide_drops=task.get('hide_drops', False))
                             await driver.open()
+                            if task.get('study_knowledge'):
+                                import world_workspace as ws
+                                expected_items = ws.parse_knowledge(task['study_knowledge'])
+                                if not expected_items or driver.loop.book.items != expected_items:
+                                    raise RuntimeError('Study knowledge was not loaded')
                             # Startup preparation happens while binding, before the task clock starts.
                             bound = [e for e in trace.events if e['kind']=='game_result' and e.get('name')=='minecraft_bind_core']
                             if bound:

@@ -46,7 +46,10 @@ def digest(root: Path, *, game_only=False) -> str | None:
     return h.hexdigest()
 
 
-def place_workspace(name: str, scope: str = 'all', *, live: Path = LIVE, snapshots: Path = SNAPSHOTS) -> dict:
+def place_workspace(name: str, scope: str = 'all', *, live: Path = LIVE, snapshots: Path = SNAPSHOTS,
+                    study_knowledge: str | None = None) -> dict:
+    if study_knowledge and (name != 'empty' or scope != 'game'):
+        raise ValueError('Study knowledge needs an empty game workspace')
     if scope not in ('all', 'game', 'game-no-skills'):
         raise ValueError('Workspace scope is all or game')
     if live.exists():
@@ -62,10 +65,15 @@ def place_workspace(name: str, scope: str = 'all', *, live: Path = LIVE, snapsho
         elif scope == 'game-no-skills':
             ignore = shutil.ignore_patterns('worlds', 'skills', '.skill-history')
         shutil.copytree(source, live, dirs_exist_ok=True, ignore=ignore)
+    if study_knowledge:
+        game = live / 'minecraft'
+        game.mkdir()
+        (game / 'KNOWLEDGE.md').write_bytes(study_knowledge.encode('utf8'))
     # The runner is root; the body that writes the workspace is not.
     for p in [live, *live.rglob('*')]:
         p.chmod(0o777 if p.is_dir() else 0o666)
-    return {'name': name, 'scope': scope, 'sha256': digest(live)}
+    return {'name': name, 'scope': scope, 'sha256': digest(live),
+            **({'study_knowledge': True} if study_knowledge else {})}
 
 
 def save_workspace(name: str, *, live: Path = LIVE, snapshots: Path = SNAPSHOTS) -> dict:
