@@ -17,7 +17,7 @@ import urllib.request
 
 from .drivers import BodyDriver, ConversationDriver, WorldDriver, LoopDriver, wait_body_released
 from .report import metrics, write_reports
-from .world import Rcon, World, TOWER_CASES, achieved, stable
+from .world import Rcon, World, DOOR_CASES, TOWER_CASES, achieved, stable
 from .policy import VERSION as POLICY_VERSION, POLICIES, LONG_POLICIES, PROGRESS_RULE, Progress, budget, task_policy
 from .navigation import evaluate_navigation, validate_navigation, task_items, prepare_navigation
 from .distractors import configuration as distractor_configuration
@@ -240,10 +240,14 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                     continue
                 seen_body.add(id(entry))
                 watch.event(entry,before)
+        door = task.get('station_probe') in DOOR_CASES
+        door_attempted = door and driver.outcome == 'door_attempted'
         replay = task.get('station_probe') == 'replay'
         tower = replay or task.get('station_probe') in TOWER_CASES
         attempted = tower and driver.outcome == 'tower_attempted'
         current = await asyncio.to_thread(world.snapshot, task_items(task))
+        if door:
+            current['door_attempted'] = door_attempted
         if tower:
             current['route_verified'] = attempted
         if replay and driver.completed_at is not None:
@@ -334,6 +338,9 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         if reason:
             if passed and task.get('surface_exit'):
                 reason = 'surface_verified'
+            elif passed and door:
+                reason = {'door_remove': 'door_removed', 'door_blocked': 'planks_preserved'}.get(
+                    task['station_probe'], 'room_entered')
             elif passed and replay:
                 reason = 'replay_preserved'
             elif passed and tower:

@@ -375,6 +375,33 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, 'oak_planks'):
                 await driver._play(task)
 
+    async def test_room_requires_verified_entry_or_explicit_preservation(self):
+        from server.benchmark.world import DOOR_CASES, achieved
+        tasks = {t['id']: t for t in load_tasks()}
+        for case in DOOR_CASES:
+            task = tasks['lab_station_' + case]
+            initial = dict(inventory=task['inventory'])
+            driver = WorldDriver('test', Mock())
+            driver.call = AsyncMock(side_effect=[(200, initial), (200, dict(result=True))])
+            driver.act = AsyncMock(return_value=dict(placement=dict(
+                status='placed', before='oak_planks' if case == 'door_blocked' else 'oak_door')))
+            await driver._play(task)
+            final = dict(initial, room_clear=True, door_attempted=driver.outcome == 'door_attempted')
+            if case == 'door_remove':
+                final.update(door_clear=True)
+                self.assertEqual(driver.act.await_args.args[0], '!breakBlockAt(-2, 64, 0)')
+            elif case == 'door_blocked':
+                final.update(planks_intact=True, inventory=dict(task['inventory'], oak_planks=0))
+                self.assertFalse(achieved(task, initial, dict(final, planks_intact=False)))
+            else:
+                final.update(position=[-3.5, 64, 0.5], open_door=True, inventory=dict(oak_door=0, oak_stairs=1))
+                self.assertFalse(achieved(task, initial, dict(final, position=[-1.5, 64, 0.5])))
+                self.assertFalse(achieved(task, initial, dict(final, open_door=False)))
+                self.assertEqual(driver.act.await_count, 4 if case == 'door_upper' else 3)
+            self.assertTrue(achieved(task, initial, final))
+            self.assertFalse(achieved(task, initial, dict(final, room_clear=False)))
+            self.assertFalse(achieved(task, initial, dict(final, door_attempted=False)))
+
     async def test_tower_replay_checks_all_reported_cells_and_forbids_route_edits(self):
         from server.benchmark.lab import tower_replay
         from server.benchmark.world import achieved

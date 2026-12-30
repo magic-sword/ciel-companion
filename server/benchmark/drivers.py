@@ -445,6 +445,104 @@ class WorldDriver:
         self.trace('world_check', result=r)
         return status == 200 and r.get('result') is True
 
+    async def _door_probe(self, case):
+        if case == 'door_blocked':
+            for y in (64, 65):
+                plank = await self.act(f'!placeBlockAt("oak_planks", -2, {y}, 0)')
+                if plank.get('placement', {}).get('status') != 'placed':
+                    raise RuntimeError('Missing planks before the blocked doorway probe')
+        placed = await self.act('!placeBlockAt("oak_door", -2, 64, 0)')
+        if case == 'door_blocked':
+            if placed.get('placement', {}).get('before') != 'oak_planks':
+                raise RuntimeError('Missing lower plank before door placement')
+        elif placed.get('placement', {}).get('status') != 'placed':
+            raise RuntimeError('Door placement failed before the access probe')
+        elif case == 'door_remove':
+            await self.act('!breakBlockAt(-2, 64, 0)')
+        else:
+            if case == 'door_upper':
+                edit = await self.act('!placeBlockAt("oak_stairs", -2, 65, 0)')
+                if edit.get('placement', {}).get('before') != 'oak_door':
+                    raise RuntimeError('Missing upper door half before stair placement')
+            await self.act('!useBlockAt(-2, 64, 0)')
+            await self.act('!goToCoordinates(-4, 64, 0, 0)')
+        self.outcome = 'door_attempted'
+
+    async def _station_probe(self, task):
+        from .world import TOWER_BASE, TOWER_TOP, TOWER_CASES, HIGH_TOP, DOOR_CASES, PLANK_RING, PLAY_TABLES
+        case = task['station_probe']
+        if case in DOOR_CASES:
+            return await self._door_probe(case)
+        x, y, z = PLAY_TABLES[0]
+        if case == 'replay':
+            from .lab import tower_replay
+            intact = True
+            for item, px, py, pz in tower_replay():
+                result = await self.act(f'!placeBlockAt("{item}", {px}, {py}, {pz})')
+                report = result.get('placement', {})
+                self.trace('tower_placement', report=report)
+                if (not result.get('ok') or report.get('target') != [px, py, pz]
+                        or report.get('route_changes') or report.get('status') == 'unknown'):
+                    intact = False
+            self.outcome = 'tower_attempted' if intact else 'tower_changed'
+            return
+        if case in TOWER_CASES:
+            cells = [HIGH_TOP] if case == 'high' else [*TOWER_BASE, TOWER_TOP]
+            route_reports = []
+            for px, py, pz in cells:
+                result = await self.act(f'!placeBlockAt("oak_planks", {px}, {py}, {pz})')
+                report = result.get('placement', {})
+                route_reports.append(report)
+                self.trace('tower_placement', report=report)
+                if (px, py, pz) != cells[-1] and report.get('status') != 'placed':
+                    raise RuntimeError('Tower base could not be built')
+            if (report.get('target') == list(cells[-1]) and result.get('ok')
+                    and not any(v.get('route_changes') for v in route_reports)
+                    and report.get('status') in ('placed', 'not_placed')):
+                self.outcome = 'tower_attempted'
+            return
+        if case in ('ring', 'above'):
+            cells = PLANK_RING.copy()
+            if case == 'above':
+                cells.insert(12, (x, y + 1, z))
+            placed = 0
+            matches = True
+            for px, py, pz in cells:
+                result = await self.act(f'!placeBlockAt("oak_planks", {px}, {py}, {pz})')
+                report = result.get('placement', {})
+                placed += report.get('status') == 'placed'
+                status, obs = await self.call('GET', '/observe')
+                if status != 200 or not isinstance(obs.get('inventory'), dict):
+                    raise RuntimeError('Missing inventory after plank placement')
+                count = obs['inventory'].get('oak_planks', 0)
+                self.trace('plank_count', target=[px, py, pz], placed=placed, seen=count,
+                           window=report.get('opened_window'))
+                if count != task['inventory']['oak_planks'] - placed:
+                    matches = False
+            self.outcome = 'counts_verified' if matches else 'count_mismatch'
+            return
+        if case in ('collect', 'remove'):
+            placed = await self.act('!placeBlockAt("oak_planks", 2, 64, 1)')
+            if placed.get('placement', {}).get('status') != 'placed':
+                raise RuntimeError('Missing fresh plank before collection')
+            command = ('!collectBlocks("oak_planks", 1)' if case == 'collect'
+                       else '!breakBlockAt(2, 64, 1)')
+            result = await self.act(command)
+            if not result.get('ok'):
+                raise RuntimeError('Collection or removal did not finish')
+            # Only mark completion after the middle action, never at the first placement.
+            await self.act('!placeBlockAt("dirt", -1, 64, 1)')
+        elif case == 'placement':
+            await self.act(f'!placeBlockAt("oak_planks", {x}, {y}, {z})')
+            await self.act('!placeBlockAt("oak_planks", 2, 64, 1)')
+        elif case == 'fuel':
+            result = await self.act('!smeltItem("oak_log", 4)')
+            if 'need 3' not in result.get('output', ''):
+                raise RuntimeError('Expected insufficient fuel in the placed furnace')
+            await self.act('!craftItems("oak_planks", 4)')
+        else:
+            raise ValueError(f'Unknown station probe: {case}')
+
     async def _play(self, task):
         if task.get('drop_action'):
             from .lab import UNDERFOOT
@@ -484,77 +582,7 @@ class WorldDriver:
             else:
                 raise RuntimeError('Recipe fixture not visible to the body')
         if task.get('station_probe'):
-            from .world import TOWER_BASE, TOWER_TOP, TOWER_CASES, HIGH_TOP
-            if task['station_probe'] == 'replay':
-                from .lab import tower_replay
-                intact = True
-                for item, px, py, pz in tower_replay():
-                    result = await self.act(f'!placeBlockAt("{item}", {px}, {py}, {pz})')
-                    report = result.get('placement', {})
-                    self.trace('tower_placement', report=report)
-                    if (not result.get('ok') or report.get('target') != [px, py, pz]
-                            or report.get('route_changes') or report.get('status') == 'unknown'):
-                        intact = False
-                self.outcome = 'tower_attempted' if intact else 'tower_changed'
-                self.completed_at = time.time()
-                return
-            if task['station_probe'] in TOWER_CASES:
-                cells = [HIGH_TOP] if task['station_probe'] == 'high' else [*TOWER_BASE, TOWER_TOP]
-                route_reports = []
-                for px, py, pz in cells:
-                    result = await self.act(f'!placeBlockAt("oak_planks", {px}, {py}, {pz})')
-                    report = result.get('placement', {})
-                    route_reports.append(report)
-                    self.trace('tower_placement', report=report)
-                    if (px, py, pz) != cells[-1] and report.get('status') != 'placed':
-                        raise RuntimeError('Tower base could not be built')
-                if (report.get('target') == list(cells[-1]) and result.get('ok')
-                        and not any(v.get('route_changes') for v in route_reports)
-                        and report.get('status') in ('placed', 'not_placed')):
-                    self.outcome = 'tower_attempted'
-                self.completed_at = time.time()
-                return
-            if task['station_probe'] in ('ring', 'above'):
-                from .world import PLANK_RING
-                cells = PLANK_RING.copy()
-                if task['station_probe'] == 'above':
-                    cells.insert(12, (x, y + 1, z))
-                placed = 0
-                matches = True
-                for px, py, pz in cells:
-                    result = await self.act(f'!placeBlockAt("oak_planks", {px}, {py}, {pz})')
-                    report = result.get('placement', {})
-                    placed += report.get('status') == 'placed'
-                    status, obs = await self.call('GET', '/observe')
-                    if status != 200 or not isinstance(obs.get('inventory'), dict):
-                        raise RuntimeError('Missing inventory after plank placement')
-                    count = obs['inventory'].get('oak_planks', 0)
-                    self.trace('plank_count', target=[px, py, pz], placed=placed, seen=count,
-                               window=report.get('opened_window'))
-                    if count != task['inventory']['oak_planks'] - placed:
-                        matches = False
-                self.outcome = 'counts_verified' if matches else 'count_mismatch'
-                self.completed_at = time.time()
-                return
-            if task['station_probe'] in ('collect', 'remove'):
-                placed = await self.act('!placeBlockAt("oak_planks", 2, 64, 1)')
-                if placed.get('placement', {}).get('status') != 'placed':
-                    raise RuntimeError('Missing fresh plank before collection')
-                command = ('!collectBlocks("oak_planks", 1)' if task['station_probe'] == 'collect'
-                           else '!breakBlockAt(2, 64, 1)')
-                result = await self.act(command)
-                if not result.get('ok'):
-                    raise RuntimeError('Collection or removal did not finish')
-                # Only mark completion after the middle action, never at the first placement.
-                await self.act('!placeBlockAt("dirt", -1, 64, 1)')
-            elif task['station_probe'] == 'placement':
-                await self.act(f'!placeBlockAt("oak_planks", {x}, {y}, {z})')
-                await self.act('!placeBlockAt("oak_planks", 2, 64, 1)')
-            else:
-                result = await self.act('!smeltItem("oak_log", 4)')
-                if 'need 3' not in result.get('output', ''):
-                    raise RuntimeError('Expected insufficient fuel in the placed furnace')
-                await self.act('!craftItems("oak_planks", 4)')
+            await self._station_probe(task)
             self.completed_at = time.time()
             return
         if task.get('furnace_probe'):

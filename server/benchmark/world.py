@@ -106,6 +106,7 @@ TOWER_TOP = (2, 69, 0)
 HIGH_TOP = (2, 72, 0)
 HIGH_BASE = TOWER_BASE + [(2, y, 0) for y in range(69, 72)]
 TOWER_CASES = ('tower', 'steps', 'scaffold', 'high')
+DOOR_CASES = ('door', 'door_upper', 'door_blocked', 'door_remove')
 TOWER_STEPS = [(0, 64, -1), (1, 64, -1), (1, 65, -1)]
 # Two layers around the starting position, all reachable without moving.
 PLANK_RING = [(x, y, z) for x in range(-2, 3) for z in range(-2, 3)
@@ -297,6 +298,12 @@ class World:
                 if not self._matches(cell, 'crafting_table'):
                     raise RuntimeError('Fixture workbench placement failed')
         self.station_probe = task.get('station_probe') if study else None
+        if self.station_probe in DOOR_CASES:
+            # Sealed floor, ceiling and sides leave a single entrance to a two-cell room.
+            self._write('fill -5 63 -1 -2 66 1 minecraft:bedrock')
+            self._write('fill -4 64 0 -2 65 0 minecraft:air')
+            if not all(self._matches((x, y, 0), 'air') for x in (-4, -3, -2) for y in (64, 65)):
+                raise RuntimeError('Doorway or interior obstructed')
         if self.station_probe == 'high':
             for x, y, z in HIGH_BASE:
                 self._write(f'setblock {x} {y} {z} minecraft:oak_planks')
@@ -511,7 +518,15 @@ class World:
             if not self.scalar('execute if entity Bench_Owner', success=True):
                 raise RuntimeError('Fixture owner disconnected')
             result['target_position'] = [self.scalar(f'data get entity Bench_Owner Pos[{i}] 1000') / 1000 for i in range(3)]
-        if getattr(self, 'station_probe', None) == 'replay':
+        if getattr(self, 'station_probe', None) in DOOR_CASES:
+            if self.station_probe == 'door_blocked':
+                result['planks_intact'] = all(self._matches((-2, y, 0), 'oak_planks') for y in (64, 65))
+            result['open_door'] = (self._matches((-2, 64, 0), 'oak_door[half=lower,open=true]')
+                                   and self._matches((-2, 65, 0), 'oak_door[half=upper,open=true]'))
+            result['door_clear'] = all(self._matches((-2, y, 0), 'air') for y in (64, 65))
+            result['room_clear'] = bool(self.scalar('execute ' + ' '.join(
+                f'if block {x} {y} 0 minecraft:air' for x in (-4, -3) for y in (64, 65)), success=True))
+        elif getattr(self, 'station_probe', None) == 'replay':
             result['table_intact'] = self._matches(PLAY_TABLES[0], 'crafting_table')
         elif getattr(self, 'station_probe', None) in TOWER_CASES:
             high = self.station_probe == 'high'
@@ -588,6 +603,15 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('station_probe') in DOOR_CASES:
+        if not current.get('door_attempted') or not current['room_clear']:
+            return False
+        if task['station_probe'] == 'door_blocked':
+            return current['planks_intact'] and current['inventory'] == dict(task['inventory'], oak_planks=0)
+        if task['station_probe'] == 'door_remove':
+            return current['door_clear'] and current['inventory'] == task['inventory']
+        return (current['open_door'] and current['inventory'] == dict(oak_door=0, oak_stairs=1)
+                and tuple(map(math.floor, current['position'])) == (-4, 64, 0))
     if task.get('station_probe') == 'replay':
         checks = current.get('placement_checks', [])
         return (current.get('route_verified', False) and current['table_intact']

@@ -73,6 +73,13 @@ def study_tasks(tasks):
                        inventory=stocked['inventory'], milestones=tracked, forest=stocked['forest'],
                        ores=stocked['ores'], mobs=stocked['mobs'],
                        play_tables=True, item='oak_planks', count=32, budget={'seconds': 60}, prompt=''))
+    for case in ('door', 'door_upper', 'door_blocked', 'door_remove'):
+        inv = {'oak_door': 1, 'oak_stairs': 1}
+        if case == 'door_blocked':
+            inv['oak_planks'] = 2
+        result.append(dict(id='lab_station_' + case, modes=['world'], station_probe=case,
+                           play_tables=True, forest='none', inventory=inv, milestones=list(inv),
+                           item='oak_door', count=1, budget={'seconds': 60}, prompt=''))
     for case in ('steps', 'tower', 'scaffold', 'high'):
         inv = {'oak_planks': 1 if case == 'high' else 18}
         if case in ('scaffold', 'high'):
