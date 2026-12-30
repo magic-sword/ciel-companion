@@ -657,7 +657,9 @@ class WorldLoop:
             self.notes.append(f"技「{name}」は動かせなかった：{r.get('error') if isinstance(r, dict) else r} {detail}".strip())
             return
         run_id = r['run_id']
-        self.trace('skill', name=name, args=args, run_id=run_id, version=r.get('version'))
+        version = r.get('version')
+        self.trace('skill', name=name, args=args, run_id=run_id, version=version,
+                   **world_workspace.skill_argument_counts(self.book, name, version, args))
         self.running_skill = (run_id, name)
         await self._watch(lambda events: self.running_skill is None, seconds)
 

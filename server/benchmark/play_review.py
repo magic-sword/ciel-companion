@@ -139,6 +139,11 @@ def review(trace: Path):
                 for key in ("name", "ok", "added", "changed", "downgraded", "rewrite", "run_id"):
                     if key in e:
                         event[key] = e[key]
+            if kind == "skill" and isinstance(e.get("args"), dict):
+                event["supplied_args"] = len(e["args"])
+                for key in ("declared_args", "undeclared_args"):
+                    if type(e.get(key)) is int and e[key] >= 0:
+                        event[key] = e[key]
             if kind == "skill_written" and isinstance(e.get("partial"), bool):
                 event["partial"] = e["partial"]
             if kind == "skill_read" and type(e.get("examples")) is int:

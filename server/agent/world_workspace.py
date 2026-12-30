@@ -108,6 +108,15 @@ def skill_info(code: str) -> tuple[str, list[str]]:
     return (when[1].strip() if when else ''), ([a.strip() for a in args[1].split(',') if a.strip()] if args else [])
 
 
+def skill_argument_counts(book: Workbook, name: str, version, args: dict) -> dict:
+    """Compare names with the exact source that ran. Declarations do not prove use."""
+    path = skill_path(name)
+    if not version or book.versions.get(path) != version or path not in book.sources:
+        return {}
+    _, names = skill_info(book.sources[path])
+    return dict(declared_args=len(set(names)), undeclared_args=len(args.keys() - set(names)))
+
+
 def skill_code(when: str, args: list[str], code: str) -> str:
     """頭の `// when:`・`// args:` を、決めた内容に置き換えて付ける"""
     body = re.sub(r'^//[ \t]*(when|args):.*\n?', '', code or '', flags=re.M).lstrip('\n')

@@ -70,6 +70,20 @@ class MergeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ws.edit_skill(code, edits)
 
+    def test_argument_counts_follow_the_source_version_not_cached_skill_list(self):
+        path = ws.skill_path('make_it')
+        book = ws.Workbook(versions={path: 'v2'}, sources={path: '// args: n, n, wood\n'})
+        args = {'n': 2, 'extra': 3}
+        self.assertEqual(ws.skill_argument_counts(book, 'make_it', 'v2', args),
+                         dict(declared_args=2, undeclared_args=1))
+        for version in ('v1', None):
+            self.assertEqual(ws.skill_argument_counts(book, 'make_it', version, args), {})
+        book.sources[path] = '// args:\n'
+        self.assertEqual(ws.skill_argument_counts(book, 'make_it', 'v2', args),
+                         dict(declared_args=0, undeclared_args=2))
+        book.sources.clear()
+        self.assertEqual(ws.skill_argument_counts(book, 'make_it', 'v2', args), {})
+
     def test_skill_files_carry_when_and_args_in_their_first_lines(self):
         code = ws.skill_code('木を集めるとき', ['count'], '// when: 古い\nasync function main(args) {\n  return 1;\n}')
         self.assertTrue(code.startswith('// when: 木を集めるとき\n// args: count\nasync function main'))
