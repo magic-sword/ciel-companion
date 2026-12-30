@@ -5,7 +5,8 @@ from .play import SNAPSHOTS
 from .play_variants import place_features
 
 
-COMPACT_VIEWS = ('compact', 'status', 'masked')
+MASKED_VIEWS = ('masked', 'alignment')
+COMPACT_VIEWS = ('compact', 'status', *MASKED_VIEWS)
 
 
 def study_tasks(tasks):
@@ -153,6 +154,26 @@ def validate_lab(args, tasks):
             raise ValueError('Save a single lab loop trial under a fresh name')
 
 
+def placement_alignment(steps):
+    """Describe observed horizontal lines without consulting the requested build."""
+    levels = {}
+    for step in steps:
+        p = step.get('placement') or {}
+        if p.get('status') in ('placed', 'already_present') and p.get('target'):
+            x, y, z = p['target']
+            levels.setdefault(y, set()).add((x, z))
+    rows = []
+    for y, cells in sorted(levels.items()):
+        if len(cells) < 2:
+            continue
+        for i, (fixed, varying) in enumerate((('x', 'z'), ('z', 'x'))):
+            values = {cell[i] for cell in cells}
+            if len(values) == 1:
+                positions = ', '.join(str(v) for v in sorted(cell[1-i] for cell in cells))
+                rows.append(f'y={y} は {fixed}={values.pop()} で共通、{varying}={positions}')
+    return '設置を確認した位置の並び：' + '。'.join(rows) + '。' if rows else ''
+
+
 def compact_gate_record(event, *, mask_misses=False):
     """Fold repeated placement echoes from the frozen script, keeping custom logs."""
     steps = event.get('trail', [])
@@ -204,9 +225,11 @@ def gate_trial_client(base, view):
                 if (self.pending or view == 'hidden') and event.get('kind') == 'skill_done':
                     self.pending = False
                     if view in COMPACT_VIEWS:
-                        digest = compact_gate_record(event, mask_misses=view == 'masked')
+                        digest = compact_gate_record(event, mask_misses=view in MASKED_VIEWS)
                         if digest and view == 'status' and event.get('placement_review', {}).get('missing'):
                             digest += '\n' + PLACEMENT_FIELDS
+                        if digest and view == 'alignment':
+                            digest += '\n' + placement_alignment(event['trail'])
                         event['operation_digest'] = digest
                     elif view == 'hidden':
                         event.pop('observation_note', None)

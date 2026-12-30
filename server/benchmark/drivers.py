@@ -727,10 +727,11 @@ class LoopDriver:
         if not self.loop.skill_examples:
             raise ValueError('Missing gate execution')
         skill, version, sample = self.loop.skill_examples[-1]
-        from .lab import COMPACT_VIEWS, PLACEMENT_FIELDS
+        from .lab import COMPACT_VIEWS, MASKED_VIEWS, PLACEMENT_FIELDS, placement_alignment
         view = task['gate_view']
         digest = self.last_skill.get('operation_digest') or ''
         placements = [step.get('placement', {}) for step in self.last_skill.get('trail', [])]
+        alignment = placement_alignment(self.last_skill['trail']) if view == 'alignment' else ''
         if ([p.get('status') for p in placements] != ['placed'] * 4 + ['not_placed'] * 3
                 or any(p.get('reason') != 'no_support' for p in placements[4:])
                 or self.last_skill.get('placement_review', {}).get('missing') != 3
@@ -738,7 +739,8 @@ class LoopDriver:
                 or (skill, version) != (name, revision) or sample.get('acts') != 7
                 or sample.get('before') != task['inventory'] or sample.get('after') != {'stone_bricks': 3}
                 or bool(digest) != (view in COMPACT_VIEWS)
-                or (view == 'masked' and (digest.count('未設置') != 3
+                or (view == 'alignment' and (not alignment or not digest.endswith(alignment)))
+                or (view in MASKED_VIEWS and (digest.count('未設置') != 3
                     or any(str(tuple(p['target'])) in digest for p in placements[4:])
                     or any(str(tuple(p['target'])) not in digest for p in placements[:4])))
                 or digest.endswith(PLACEMENT_FIELDS) != (view == 'status')

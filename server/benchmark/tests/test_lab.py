@@ -10,6 +10,17 @@ from server.benchmark.world import World
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
+    def test_alignment_uses_only_observed_lines_at_the_same_height(self):
+        from server.benchmark.lab import placement_alignment
+        def cell(x, y, z, status="placed"):
+            return dict(placement=dict(status=status, target=[x, y, z]))
+        steps = [cell(3, 64, 1), cell(3, 64, -1), cell(2, 65, 4),
+                 cell(4, 65, 4, "already_present"), cell(5, 65, 1, "not_placed")]
+        self.assertEqual(placement_alignment(steps),
+                         "設置を確認した位置の並び：y=64 は x=3 で共通、z=-1, 1。y=65 は z=4 で共通、x=2, 4。")
+        self.assertEqual(placement_alignment([cell(3, 64, 1)] * 2), "")
+        self.assertEqual(placement_alignment([cell(3, 64, 1), cell(1, 64, 3)]), "")
+
     async def test_gate_recovery_replays_the_identical_failure_before_request(self):
         from server.benchmark.lab import gate_trial_client
         tasks = {t["id"]: t for t in load_tasks()}
@@ -56,7 +67,9 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dict(shown, id=compact["id"], gate_view="compact"), compact)
         masked = tasks["lab_gate_retry_masked"]
         self.assertEqual(dict(compact, id=masked["id"], gate_view="masked"), masked)
-        validate_lab(args, [shown, hidden, compact, masked])
+        aligned = tasks["lab_gate_retry_alignment"]
+        self.assertEqual(dict(masked, id=aligned["id"], gate_view="alignment"), aligned)
+        validate_lab(args, [shown, hidden, compact, masked, aligned])
         args.seed = [7114]
         with self.assertRaises(ValueError):
             validate_lab(args, [hidden])
