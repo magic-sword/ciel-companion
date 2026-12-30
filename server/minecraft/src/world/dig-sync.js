@@ -1,3 +1,4 @@
+import pf from 'mineflayer-pathfinder';
 import { droppedItem } from './drops.js';
 
 // Mineflayer predicts air before the server sends the dropped entity. Mindcraft's
@@ -5,9 +6,25 @@ import { droppedItem } from './drops.js';
 export function syncDirectDig(bot, current, limitMs = 350) {
   if (typeof bot.dig !== 'function') return;
   const dig = bot.dig.bind(bot);
+  if (bot.pathfinder?.goto) {
+    const go = bot.pathfinder.goto.bind(bot.pathfinder);
+    bot.pathfinder.goto = (goal, ...args) => {
+      const command = current();
+      if (command?.directDrop && goal instanceof pf.goals.GoalFollow && goal.entity === command.directDrop) {
+        command.directDrop = null;
+        if (goal.rangeSq === 1 && !command.token.signal.aborted && bot.collectBlock.targets.empty
+            && levelLanding(bot, goal.entity.position)) {
+          goal = new pf.goals.GoalFollow(goal.entity, 0);
+          command.dropSync.closer = (command.dropSync.closer ?? 0) + 1;
+        }
+      }
+      return go(goal, ...args);
+    };
+  }
   bot.dig = (block, ...args) => {
     const command = current();
     const target = command?.collection?.[0];
+    if (target) command.directDrop = null;
     // The collectblock plugin already subscribes to drops and waits ten ticks.
     if (!target || !bot.collectBlock?.targets?.empty || !block?.position) return dig(block, ...args);
     const drops = bot.registry.blocksByName[block.name]?.drops;
@@ -18,12 +35,22 @@ export function syncDirectDig(bot, current, limitMs = 350) {
   };
 }
 
+// A one-block goal can finish on the neighbouring tile before pickup. Only
+// tighten the existing route on level, clear ground for this exact drop.
+function levelLanding(bot, position) {
+  const feet = position.floored();
+  return feet.y === Math.floor(bot.entity.position.y)
+    && bot.blockAt(feet)?.name === 'air'
+    && bot.blockAt(feet.offset(0, 1, 0))?.name === 'air'
+    && bot.blockAt(feet.offset(0, -1, 0))?.boundingBox === 'block';
+}
+
 async function waitForDrop(bot, command, item, center, dig, limitMs) {
   const signal = command.token.signal;
   let finish, timer;
   const ready = new Promise(resolve => { finish = resolve; });
   const onDrop = entity => {
-    if (entity.position?.distanceTo(center) <= 1 && droppedItem(entity)?.name === item) finish('appeared');
+    if (entity.position?.distanceTo(center) <= 1 && droppedItem(entity)?.name === item) finish(entity);
   };
   const cancel = () => finish('cancelled');
   bot.on('itemDrop', onDrop);
@@ -33,7 +60,9 @@ async function waitForDrop(bot, command, item, center, dig, limitMs) {
     const result = await dig();
     const start = performance.now();
     timer = setTimeout(() => finish('timeout'), limitMs);
-    const reason = signal.aborted ? 'cancelled' : await ready;
+    const outcome = signal.aborted ? 'cancelled' : await ready;
+    const reason = typeof outcome === 'string' ? outcome : 'appeared';
+    if (reason === 'appeared') command.directDrop = outcome;
     const stats = command.dropSync ??= { appeared: 0, timeout: 0, cancelled: 0, ms: 0 };
     stats[reason]++;
     stats.ms += Math.round(performance.now() - start);

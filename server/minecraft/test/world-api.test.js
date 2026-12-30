@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import pf from 'mineflayer-pathfinder';
 import { Vec3 } from 'vec3';
 import { syncDirectDig } from '../src/world/dig-sync.js';
 import { BodyCommands } from '../src/body-command.js';
@@ -240,6 +241,34 @@ test('direct digs synchronize only matching drops and release listeners on every
   bot.collectBlock.targets.empty = false;
   await bot.dig(block);
   assert.equal(command.dropSync.cancelled, 1);
+});
+
+test('only the direct drop on a clear level landing gets a closer approach once', async () => {
+  const command = { collection: ['oak_log', 3], token: new AbortController() };
+  const block = { name: 'oak_log', position: new Vec3(3, 74, 0) };
+  const drop = { position: new Vec3(3.4, 74.3, 0.4), getDroppedItem: () => ({ name: 'oak_log' }) };
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(0.5, 74, 0.5) },
+    collectBlock: { targets: { empty: true } },
+    registry: { blocksByName: { oak_log: { drops: [1] } }, items: { 1: { name: 'oak_log' } } },
+    dig: async () => { bot.emit('itemDrop', drop); },
+    pathfinder: { goto: async goal => goal.rangeSq },
+    blockAt: p => p.y === 73 ? { boundingBox: 'block' } : { name: 'air' },
+  });
+  syncDirectDig(bot, () => command);
+  const follow = entity => bot.pathfinder.goto(new pf.goals.GoalFollow(entity, 1));
+  await bot.dig(block);
+  assert.equal(await follow({ ...drop }), 1);
+  assert.equal(await follow(drop), 0);
+  assert.equal(await follow(drop), 1);
+  await bot.dig(block);
+  bot.entity.position.y++;
+  assert.equal(await follow(drop), 1);
+  bot.entity.position.y--;
+  await bot.dig(block);
+  bot.blockAt = () => ({ name: 'air' });
+  assert.equal(await follow(drop), 1);
+  assert.equal(command.dropSync.closer, 1);
 });
 
 test('last pickup follows inventory changes, handles cancellation and never credits a timeout', async () => {

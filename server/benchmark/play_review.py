@@ -73,7 +73,7 @@ def review(trace: Path):
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
                 sync = result["collection"].get("drop_sync")
                 if isinstance(sync, dict):
-                    event["drop_sync"] = {k: sync[k] for k in ("appeared", "timeout", "cancelled", "ms") if k in sync}
+                    event["drop_sync"] = {k: sync[k] for k in ("appeared", "timeout", "cancelled", "ms", "closer") if k in sync}
                 if "in_skill" in result:
                     event["in_skill"] = result["in_skill"]
             elif kind == "decision":
