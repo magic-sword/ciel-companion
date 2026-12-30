@@ -5,6 +5,20 @@ from collections import Counter
 from pathlib import Path
 
 
+def pickup_sample(result):
+    """Index a point in time. Never add up repeated entity notifications or successive samples."""
+    fields = ('action_id', 'phase', 'position', 'inventory', 'next', 'next_id')
+    sample = {key: result[key] for key in fields if key in result}
+    nearby = result.get('nearby')
+    if nearby is not None:
+        counts = Counter()
+        for drop in nearby:
+            if drop.get('item') and isinstance(drop.get('count'), int):
+                counts[drop['item']] += drop['count']
+        sample['nearby_counts'] = dict(counts)
+    return sample
+
+
 def review(trace: Path):
     rounds = []
     start = None
@@ -20,9 +34,12 @@ def review(trace: Path):
                 rounds[-1]["requests"] += 1
             if kind == "world_event":
                 result = e.get("event") or {}
-                if result.get("kind") != "action_done" or not isinstance(result.get("collection"), dict):
+                if result.get("kind") == "pickup_sample":
+                    kind = "pickup_sample"
+                elif result.get("kind") == "action_done" and isinstance(result.get("collection"), dict):
+                    kind = "collection"
+                else:
                     continue
-                kind = "collection"
             elif kind not in {"play", "decision", "skill", "skill_written", "world_refused",
                             "reflect", "reflect_timeout", "reflect_unreadable"}:
                 continue
@@ -30,7 +47,9 @@ def review(trace: Path):
                 rounds.append({"opening": [], "choices": Counter(), "events": [], "requests": 0})
             row = rounds[-1]
             event = {"line": line, "seconds": round(e["t"] - start, 3), "kind": kind}
-            if kind == "collection":
+            if kind == "pickup_sample":
+                event.update(pickup_sample(result))
+            elif kind == "collection":
                 fields = ("block", "requested", "reported", "status", "reason", "tool")
                 event.update({key: result["collection"][key] for key in fields if key in result["collection"]})
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
