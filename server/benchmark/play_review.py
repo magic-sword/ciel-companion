@@ -251,6 +251,30 @@ def skill_activity(rounds):
     return dict(skills)
 
 
+def wall_placements(rounds, wall):
+    """Classify observed targets for review only, without exposing the answer to the loop."""
+    if not wall or not rounds:
+        return None
+    counts = Counter()
+    for row in rounds:
+        for event in row["events"]:
+            if event["kind"] != "placement":
+                continue
+            target = event.get("target")
+            if isinstance(target, list) and len(target) == 3 and all(type(n) is int for n in target):
+                event["cell"] = next((k for k in ("holes", "original", "passage")
+                                      if target in wall[k]), "outside")
+            else:
+                event["cell"] = "unknown"
+            status = event.get("status") or "unknown"
+            counts[status] += 1
+            if status == "placed":
+                counts["placed_" + event["cell"]] += 1
+            if event.get("reason") == "no_support":
+                counts["no_support"] += 1
+    return dict(counts) if counts else None
+
+
 def export(root: Path):
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     m = report["manifest"]
@@ -275,6 +299,7 @@ def export(root: Path):
             fields = ("status", "reason", "fixture_sha256", "time_to_goal_seconds", "budget")
             rounds = review(path) if path.is_file() else None
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
+                                    "placements": wall_placements(rounds, (trial.get("fixture") or {}).get("wall")),
                                     "rounds": rounds, "skills": skill_activity(rounds) if rounds is not None else None})
     return index
 

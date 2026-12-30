@@ -26,6 +26,19 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([e.get("version") for e in events], ["b"*64]*3 + ["a"*64, None])
         self.assertNotIn("private", json.dumps(events))
 
+    def test_gate_target_labels_do_not_count_already_present_as_new_construction(self):
+        from server.benchmark.play_review import wall_placements
+        wall = dict(holes=[[3, 66, 1]], passage=[[3, 64, 0]], original=[[3, 63, 1]])
+        rows = [dict(kind="placement", target=t, status=s) for t, s in (
+            ([3, 66, 1], "placed"), ([3, 66, 1], "already_present"), ([3, 67, 1], "placed"),
+            ([3, 64, 0], "not_placed"), ([3, 63, 1], "already_present"), (None, "unknown"))]
+        rows[3]["reason"] = "no_support"
+        counts = wall_placements([dict(events=rows)], wall)
+        self.assertEqual(counts, dict(placed=2, placed_holes=1, placed_outside=1, already_present=2,
+                                      not_placed=1, no_support=1, unknown=1))
+        self.assertEqual([r["cell"] for r in rows], ["holes", "holes", "outside", "passage", "original", "unknown"])
+        self.assertIsNone(wall_placements([dict(events=[])], wall))
+
     def test_placement_status_is_separate_from_command_and_script_completion(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         placement = dict(item="stone_bricks", target=[3, 65, 2], before="air", after="air",
