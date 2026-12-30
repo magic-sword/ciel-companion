@@ -117,6 +117,19 @@ def decode(text, schema):
     return value
 
 
+def invalid_decision(text, schema, error):
+    """Record only a declared operation type, never generated text or arguments."""
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return dict(reason='json', operation=None)
+    do = value.get('do') if isinstance(value, dict) else None
+    kind = do.get('kind') if isinstance(do, dict) else None
+    known = [v['properties']['kind']['const'] for v in schema['properties']['do']['anyOf']]
+    reason = 'schema' if isinstance(error, jsonschema.ValidationError) else 'arguments'
+    return dict(reason=reason, operation=kind if kind in known else None)
+
+
 def early_do(text, schema):
     """生成の途中で、`do` が書き終わっていればそれを返す（`say` は後ろに続く）。"""
     at = text.find('"say"')
@@ -482,11 +495,15 @@ class WorldLoop:
             finally:
                 await stream.close()
             models.record(ROLE, models.model(ROLE), usage)
-            self.trace('model_response', seconds=round(time.monotonic() - started, 3))
+            details = getattr(usage, 'prompt_tokens_details', None)
+            self.trace('model_response', seconds=round(time.monotonic() - started, 3),
+                       prompt_tokens=getattr(usage, 'prompt_tokens', None),
+                       cached_tokens=getattr(details, 'cached_tokens', None))
             self.history.append({'role': 'assistant', 'content': text})
             try:
                 decision = decode(text, schema)
-            except (ValueError, jsonschema.ValidationError):
+            except (ValueError, jsonschema.ValidationError) as error:
+                self.trace('model_invalid', early_do=ready.done(), **invalid_decision(text, schema, error))
                 self.notes.append('決定の形が読めなかった。決まった形で一つ書き直す。')
                 if not ready.done():
                     ready.set_result(None)

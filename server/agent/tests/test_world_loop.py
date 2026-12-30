@@ -251,6 +251,34 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('決定の形が読めなかった', model.seen[1])
         self.assertIn('INVENTORY: none', model.seen[2])
 
+    def test_invalid_write_reports_the_kind_only_when_available(self):
+        text = json.dumps({'do': {'kind': 'write_skill', 'code': 'private'}, 'say': ''})
+        for coding in (True, False):
+            schema = world_loop.make_schema([], coding=coding)
+            with self.assertRaises(world_loop.jsonschema.ValidationError) as failure:
+                world_loop.decode(text, schema)
+            self.assertEqual(world_loop.invalid_decision(text, schema, failure.exception),
+                             dict(operation='write_skill' if coding else None, reason='schema'))
+
+    async def test_invalid_decisions_report_only_known_kinds_and_early_delivery(self):
+        decisions = ['not json', {'do': {'kind': 'private'}, 'say': ''},
+                     {'do': {'kind': 'wait', 'seconds': 61}, 'say': ''},
+                     {'do': {'kind': 'act', 'action': 'inventory', 'args': []}, 'say': 42},
+                     end('done')]
+        world, _, loop, _ = self.make(decisions)
+        await loop.open()
+        loop.trace = Mock()
+        loop.hear('持ち物は？')
+        self.assertEqual(await asyncio.wait_for(loop.run(), 2), 'done')
+        failures = [c.kwargs for c in loop.trace.call_args_list if c.args[0] == 'model_invalid']
+        self.assertEqual(failures, [
+            dict(reason='json', operation=None, early_do=False),
+            dict(reason='schema', operation=None, early_do=False),
+            dict(reason='arguments', operation='wait', early_do=False),
+            dict(reason='schema', operation='act', early_do=True),
+        ])
+        self.assertEqual(world.acts, [('inventory', [])])
+
     async def test_a_refused_action_is_told_back(self):
         world, model, loop, _ = self.make(['{"do": {"kind": "act", "action": "newAction", "args": []}, "say": ""}',
                                            act('collectBlocks', 'oak_log', 1), end('cannot')])
