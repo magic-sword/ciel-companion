@@ -538,8 +538,12 @@ class WorldLoop:
             try:
                 decision = decode(text, schema)
             except (ValueError, jsonschema.ValidationError) as error:
-                self.trace('model_invalid', early_do=ready.done(), **invalid_decision(text, schema, error))
-                self.notes.append('決定の形が読めなかった。決まった形で一つ書き直す。')
+                issue = invalid_decision(text, schema, error)
+                self.trace('model_invalid', early_do=ready.done(), **issue)
+                if issue['reason'] == 'arguments' and issue['operation'] in ('check', 'skill'):
+                    self.notes.append(issue['operation'] + r' の args は JSON オブジェクトを文字列にして渡す。例："args":"{\"key\":1}"。キーと値は選んだ操作に合わせる。')
+                else:
+                    self.notes.append('決定の形が読めなかった。決まった形で一つ書き直す。')
                 if not ready.done():
                     ready.set_result(None)
                 return ''

@@ -251,6 +251,18 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('決定の形が読めなかった', model.seen[1])
         self.assertIn('INVENTORY: none', model.seen[2])
 
+    async def test_bad_check_arguments_get_format_feedback_before_retry(self):
+        for bad in ('[1]', '{broken'):
+            invalid = check('stone', 1)
+            invalid['do']['args'] = bad
+            world, model, loop, _ = self.make([invalid, check('stone', 1), end('done')])
+            await loop.open()
+            loop.hear('持ち物は？')
+            self.assertEqual(await asyncio.wait_for(loop.run(), 2), 'done')
+            self.assertIn('check の args', model.seen[1])
+            self.assertIn(r'"args":"{\"key\":1}"', model.seen[1])
+            self.assertEqual(world.checks, [('inventory_at_least', {'item': 'stone', 'count': 1})])
+
     def test_invalid_write_reports_the_kind_only_when_available(self):
         text = json.dumps({'do': {'kind': 'write_skill', 'code': 'private'}, 'say': ''})
         for coding in (True, False):

@@ -2,6 +2,15 @@
 
 > 責務：Minecraftの行動・依頼受付・対象指定の実測条件、結果、残課題、生データ。
 
+## 設置の判定項目を示した比較
+
+P55。専用研究ワールド、`8d2cdb9`、source d149ca6592、suite 3e3377d831、smoke-loop-blocked-1798649143622726005、complete。P54と同じ条件で compact と status を各1回。固定実行の結果を照合。status はこの時だけ技から読める ok と placement.status の説明を115文字追加した。共有8094は開始時GPU。途中の負荷やCPU切替は未計測。SSE終了時に ClosedResourceError 警告あり。
+
+- compact は32.374秒で不進行。技を書き直して実行し、梁の同じ3座標で再び失敗。判定項目は使わず完了を返した。
+- status は32.254秒で不進行。trace.jsonl 52〜124行目に check の model_invalid が8件。全件 arguments、early_do は false。固定実行後の有効な判断は0件。技の成否判定を改善できたかは未確認。
+
+両方4/7、通路・土台を維持。check の args は文字列の中身が JSON オブジェクトのときに受理する。引数自体を記録しないため、構文や型のどこを誤ったかは特定できない。説明の追加がエラーを引き起こしたかも未確定。保存例の注釈記号の推定はP54と同じ方法で双方0。
+
 ## 門の設置記録を短くした比較
 
 P54。専用研究ワールド、`d870914`、source 4c4696e060、suite 3e3377d831、smoke-loop-blocked-1798648716818422122、complete。P53と同じ[再開課題](../games/minecraft/minecraft-benchmark-ja.md)、seed 7113、practical-v1、空の作業場、学習なし、同じ操作制限。共有8094、開始時GPU。途中の負荷やCPU切替は未計測。SSE終了時に ClosedResourceError 警告あり。各1回。技の版、初期状態、配置、予算、固定実行の7件と残数3個の一致を確認した。
