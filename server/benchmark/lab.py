@@ -73,7 +73,7 @@ def study_tasks(tasks):
     result += [birch, dict(birch, id='lab_recipe_query', modes=['world'], recipe_query=True,
                            budget={'seconds': 60}, prompt='')]
     query = result[-1]
-    for name, task in [('oak', axes), ('birch', birch)]:
+    for name, task in [('oak', axes), ('birch', birch), ('supplied', supplied)]:
         result.append(dict(task, id='lab_replay_two_axes_' + name, replay='craft_wooden_axe',
                            replay_args={'count': 2}, prompt=''))
     result.append(dict(query, id='lab_search_range', search_range=True))

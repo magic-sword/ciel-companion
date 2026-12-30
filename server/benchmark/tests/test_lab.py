@@ -31,6 +31,9 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(a | dict(id=b['id'], inventory=b['inventory']), b)
         self.assertEqual(a['inventory'], {'oak_planks': 8})
         self.assertEqual(b['inventory'], {'oak_planks': 6, 'stick': 4})
+        replay = tasks['lab_replay_two_axes_supplied']
+        self.assertEqual(replay, b | dict(id=replay['id'], prompt='', replay='craft_wooden_axe',
+                                          replay_args={'count': 2}))
         self.assertEqual((a['forest'], a['play_tables'], a['item'], a['count']), ('none', True, 'wooden_axe', 2))
 
     def test_skill_feedback_only_changes_the_owner_message(self):
