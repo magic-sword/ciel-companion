@@ -56,6 +56,15 @@ class Workbook:
     places: dict = field(default_factory=dict)
     versions: dict = field(default_factory=dict)   # path → 読んだ版（新しく作るときは None）
     available: bool = False
+    sources: dict[str, str] = field(default_factory=dict, repr=False)  # skill path → current source, never in render
+
+
+@dataclass
+class SkillChange:
+    """Keep the pre-edit source through consecutive repairs until a run returns normally."""
+    original: str
+    version: str
+    failed: bool = False
 
 
 def parse_knowledge(text: str) -> list[Item]:
@@ -165,6 +174,7 @@ async def load(world, *, skills=True) -> Workbook:
         r = await world.workspace_read(path)
         when, args = skill_info(r.get('content') or '')
         book.skills.append(Skill(name, when, args, path))
+        book.sources[path] = r.get('content') or ''
         book.versions[path] = r.get('version')
     return book
 

@@ -17,12 +17,13 @@ class ReviewTests(unittest.TestCase):
         rows = [dict(kind="skill_written", base_version="a"*64, version="b"*64, code="private"),
                 dict(kind="skill", run_id=7, version="b"*64),
                 dict(kind="world_event", event=dict(kind="skill_done", run_id=7, version="b"*64, ok=True)),
+                dict(kind="skill_restored", base_version="b"*64, version="a"*64, ok=True),
                 dict(kind="skill_read", version="private", examples=2)]
         (self.root / "trace.jsonl").write_text("\n".join(json.dumps(dict(row, t=i)) for i, row in enumerate(rows)))
         events = export(self.root)["rounds"][0]["events"]
         self.assertEqual(events[0]["base_version"], "a"*64)
         self.assertEqual(events[-1]["examples"], 2)
-        self.assertEqual([e.get("version") for e in events], ["b"*64]*3 + [None])
+        self.assertEqual([e.get("version") for e in events], ["b"*64]*3 + ["a"*64, None])
         self.assertNotIn("private", json.dumps(events))
 
     def test_fixed_example_and_action_generation_are_separate_from_choice_count(self):

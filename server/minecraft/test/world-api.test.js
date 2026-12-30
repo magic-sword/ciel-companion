@@ -724,6 +724,7 @@ test('a failing skill reports its line, and stop ends a running skill', async ()
     const [failed] = await events(w, 'skill_done');
     assert.equal(failed.ok, false);
     assert.equal(failed.line, 3);
+    assert.equal(failed.error_kind, 'exception');
     await w.call('PUT', '/workspace/game/skills/forever.js', { content: 'async function main() {\n  while (true) await sleep(100);\n}', base_version: null });
     await w.call('POST', '/run', { skill: 'forever' });
     assert.equal((await w.call('GET', '/observe')).json.skill_running, 'forever');
@@ -731,6 +732,7 @@ test('a failing skill reports its line, and stop ends a running skill', async ()
     const done = await events(w, 'skill_done');
     assert.equal(done.at(-1).skill, 'forever');
     assert.equal(done.at(-1).cancelled, true);
+    assert.equal(done.at(-1).error_kind, undefined);
   } finally { w.close(); }
 });
 

@@ -43,5 +43,5 @@ try {
   try { out = result === undefined ? null : JSON.parse(JSON.stringify(result)); } catch { out = String(result); }
   parentPort.postMessage({ done: true, ok: true, result: out });
 } catch (e) {
-  parentPort.postMessage({ done: true, ok: false, error: String(e?.message ?? e).slice(0, 500), line: line(e) });
+  parentPort.postMessage({ done: true, ok: false, error_kind: 'exception', error: String(e?.message ?? e).slice(0, 500), line: line(e) });
 }

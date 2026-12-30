@@ -359,6 +359,7 @@ class WorldLoop:
         self.partial_edits = partial_edits
         self.edit_source = None
         self.skill_examples = deque(maxlen=12)
+        self.skill_changes: dict[str, world_workspace.SkillChange] = {}
         self.running_skill = None    # 走っている技の (run_id, 名前)
 
     async def open(self):
@@ -366,6 +367,7 @@ class WorldLoop:
         if not joined:
             raise RuntimeError('world_busy')
         self.skill_examples.clear()
+        self.skill_changes.clear()
         self.owner = joined.get('owner')
         reusable = joined.get('reusable_actions')
         self.reusable_actions = reusable if isinstance(reusable, list) else []
@@ -436,6 +438,13 @@ class WorldLoop:
             if e.get('kind') == 'action_done' and e.get('action_id') == self.running:
                 self.running = None
             if e.get('kind') == 'skill_done' and self.running_skill and e.get('run_id') == self.running_skill[0]:
+                name = self.running_skill[1]
+                change = self.skill_changes.get(name)
+                if change and e.get('skill') == name and change.version == e.get('version'):
+                    if e.get('ok') is True:
+                        del self.skill_changes[name]
+                    elif e.get('ok') is False and e.get('error_kind') == 'exception' and not e.get('cancelled'):
+                        change.failed = True
                 example = skill_example(e)
                 if example and e.get('skill') == self.running_skill[1]:
                     self.skill_examples.append((e['skill'], e['version'], example))
@@ -656,6 +665,7 @@ class WorldLoop:
                     if skill == name and version == r.get('version')][-3:]
         self.trace('skill_read', name=name, version=r.get('version'), examples=len(examples))
         code = r.get('content')
+        self.book.sources[path] = code or ''
         self.edit_source = (name, r['version'], code) if code and r.get('version') and self.partial_edits and self.coding else None
         self._reschema()
         self.notes.append(f'技「{name}」の中身（行番号つき）：\n' + '\n'.join(f'{n:>3}| {line}' for n, line in enumerate(
@@ -703,7 +713,15 @@ class WorldLoop:
             self.book.skills.append(world_workspace.Skill(name, when, args, path))
         else:
             skill.when, skill.args = when, args
-        self.book.versions[path] = r.get('version')
+        version = r.get('version')
+        if version != base:
+            previous = self.skill_changes.pop(name, None)
+            original = (previous.original if previous and previous.version == base
+                        else self.book.sources.get(path))
+            if base and version and original and original != code:
+                self.skill_changes[name] = world_workspace.SkillChange(original, version)
+        self.book.sources[path] = code
+        self.book.versions[path] = version
         self._reschema()
         self.notes.append(f'技「{name}」を{"直した" if old else "書いた"}。skill で名前と引数（JSON）を渡すと動く。')
 
@@ -787,6 +805,24 @@ class WorldLoop:
             return await self.run()
         return result
 
+    async def _restore_failed_skills(self):
+        # Never undo a concurrent writer. The world archives the rejected revision on PUT.
+        for name, change in list(self.skill_changes.items()):
+            if not change.failed:
+                continue
+            try:
+                status, result = await self.world.workspace_write(
+                    world_workspace.skill_path(name), change.original, change.version)
+            except Exception as exc:
+                self.trace('skill_restored', name=name, base_version=change.version, ok=False,
+                           error=type(exc).__name__)
+                continue
+            self.trace('skill_restored', name=name, base_version=change.version, ok=status == 200,
+                       version=result.get('version') if status == 200 else None,
+                       error=None if status == 200 else status)
+            if status in (200, 409):
+                del self.skill_changes[name]
+
     async def reflect(self, *, reserve_decisions=0):
         """区切りの振り返り。作業場と思い出を書き、会話の履歴を捨てて作業場から始め直す。
         遊びの実験で判断数の上限に達したときだけ、指定があれば直近の履歴を残す。
@@ -828,6 +864,7 @@ class WorldLoop:
             await world_workspace.save(self.world, self.book, merged, evidence=[])
             self.trace('play_memos', added=merged.added, conflicts=len(merged.conflicts))
             self.memos.clear()
+        await self._restore_failed_skills()
         self.notes = []
         if reserve_decisions > 0 and not self.reflect_requested and self.policy.inline and not self.inbox:
             # Keep the next round's prefix stable: each decision adds an observation and a reply.
@@ -846,6 +883,11 @@ class WorldLoop:
     async def close(self):
         try:
             await self.world.stop()
-            await self.world.leave()
+            try:
+                if self.running_skill and self.running_skill[1] in self.skill_changes:
+                    await self._drain()
+            finally:
+                await self._restore_failed_skills()
+                await self.world.leave()
         finally:
             await self.world.close()

@@ -174,6 +174,69 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         await loop.open()
         self.assertFalse(loop.skill_examples)
 
+    async def changed_skill(self):
+        path = ws.skill_path('try_it')
+        events = []
+        world, _, loop = self.make([], files={path: 'original'}, learn=False, partial_edits=True,
+                                   trace=lambda k, **d: events.append((k, d)))
+        await loop.open()
+        await loop._write_skill(dict(name='try_it', code='bad()'))
+        return world, loop, path, events
+
+    def finished(self, loop, **outcome):
+        loop.running_skill = (7, 'try_it')
+        version = outcome.pop('version', loop.book.versions[ws.skill_path('try_it')])
+        loop.world.push('skill_done', run_id=7, skill='try_it', version=version, **outcome)
+
+    async def test_exception_allows_repair_then_restores_original_across_failed_rewrites(self):
+        world, loop, path, events = await self.changed_skill()
+        for i in range(2):
+            self.finished(loop, ok=False, error_kind='exception', error='bad')
+            await loop._drain()
+            await loop._read_skill('try_it')
+            self.assertIn('bad', world.files[path])
+            if not i:
+                await loop._do(dict(kind='edit_skill', name='try_it', edits=[dict(start=3, end=3, code='bad2()')]))
+        await loop.reflect()
+        self.assertEqual(world.files[path], 'original')
+        self.assertEqual(loop.book.sources[path], 'original')
+        await loop.close()
+        self.assertEqual([v['ok'] for k, v in events if k == 'skill_restored'], [True])
+
+    async def test_exit_drains_exception_and_respects_other_writers(self):
+        for conflict in (True, False):
+            world, loop, path, events = await self.changed_skill()
+            self.finished(loop, ok=False, error_kind='exception')
+            if conflict:
+                world.files[path] = 'external'
+            await loop.close()
+            self.assertEqual(world.files[path], 'external' if conflict else 'original')
+            self.assertEqual([v['ok'] for k, v in events if k == 'skill_restored'], [not conflict])
+
+    async def test_only_a_matching_script_exception_triggers_restore(self):
+        for event in (dict(ok=True, result='材料不足'), dict(ok=False, cancelled=True),
+                      dict(ok=False, error='timeout'), dict(ok=False, error_kind='exception', version='old')):
+            world, loop, path, events = await self.changed_skill()
+            self.finished(loop, **event)
+            await loop._drain()
+            await loop.reflect()
+            self.assertIn('bad()', world.files[path])
+            self.assertFalse(any(k == 'skill_restored' for k, _ in events))
+
+    async def test_repaired_skill_is_kept_and_becomes_the_next_fallback(self):
+        world, loop, path, events = await self.changed_skill()
+        self.finished(loop, ok=False, error_kind='exception')
+        await loop._drain()
+        await loop._write_skill(dict(name='try_it', code='fixed()'))
+        self.finished(loop, ok=True)
+        await loop._drain()
+        await loop.reflect()
+        self.assertIn('fixed()', world.files[path])
+        await loop._write_skill(dict(name='try_it', code='broken()'))
+        self.finished(loop, ok=False, error_kind='exception')
+        await loop.close()
+        self.assertIn('fixed()', world.files[path])
+
     async def test_partial_edit_only_after_read_and_only_on_the_read_version(self):
         path = ws.skill_path('try_it')
         original = ws.skill_code('用途', [], 'async function main() {\n  return 1;\n}')

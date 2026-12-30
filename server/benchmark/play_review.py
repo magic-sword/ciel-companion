@@ -57,7 +57,7 @@ def review(trace: Path):
                 skill_operations.clear()
                 if not isinstance(e.get("immediate_dig"), bool):
                     continue
-            elif kind not in {"play", "sample_ready", "decision", "world_continued", "world_already_done", "round_carry", "skill", "skill_read", "skill_written", "world_refused",
+            elif kind not in {"play", "sample_ready", "decision", "world_continued", "world_already_done", "round_carry", "skill", "skill_read", "skill_written", "skill_restored", "world_refused",
                             "reflect", "reflect_timeout", "reflect_unreadable"}:
                 continue
             if kind == "play" or not rounds:
@@ -123,7 +123,7 @@ def review(trace: Path):
                 event["partial"] = e["partial"]
             if kind == "skill_read" and type(e.get("examples")) is int:
                 event["examples"] = e["examples"]
-            if kind in {"skill", "skill_done", "skill_read", "skill_written", "sample_ready"}:
+            if kind in {"skill", "skill_done", "skill_read", "skill_written", "skill_restored", "sample_ready"}:
                 source = result if kind == "skill_done" else e
                 for key in ("version", "base_version"):
                     value = source.get(key)
