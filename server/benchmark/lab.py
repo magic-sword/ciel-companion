@@ -33,6 +33,12 @@ def study_tasks(tasks):
                        deep=True, play_tables=True, forest='none', inventory={'oak_log': 1},
                        milestones=['oak_log', 'oak_planks'], item='stick', count=4,
                        budget={'seconds': 60}, prompt=''))
+    for case, inventory in [('short', dict(furnace=1, raw_iron=3, oak_planks=1, oak_log=1, stone_pickaxe=1)),
+                            ('loaded', dict(raw_iron=1))]:
+        result.append(dict(id='lab_furnace_' + case, modes=['world'], furnace_probe=case,
+                           deep=True, play_tables=True, forest='none', inventory=inventory,
+                           milestones=['raw_iron', 'furnace', 'oak_planks', 'coal'], item='iron_ingot',
+                           count=inventory['raw_iron'], budget={'seconds': 120}, prompt=''))
     result.append(dict(id='lab_production_reuse', modes=['world'], production_reuse=True,
                        deep=True, play_tables=True, forest='none',
                        inventory={'cobblestone': 8, 'raw_iron': 2, 'coal': 2},
@@ -166,7 +172,7 @@ def study_tasks(tasks):
 def validate_lab(args, tasks):
     lab = [task['id'].startswith('lab_') for task in tasks]
     if any(lab) and args.mode == 'world':
-        if not all((t.get('collect_block') or t.get('production_reuse') or t.get('craft_results') or t.get('recipe_query')) and t['id'].startswith('lab_') for t in tasks) or args.seed != [7101]:
+        if not all((t.get('collect_block') or t.get('production_reuse') or t.get('furnace_probe') or t.get('craft_results') or t.get('recipe_query')) and t['id'].startswith('lab_') for t in tasks) or args.seed != [7101]:
             raise ValueError('Scripted world trials require layout 7101')
         if args.workspace or args.save_workspace:
             raise ValueError('Scripted trials do not use a workspace')

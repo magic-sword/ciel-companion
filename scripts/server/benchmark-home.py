@@ -229,7 +229,7 @@ print('Trial inference API:',json.dumps({'model':trial_model,'n_ctx':props['defa
     scripted = False
     if mode == 'world' and any(lab):
         probes = {t['id'] for t in load_tasks() if t.get('collect_block')}
-        fixed = {t['id'] for t in load_tasks() if t.get('production_reuse') or t.get('craft_results') or t.get('recipe_query')}
+        fixed = {t['id'] for t in load_tasks() if t.get('production_reuse') or t.get('furnace_probe') or t.get('craft_results') or t.get('recipe_query')}
         scripted = set(selected_tasks) <= (probes | fixed) and list(seeds) == [7101]
     if immediate_dig:
         if not scripted or not set(selected_tasks) <= probes:

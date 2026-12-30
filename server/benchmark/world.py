@@ -278,6 +278,12 @@ class World:
                 self._write(f'setblock {x} {y} {z} minecraft:crafting_table')
                 if not self._matches(cell, 'crafting_table'):
                     raise RuntimeError('Fixture workbench placement failed')
+        self.furnace_probe = task.get('furnace_probe') if study and deep else None
+        if self.furnace_probe == 'loaded':
+            self._write('setblock 2 64 0 minecraft:furnace')
+            self._write('item replace block 2 64 0 container.1 with minecraft:coal 1')
+            if not self.scalar('execute if data block 2 64 0 Items[{Slot:1b,id:"minecraft:coal"}]', success=True):
+                raise RuntimeError('Missing fuel in test furnace')
         if self.wall:
             for x, y, z in self.wall['original']:
                 self._write(f'setblock {x} {y} {z} minecraft:stone_bricks')
@@ -425,6 +431,11 @@ class World:
             if not self.scalar('execute if entity Bench_Owner', success=True):
                 raise RuntimeError('Fixture owner disconnected')
             result['target_position'] = [self.scalar(f'data get entity Bench_Owner Pos[{i}] 1000') / 1000 for i in range(3)]
+        if getattr(self, 'furnace_probe', None):
+            result['furnace_drops'] = self.scalar(
+                'execute if entity @e[type=item,x=0,y=64,z=0,distance=..16,nbt={Item:{id:"minecraft:furnace"}}]')
+            if self.furnace_probe == 'loaded':
+                result['fixed_furnace'] = self._matches((2, 64, 0), 'furnace')
         if getattr(self, 'iron_probe', False):
             result['first_iron_intact'] = self._matches((12, 63, -16), 'iron_ore')
             result['first_iron_drops'] = self.scalar(
@@ -478,6 +489,13 @@ def achieved(task, initial, current):
     if task.get('farm') or task.get('house'):
         return bool(current.get('goal_blocks')) and all(current['goal_blocks'])
     item = task['item']
+    if task.get('furnace_probe'):
+        if current.get('furnace_drops') != 0:
+            return False
+        if task['furnace_probe'] == 'short' and current['inventory'].get('furnace') != 1:
+            return False
+        if task['furnace_probe'] == 'loaded' and not current.get('fixed_furnace'):
+            return False
     if task.get('return_to_start') and math.dist(initial['position'], current['position']) > 1:
         return False
     return current['inventory'].get(item, 0) - initial['inventory'].get(item, 0) >= task['count']

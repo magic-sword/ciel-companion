@@ -260,6 +260,29 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, 'oak_planks'):
                 await driver._play(task)
 
+    async def test_furnace_shortage_and_preloaded_station(self):
+        from server.benchmark.world import achieved
+        tasks = {t['id']: t for t in load_tasks()}
+        args = SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101])
+        for case in ('short', 'loaded'):
+            task = tasks['lab_furnace_' + case]
+            validate_lab(args, [task])
+            driver = WorldDriver('test', Mock())
+            initial = dict(inventory=task['inventory'])
+            driver.call = AsyncMock(side_effect=[(200, initial), (200, dict(result=True)), (200, initial)])
+            driver.act = AsyncMock(return_value=dict(output='you need 2.'))
+            await driver._play(task)
+            smelt = f'!smeltItem("raw_iron", {task["count"]})'
+            expected = [smelt, '!craftRecipe("oak_planks", 1)', smelt] if case == 'short' else [smelt]
+            self.assertEqual([c.args[0] for c in driver.act.await_args_list], expected)
+            final = dict(inventory=dict(iron_ingot=task['count'], furnace=int(case == 'short')),
+                         fixed_furnace=case == 'loaded', furnace_drops=0)
+            self.assertTrue(achieved(task, initial, final))
+            self.assertFalse(achieved(task, initial, dict(final, furnace_drops=1)))
+            final['fixed_furnace'] = False
+            final['inventory']['furnace'] = 0
+            self.assertFalse(achieved(task, initial, final))
+
     async def test_production_reuse_checks_identity_and_fresh_smelt(self):
         task = next(t for t in load_tasks() if t['id'] == 'lab_production_reuse')
         args = SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101])
