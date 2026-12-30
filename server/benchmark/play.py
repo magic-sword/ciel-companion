@@ -81,7 +81,7 @@ def save_workspace(name: str, *, live: Path = LIVE, snapshots: Path = SNAPSHOTS)
     if target.exists():
         raise ValueError(f'Saved workspace {name} already exists')
     shutil.copytree(live, target)
-    return {'name': name, 'sha256': digest(target)}
+    return {'name': name, 'sha256': digest(target), 'game_sha256': digest(target, game_only=True)}
 
 
 def summary(root: Path) -> dict:

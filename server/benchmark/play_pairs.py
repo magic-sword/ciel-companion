@@ -13,6 +13,8 @@ import json
 from pathlib import Path
 from statistics import median
 
+from .play_review import mining_evidence, review
+
 
 def read(path):
     return json.loads(path.read_text(encoding='utf8'))
@@ -70,7 +72,11 @@ def arm(roots, expected, workspace, *, scope='game'):
                 raise ValueError(f'Unexpected workspace: {key}')
             hashes.add(t['workspace']['sha256'])
             trace = root / f'{key[0]}-s{key[1]}-r{key[2]}' / 'trace.jsonl'
-            trials[key] = (t, counts(trace))
+            stats = counts(trace)
+            if t['task'].startswith('lab_transfer_'):
+                stats['completion_observed'] = t.get('completion_observed')
+                stats.update(mining_evidence(review(trace), t))
+            trials[key] = (t, stats)
     if len(hashes) != 1 or not trials:
         raise ValueError('Expected a single fixed workspace across trials')
     return trials, hashes.pop()
@@ -105,9 +111,14 @@ def compare(empty, restored, play, *, frozen_snapshot=None):
             expected[key] = evaluation[key]
     b, empty_hash = arm(empty, expected, 'empty')
     c, game_hash = arm(restored, expected, saved['name'])
+    expected_game = saved.get('game_sha256')
     if frozen_snapshot is not None:
-        if empty_hash != hashlib.sha256(b'').hexdigest() or game_hash != digest(frozen_snapshot, game_only=True):
-            raise ValueError('Evaluation workspaces do not match the frozen snapshot or empty baseline')
+        frozen_game = digest(frozen_snapshot, game_only=True)
+        if expected_game is not None and expected_game != frozen_game:
+            raise ValueError('Frozen snapshot game hash disagrees with the play report')
+        expected_game = frozen_game
+    if empty_hash != hashlib.sha256(b'').hexdigest() or (expected_game is not None and game_hash != expected_game):
+        raise ValueError('Evaluation workspaces do not match the saved game or empty baseline')
     pairs = []
     for key, left, lc, right, rc in matched_trials(b, c):
         outcome = ''.join(label for label, trial in [('B', left), ('C', right)]
@@ -123,6 +134,10 @@ def compare(empty, restored, play, *, frozen_snapshot=None):
     play_counts = counts(play / 'trace.jsonl')
     warnings = [flag for flag in ('underground', 'obtain_hint')
                 if play_counts[flag] or any(p[k][flag] for p in pairs for k in ('B', 'C'))]
+    if game_hash == empty_hash:
+        warnings.append('identical_game_workspaces')
+    if expected_game is None:
+        warnings.append('unverified_game_hash')
     return dict(condition=expected, play_condition=condition(m), snapshot=saved, game_hash=game_hash, empty_hash=empty_hash,
                 play_counts=play_counts, warnings=warnings,
                 pairs=pairs, summary=summarize(pairs))

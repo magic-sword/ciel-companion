@@ -76,7 +76,10 @@ class WorkspaceCopies(unittest.TestCase):
 
     def test_a_saved_workspace_is_never_overwritten(self):
         play.place_workspace('played', live=self.live, snapshots=self.snaps)
-        play.save_workspace('again', live=self.live, snapshots=self.snaps)
+        saved = play.save_workspace('again', live=self.live, snapshots=self.snaps)
+        restored = play.place_workspace('again', 'game', live=self.live, snapshots=self.snaps)
+        self.assertNotEqual(saved['sha256'], saved['game_sha256'])
+        self.assertEqual(saved['game_sha256'], restored['sha256'])
         with self.assertRaises(ValueError):
             play.save_workspace('again', live=self.live, snapshots=self.snaps)
 

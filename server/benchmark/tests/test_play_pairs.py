@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -33,7 +34,8 @@ class PairedStudy(unittest.TestCase):
             trial = dict(task='task', seed=1, repeat=0, status='passed', reason='verified',
                          time_to_goal_seconds=elapsed, progress={'target': 1}, fixture_sha256='task',
                          fixture={'trees': []}, initial={'inventory': {}}, budget={'seconds': 90},
-                         workspace={'name': name, 'scope': 'game', 'sha256': name})
+                         workspace={'name': name, 'scope': 'game',
+                                    'sha256': hashlib.sha256(b'').hexdigest() if name == 'empty' else name})
             self.right = {'manifest': manifest, 'trials': [trial]}
             self.save(root, self.right)
 
@@ -78,10 +80,60 @@ class PairedStudy(unittest.TestCase):
 
     def test_time_and_action_count_can_move_in_opposite_directions(self):
         report = compare([self.b], [self.c], self.play)
-        self.assertEqual(report['warnings'], ['underground'])
+        self.assertEqual(report['warnings'], ['underground', 'unverified_game_hash'])
         stats = report['summary']
         self.assertEqual(stats['median_seconds_change'], -1)
         self.assertEqual(stats['median_actions_change'], 1)
+
+    def test_saved_game_hash_and_empty_baseline_are_checked_even_on_same_version(self):
+        from server.benchmark.play_pairs import read
+        play = read(self.play / 'report.json')
+        play['manifest']['workspace']['saved']['game_sha256'] = 'played'
+        self.save(self.play, play)
+        self.assertEqual(compare([self.b], [self.c], self.play)['warnings'], ['underground'])
+        for root in (self.b, self.c):
+            original = read(root / 'report.json')
+            changed = read(root / 'report.json')
+            changed['trials'][0]['workspace']['sha256'] = 'unexpected'
+            self.save(root, changed)
+            with self.assertRaisesRegex(ValueError, 'workspaces'):
+                compare([self.b], [self.c], self.play)
+            self.save(root, original)
+
+    def test_empty_saved_game_is_a_repeat_control(self):
+        from server.benchmark.play_pairs import read
+        play = read(self.play / 'report.json')
+        empty_hash = hashlib.sha256(b'').hexdigest()
+        play['manifest']['workspace']['saved']['game_sha256'] = empty_hash
+        self.save(self.play, play)
+        self.right['trials'][0]['workspace']['sha256'] = empty_hash
+        self.save(self.c, self.right)
+        result = compare([self.b], [self.c], self.play)
+        self.assertEqual(result['warnings'], ['underground', 'identical_game_workspaces'])
+        self.assertEqual(result['summary']['outcomes'], {'BC': 1})
+
+    def test_paired_mining_reports_inventory_at_first_attempt_even_if_both_succeed(self):
+        from server.benchmark.play_pairs import read
+        for root, prepared in ((self.b, False), (self.c, True)):
+            report = read(root / 'report.json')
+            report['trials'][0].update(task='lab_transfer_gold', completion_observed=False,
+                                       fixture={'ores': [['gold_ore', 1, 63, 2]]})
+            self.save(root, report)
+            folder = root / 'lab_transfer_gold-s1-r0'
+            folder.mkdir()
+            decision = dict(phase='execution', t=1, kind='decision',
+                            do=dict(kind='act', action='collectBlocks', args=['gold_ore', 1]),
+                            inventory_before={'iron_pickaxe': int(prepared)})
+            (folder / 'trace.jsonl').write_text(json.dumps(decision), encoding='utf8')
+        pair, = compare([self.b], [self.c], self.play)['pairs']
+        self.assertEqual(pair['outcome'], 'BC')
+        self.assertFalse(pair['B']['first_ore_attempt']['prepared'])
+        self.assertTrue(pair['C']['first_ore_attempt']['prepared'])
+        self.assertFalse(pair['C']['completion_observed'])
+        (folder / 'trace.jsonl').write_text('{"kind":"other","t":1}', encoding='utf8')
+        pair, = compare([self.b], [self.c], self.play)['pairs']
+        self.assertNotIn('first_ore_attempt', pair['C'])
+        self.assertFalse(pair['C']['completion_observed'])
 
     def test_failure_is_paired_but_not_timed(self):
         self.right['trials'][0].update(status='failed', time_to_goal_seconds=None)
