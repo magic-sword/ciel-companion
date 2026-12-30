@@ -2,13 +2,24 @@
 import json
 
 
-def describe(seen):
-    """観測を短い事実の文にする（JSONの記録のまま渡さない）。"""
+def observation_summary(seen):
     if isinstance(seen, dict) and seen.get('connected') is not False:
         summary = seen.get('summary')
         if isinstance(summary, str) and summary.strip():
             return summary
-    return describe_spatial_observation(seen)
+
+
+def decision_evidence(seen):
+    """Keep only counts rendered by the spatial observation, before inference."""
+    if not isinstance(seen, dict) or not seen.get('connected') or observation_summary(seen):
+        return {}
+    inventory = seen.get('inventory')
+    return {'inventory_before': dict(inventory)} if isinstance(inventory, dict) else {}
+
+
+def describe(seen):
+    """観測を短い事実の文にする（JSONの記録のまま渡さない）。"""
+    return observation_summary(seen) or describe_spatial_observation(seen)
 
 
 def describe_spatial_observation(seen):

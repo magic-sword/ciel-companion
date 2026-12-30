@@ -279,6 +279,20 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         ])
         self.assertEqual(world.acts, [('inventory', [])])
 
+    async def test_decision_inventory_matches_the_visible_observation(self):
+        for summary in ('', 'game summary'):
+            world, model, loop, _ = self.make([end('done')])
+            seen = await world.observe()
+            seen.update(inventory={'oak_planks': 8}, summary=summary)
+            world.observe = AsyncMock(return_value=seen)
+            await loop.open()
+            loop.trace = Mock()
+            loop.hear('確認')
+            await loop.run()
+            decision, = [c.kwargs for c in loop.trace.call_args_list if c.args[0] == 'decision']
+            self.assertEqual('oak_planks 8' in model.seen[0], not summary)
+            self.assertEqual(decision.get('inventory_before'), None if summary else {'oak_planks': 8})
+
     async def test_a_refused_action_is_told_back(self):
         world, model, loop, _ = self.make(['{"do": {"kind": "act", "action": "newAction", "args": []}, "say": ""}',
                                            act('collectBlocks', 'oak_log', 1), end('cannot')])

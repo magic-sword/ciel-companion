@@ -25,6 +25,14 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await hidden.observe(), {'inventory': {'stone': 1}})
         self.assertIn('surroundings', await drop_trial_client(Client, False)().observe())
 
+    def test_allocate_axes_keeps_goal_and_total_materials_constant(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        a, b = (tasks['lab_allocate_axe' + suffix] for suffix in ('', '_supplied'))
+        self.assertEqual(a | dict(id=b['id'], inventory=b['inventory']), b)
+        self.assertEqual(a['inventory'], {'oak_planks': 8})
+        self.assertEqual(b['inventory'], {'oak_planks': 6, 'stick': 4})
+        self.assertEqual((a['forest'], a['play_tables'], a['item'], a['count']), ('none', True, 'wooden_axe', 2))
+
     async def test_craft_results_require_recipe_counts_and_inventory(self):
         task = next(t for t in load_tasks() if t['id'] == 'lab_craft_results')
         validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), [task])

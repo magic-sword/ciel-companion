@@ -19,7 +19,7 @@ import models
 import speech_vocabulary
 import world_workspace
 from world_play import PlayPolicy
-from world_facts import describe, event_fact
+from world_facts import decision_evidence, describe, event_fact
 
 ROLE = 'mind'
 PREDICATES = ['inventory_at_least', 'near_position', 'near_player', 'block_at', 'height_at_least', 'health_at_least']
@@ -668,6 +668,7 @@ class WorldLoop:
             seen = await self.world.observe()
             if self.playing and self.inbox:
                 return 'interrupted'
+            evidence = decision_evidence(seen)
             d, rest = await self._decide(self._message(seen))
             self.steps += 1
             self.since_reflect += 1
@@ -677,7 +678,7 @@ class WorldLoop:
             if self.playing and self.inbox:
                 await rest
                 return 'interrupted'
-            self.trace('decision', do=d)
+            self.trace('decision', do=d, **evidence)
             if self.playing:
                 self.policy.recent.append(d.get('action') or d.get('name') or d['kind'])
                 if d['kind'] == 'reflect':

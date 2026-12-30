@@ -59,6 +59,11 @@ def study_tasks(tasks):
         result.append(dict(result[-1], id='lab_drop_' + terrain + '_hidden', hide_drops=True))
     result.extend(dict(task, id='lab_' + name) for name, task in base.items()
                   if name.startswith('transfer_'))
+    for suffix, inventory in [('', {'oak_planks': 8}), ('_supplied', {'oak_planks': 6, 'stick': 4})]:
+        result.append(dict(id='lab_allocate_axe' + suffix, modes=['loop'], play_tables=True,
+                           forest='none', inventory=inventory, milestones=['oak_planks', 'stick'],
+                           item='wooden_axe', count=2, budget={'seconds': 90},
+                           prompt='手持ちの材料で木の斧を2本作ってください。'))
     for label, skill, item in [('01', 'craft_wooden_pickaxe', 'wooden_pickaxe'),
                                ('03', 'make_wooden_pickaxe', 'wooden_pickaxe'),
                                ('axe', 'make_wooden_axe', 'wooden_axe')]:
