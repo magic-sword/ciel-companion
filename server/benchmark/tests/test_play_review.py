@@ -102,6 +102,22 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("wall_listed", other[0])
         self.assertNotIn("workshop_cell", other[2])
 
+    def test_workshop_reports_do_not_require_or_imply_a_final_match(self):
+        from server.benchmark.play_review import workshop_summary
+        placed = dict(kind="placement", item="glass", status="placed", workshop_cell="outside")
+        decision = dict(kind="decision", choice="placeBlockAt", wall_listed=2, floor_listed=0)
+        rows = [dict(events=[decision, placed, dict(decision, repeat_placement=True),
+                             dict(placed, status="already_present"), placed])]
+        old = workshop_summary(rows, {})
+        self.assertIsNone(old["checked_cells"])
+        self.assertIsNone(old["matching_cells"])
+        result = workshop_summary(rows, dict(final=dict(placement_checks=[dict(matches=False)])))
+        self.assertEqual(result["placed_items"], {"glass": 2})
+        self.assertEqual(result["placed_cells"], {"outside": 2})
+        self.assertEqual((result["checked_cells"], result["matching_cells"]), (1, 0))
+        self.assertEqual((result["wall_views"], result["floor_views"]), (2, 0))
+        self.assertEqual((result["followups"], result["repeated_targets"]), (1, 1))
+
     def test_placement_followup_uses_next_decision_and_only_material_coordinates(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         result = dict(kind="action_done", action_id=4, placement=dict(

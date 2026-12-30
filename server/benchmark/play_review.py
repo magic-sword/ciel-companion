@@ -317,6 +317,31 @@ def play_choices(rounds):
     }
 
 
+def workshop_summary(rounds, play):
+    """Separate reported actions across play from cells checked in the last arena."""
+    events = [event for row in rounds for event in row["events"]]
+    choices = [e for e in events if "choice" in e]
+    reports = [e for e in events if e["kind"] == "placement"]
+    placed = [e for e in reports if e.get("status") == "placed"]
+    followups = [e for e in choices if "repeat_placement" in e]
+    final = play.get("final") or {}
+    checks = final.get("placement_checks")
+    return {
+        "first_choice": choices[0]["choice"] if choices else None,
+        "material_views": sum("wall_listed" in e for e in choices),
+        "wall_views": sum(bool(e.get("wall_listed")) for e in choices),
+        "floor_views": sum(bool(e.get("floor_listed")) for e in choices),
+        "placement_status": dict(Counter(e.get("status", "unknown") for e in reports)),
+        "placed_items": dict(Counter(e.get("item") for e in placed)),
+        "placed_cells": dict(Counter(e["workshop_cell"] for e in placed)),
+        "followups": len(followups),
+        "repeated_targets": sum(e["repeat_placement"] for e in followups),
+        "final_workshop": final.get("workshop"),
+        "checked_cells": len(checks) if checks is not None else None,
+        "matching_cells": sum(c["matches"] is True for c in checks) if checks is not None else None,
+    }
+
+
 def memo_summary(rounds, play):
     """Report observed events only. Queued text can be deduplicated or capped before merge."""
     events = [event for row in rounds for event in row["events"]]
@@ -546,11 +571,14 @@ def export(root: Path):
                                   "suite_sha256", "actions", "completion", "workspace",
                                   "task_ids", "seeds", "body_blocked_actions", "play_conditions")}
     if m["mode"] == "play":
-        index["rounds"] = review(root / "trace.jsonl", workshop=m.get("task_ids") in (["lab_workshop"], ["lab_workshop_stocked"]))
+        workshop = m.get("task_ids") in (["lab_workshop"], ["lab_workshop_stocked"])
+        index["rounds"] = review(root / "trace.jsonl", workshop=workshop)
         index["direct_choices"] = play_choices(index["rounds"])
         index["activity"] = play_activity(root / "trace.jsonl", index["rounds"])
         play = m.get("play") or {}
         index["memo_summary"] = memo_summary(index["rounds"], play)
+        if workshop:
+            index["workshop_summary"] = workshop_summary(index["rounds"], play)
         index["matches_manifest"] = (
             len(index["rounds"]) == play.get("rounds") and
             sum(r["requests"] for r in index["rounds"]) == play.get("decisions"))
