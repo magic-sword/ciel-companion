@@ -154,6 +154,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 ### 自分から遊んだ作業場の効き目（段4）
 
+鉄鉱石を固定操作で掘る場合は専用helperで `world --task lab_iron_1 --task lab_iron_3 --seed 7101 --blocked-action '!obtainItem' --run-seconds 600` を実行する。研究用の谷で石のつるはしを支給し、(10.5, 64, −12.5) から鉄鉱石1個または3個の採集を1回だけ発行する。`lab_iron_ready_1` と `lab_iron_ready_3` は z=−14.5 に近づけ、採集前に装備命令を出して手持ち品を確認する。いずれも試験区画の上空から開始地点の0.25ブロック上へ移し、RCONで着地を最大3秒確認する。失敗は準備エラーにする。LLM・作業場は使わず、他の課題と混ぜない。対照試験は同じ課題に `--immediate-dig` を付けて直接掘削後の出現待ちだけを外す。設定は `world_joined.immediate_dig` で照合する。所持数で採点し、最初の鉄鉱石 (12, 63, −16) の残存とその周囲4ブロックの鉄の原石のエンティティ数をRCONで追跡する。個数の合算やIDの照合は別に行う。
+
 落下物の観測は専用helperの `loop --task lab_drop_flat --task lab_drop_flat_hidden --task lab_drop_steps --task lab_drop_steps_hidden --seed 7101 --workspace empty --workspace-scope game --actions assisted --blocked-action '!obtainItem'` で比べる。各120秒、全体600秒。石のつるはし1本、丸石6個、固定作業台、東4ブロックの同じ高さまたは2段下に丸石2個を置き、かまど1個の製作を依頼する。これらの課題だけで実行し、専用の体で `item_collecting` を無効にして参加時に照合する。接触による拾得は残る。`_hidden` は診断を残してループに渡す観測文から落下物だけを外す。かまどの取得、タグ付きの初期落下物の残存（`drop_present`）、拾得通知、採掘と移動を別々に確認する。
 
 採集時の所持数の遅れは `loop --task lab_pickup --seed 7101 --workspace empty --workspace-scope game --actions assisted --blocked-action '!obtainItem'` で調べる。専用研究ワールドで石のつるはし1本と固定作業台、丸石8個の採集からかまど1個の製作まで。practical-v1で課題120秒、全体600秒。通常の判定はかまどの取得。診断は[採集報告](../world-api-ja.md#minecraftの採集報告)の出来事を使う。
@@ -251,7 +253,7 @@ runnerのmanifestと会話側ログに個数、公開面、定義版、定義SHA
 
 専用サーバーでは転送時と試行中（ビルドから採点終了まで）に同じ排他ロックを取得し、先行runnerがいる場合も開始を拒否する。終了を待ってから転送・実行する。
 
-`lab_` 課題は専用の `ciel-research-v1`（構造物なし）に切り替える。通常課題の起動時は元の `ciel-benchmark` に戻る。岩盤直下Y59で空気になったマスだけを石に戻し、復元数を `restored_air` に残す。実験区画のX・Z各−48〜48、Y−63〜59が石であること、初期の持ち物の種類・数を毎回照合する。研究区画では `--workspace-scope game` と復元元（空は `--workspace empty`）を指定する。loopの保存は1課題・1配置・1回に限り、失敗時も別名で残す。[条件・実行順](../../project/system-redesign-ja.md#独立区画での研究の実行順)を参照。
+`lab_` 課題は専用の `ciel-research-v1`（構造物なし）に切り替える。通常課題の起動時は元の `ciel-benchmark` に戻る。岩盤直下Y59で空気になったマスだけを石に戻し、復元数を `restored_air` に残す。実験区画のX・Z各−48〜48、Y−63〜59が石であること、初期の持ち物の種類・数を毎回照合する。研究区画では初期化時の動物除去などで生じた落下物も支給前に区画内で除去し、残存ゼロを照合する。除去したエンティティ数は `fixture.removed_items`。同一区画で遊び続ける区切りでは除去しない。研究区画のloopとplayでは `--workspace-scope game` と復元元（空は `--workspace empty`）を指定する。loopの保存は1課題・1配置・1回に限り、失敗時も別名で残す。[条件・実行順](../../project/system-redesign-ja.md#独立区画での研究の実行順)を参照。
 
 コミットを固定して測る場合は `benchmark-home.py stage --committed` を使う。現在のHEADの `server` をGitから一時展開し、その内容から版情報を作る。SSH設定は手元から読み込む。指定なしの `stage` は未コミット・未追跡の対象ファイルも送る。どちらも転送先にだけある旧ファイルは消さないため、混在の疑いがあれば実行前に照合する。転送元全体とrunnerイメージ内では収録範囲が異なるため、ハッシュは同じ範囲同士で照合する。
 
