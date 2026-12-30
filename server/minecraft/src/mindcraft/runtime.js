@@ -1,5 +1,6 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
+import { craftReport } from '../world/crafting.js';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
 import { protectCraftMaterials } from '../world/craft-route.js';
@@ -353,7 +354,7 @@ export class MindcraftRunner extends BodyCommands {
     this.agent.shut_up = false;
     this.activity(c, 'executing', c.args.text);
     const bot = this.bot;
-    const before = c.collection && bot?.inventory ? inventory(bot) : null;
+    const before = (c.collection || c.craft) && bot?.inventory ? inventory(bot) : null;
     const output = await executeCommand(this.agent, c.args.text);
     const note = { output: typeof output === 'string' ? output.slice(0, 4000) : output ?? '' };
     if (c.collection) {
@@ -363,6 +364,9 @@ export class MindcraftRunner extends BodyCommands {
         const pickup = await awaitLastPickup(bot, before, note.collection, c.token.signal);
         if (pickup) note.collection.pickup = pickup;
       }
+    }
+    if (c.craft) note.craft = craftReport(c.craft, output);
+    if (c.collection || c.craft) {
       note.changed = inventoryDelta(before, bot === this.bot && bot?.inventory ? inventory(bot) : null);
     }
     return note;

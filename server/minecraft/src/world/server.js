@@ -6,7 +6,8 @@ import http from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/agent/commands/index.js';
 import { describeDrops } from './drops.js';
-import { collectionSummary, inventoryDelta } from './collection.js';
+import { craftSummary } from './crafting.js';
+import { actionSummary, collectionSummary, inventoryDelta } from './collection.js';
 import { PickupProbe } from './pickup-probe.js';
 import { EventLog } from './events.js';
 import { check, PREDICATES } from './checks.js';
@@ -51,10 +52,11 @@ export class WorldSession {
     else if (type === 'done') {
       const result = { ok: Boolean(rest.ok), ...(rest.reason ? { reason: rest.reason } : {}), ...(rest.detail ? { detail: rest.detail } : {}),
         ...(rest.note?.output !== undefined ? { output: rest.note.output } : {}) };
-      if (result.ok && rest.note?.collection) {
-        result.collection = rest.note.collection;
+      if (result.ok && (rest.note?.collection || rest.note?.craft)) {
+        if (rest.note.craft) result.craft = rest.note.craft;
+        else result.collection = rest.note.collection;
         result.changed = rest.note.changed ?? null;
-        result.summary = collectionSummary(id, result);
+        result.summary = actionSummary(id, result.craft ? craftSummary(result) : collectionSummary(result), result);
       }
       this.probe?.finish(id, result.ok);
       this.results.set(id, result);
@@ -215,7 +217,7 @@ export function createWorldApi(deps) {
         const [status, r] = await act(s, { action, args }, { inSkill: id });
         if (status === 200 && r.query) return { ok: true, output: r.output };
         if (status === 200) return note(action, args, { ok: Boolean(r.ok), output: r.output ?? '', changed: r.changed ?? inventoryDelta(before, inventory()),
-          ...(r.collection ? { collection: r.collection } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+          ...(r.craft ? { craft: r.craft } : {}), ...(r.collection ? { collection: r.collection } : {}), ...(r.reason ? { reason: r.reason } : {}) });
         return note(action, args, { ok: false, error: r.error, ...(r.detail ? { detail: r.detail } : {}) });
       },
       observe: () => deps.observe(),

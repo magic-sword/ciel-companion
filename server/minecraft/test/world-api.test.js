@@ -11,6 +11,7 @@ import { BodyCommands } from '../src/body-command.js';
 import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
+import { craftReport } from '../src/world/crafting.js';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { worldId } from '../src/world-id.js';
@@ -328,6 +329,44 @@ test('collection distinguishes tool failures, depleted blocks and incomplete evi
   }
   assert.equal(inventoryDelta(null, {}), null);
   assert.deepEqual(inventoryDelta({ torch: 1, raw_gold: 1 }, { raw_gold: 3 }), { torch: -1, raw_gold: 2 });
+});
+
+test('recipe runs are distinct from item counts and unrelated or conflicting logs', () => {
+  const report = output => craftReport(['stick', 3], output);
+  const partial = 'Not enough oak_planks to craft 3, crafted 2. You now have 8 stick.';
+  const success = 'Successfully crafted stick, you now have 12 stick.';
+  assert.equal(report(success).reported, 3);
+  assert.deepEqual(report(partial), { item: 'stick', requested: 3, reported: 2,
+    status: 'partial', reason: 'missing_materials', limiting: 'oak_planks' });
+  assert.equal(report('Crafting stick requires a crafting table.').reason, 'missing_table');
+  assert.equal(report('stick is either not an item, or it does not have a crafting recipe!').reason, 'no_recipe');
+  for (const text of [null, '', success + '\n' + partial, partial.replace('2.', '4.'), success.replaceAll('stick', 'torch')])
+    assert.equal(report(text).status, 'unknown');
+});
+
+test('blocked craft retains its evidence for a direct request, replay and skill', async () => {
+  const w = await setup({ run: async c => {
+    const output = 'You do not have the resources to craft a wooden_axe. It requires: oak_planks: 3, stick: 2.';
+    return { ok: true, note: { output, craft: craftReport(c.craft, output), changed: {} } };
+  }});
+  try {
+    await w.join();
+    const request = { action: 'craftRecipe', args: ['wooden_axe', 1], wait_ms: 2000 };
+    const { json } = await w.call('POST', '/act', request);
+    assert.equal(json.result.ok, true);
+    assert.equal(json.result.craft.reason, 'missing_materials');
+    const [event] = await events(w, 'action_done');
+    assert.match(event.summary, /製作報告 0\/1回、材料不足。持ち物の増減：なし/);
+    const replay = await w.call('POST', '/act', { ...request, reuse_action_id: json.action_id });
+    assert.equal(replay.json.reused, true);
+    assert.deepEqual(replay.json.result.craft, event.craft);
+    const content = 'async function main() { return await act("craftRecipe", "wooden_axe", 1); }';
+    await w.call('PUT', '/workspace/game/skills/axe.js', { content, base_version: null });
+    await w.call('POST', '/run', { skill: 'axe' });
+    const [done] = await events(w, 'skill_done');
+    assert.deepEqual(done.result.craft, event.craft);
+    assert.deepEqual(done.trail[0].craft, event.craft);
+  } finally { w.close(); }
 });
 
 test('command, events and skills keep pickup evidence separate from block count', async () => {

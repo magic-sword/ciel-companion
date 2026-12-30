@@ -53,10 +53,14 @@ export function awaitLastPickup(bot, before, report, signal, limitMs = 700) {
   });
 }
 
-export function collectionSummary(id, { collection: c, changed, output }) {
+export function actionSummary(id, report, { changed, output }) {
   const delta = changed === null ? '不明' : Object.entries(changed)
     .map(([name, n]) => `${name} ${n > 0 ? '+' : ''}${n}`).join('、') || 'なし';
+  return `操作 #${id}：${report}。持ち物の増減：${delta}。\n${output}`;
+}
+
+export function collectionSummary({ collection: c }) {
   const reason = c.reason === 'missing_tool' ? `、道具不足（${c.tool ?? '種類不明'}）`
     : c.reason === 'no_nearby_block' ? '、周囲に対象なし' : '';
-  return `操作 #${id}：${c.block} の採集報告 ${c.reported ?? '不明'}/${c.requested}${reason}。持ち物の増減：${delta}。\n${output}`;
+  return `${c.block} の採集報告 ${c.reported ?? '不明'}/${c.requested}${reason}`;
 }
