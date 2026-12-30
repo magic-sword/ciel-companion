@@ -101,6 +101,10 @@ Minecraftでは、固定版Mindcraftの命令をそのまま操作として出�
 - 前後とも観測でき、指定名に変われば placed、元から指定名のままなら already_present。別名のまま変化がなければ not_placed。対象と一致する支え不足の報告は reason に no_support を付ける。観測欠落や別名への変化は unknown とする。
 - 観測はボットが読み取った時点のブロック名に限る。向きや状態、操作と変化の因果関係は判定しない。設置処理に入らない中断などでは placement がない場合がある。元の出力は output に残す。最終的な建築の合否はサーバー側で確認する。
 
+技の終了時は、最後の12操作の trail とは別に、その実行中に受け取った全設置報告を `skill_done.placement_review` にまとめる。attempts は設置報告数。同じ品名と座標の直近の報告で未設置（missing）・未確認（unknown）を区別し、後から placed・already_present を確認できた回数を resolved とする。座標不明の試行は個別に数える。pending は未解消の先頭6件。設置報告がなければこの集計は付かない。
+
+未解消の報告があれば世界側が `observation_note` を付ける。シエルは直後の判断と同じ版の実行例で、技自身の戻り値や例外より先にこの観測を読む。以前の試行位置が現在の目的に必要か、設置後に壊されたか、建築全体が完成したかは判定しない。ok や復元条件は変えない。
+
 `collectBlocks` が通常終了した場合、`action_done` と待ち合わせた `/act` の result に次の情報を添える。`ok` は従来通り命令の終了を示す。拒否・中断・置換を採集数0と数えない。
 
 - `collection` は対象 block、要求数 requested、Mindcraftが報告したブロック数 reported。status は報告数が要求通りなら complete、一部なら partial、0なら none。報告数を読めない場合は reported を null にし、道具不足や対象枯渇が明示されていれば blocked、それ以外は unknown。固定版の出力行に対応し、認識できた reason と必要な tool も添える。

@@ -605,7 +605,8 @@ class LoopDriver:
     navigation_skill = 'command'
 
     def __init__(self, world_url, trace, exclude=(), diagnostics=None, drop_terrain=None, hide_drops=False,
-                 craft_items=False, partial_edits=False, **_):
+                 craft_items=False, partial_edits=False, hide_gate_note=False, **_):
+        self.hide_gate_note = hide_gate_note
         self.partial_edits = partial_edits
         self.craft_items = craft_items
         self.drop_terrain = drop_terrain
@@ -649,6 +650,8 @@ class LoopDriver:
             self.trace('game_result', id=request, name='minecraft_stop_moving', result=data.get('result'))
         elif kind == 'world_event':
             e = data['event']
+            if e.get('kind') == 'skill_done':
+                self.last_skill = e
             if e.get('kind') == 'action_done':
                 self.trace('game_task_result', id=f"world:{e['action_id']}", ok=bool(e.get('ok')), failed=not e.get('ok'),
                            reason=e.get('reason'), title=self.commands.get(e['action_id']))
@@ -666,8 +669,10 @@ class LoopDriver:
         instructions = '\n\n'.join([persona.instructions, persona.world_loop_instructions, persona.reply_frame])
         # The workspace placed for the trial (--workspace) is only read: stage 4 compares fixed copies.
         # Skills it writes during a trial stay in that trial's copy.
-        from .lab import drop_trial_client
+        from .lab import drop_trial_client, gate_trial_client
         client_type = drop_trial_client(world_loop.WorldClient, self.hide_drops) if self.drop_terrain else world_loop.WorldClient
+        if self.hide_gate_note:
+            client_type = gate_trial_client(client_type)
         client = client_type(self.url, diagnostics=self.diagnostics, craft_items=self.craft_items)
         self.loop = world_loop.WorldLoop(client, instructions, trace=self.record, learn=False,
                                          exclude=self.exclude, partial_edits=self.partial_edits)
@@ -698,11 +703,42 @@ class LoopDriver:
             self.task = asyncio.create_task(self.loop._skill(task['replay'], task.get('replay_args', {'wood': 'oak'})))
             return
         self.followup = asyncio.Event()
-        if task.get('sample_skill'):
+        if 'gate_note' in task:
+            self.task = asyncio.create_task(self._gate_trial(task))
+        elif task.get('sample_skill'):
             self.task = asyncio.create_task(self._reread_trial(task))
         else:
             self.loop.hear(task['prompt'])
             self.task = asyncio.create_task(self._run())
+
+    async def _gate_trial(self, task):
+        # Reproduce the first P52 gate script inside the task clock, with no model calls.
+        revision = 'e0cb7066e4a69a62cedba973cdb3eff1ef672e5bd63ebc8373d1d2c81030dfd0'
+        script = json.loads((Path(__file__).parent / 'gate_p52.json').read_text(encoding='utf8'))
+        name = script['name']
+        if self.loop.learn or self.loop.book.skills:
+            raise ValueError('Gate recovery needs a fresh workspace')
+        await self.loop._write_skill(script)
+        if self.loop.book.versions.get(f'game/skills/{name}.js') != revision:
+            raise ValueError('Unexpected gate script version')
+        self.loop.notes.clear()
+        self.last_skill = {}
+        await self.loop._skill(name, {})
+        if not self.loop.skill_examples:
+            raise ValueError('Missing gate execution')
+        skill, version, sample = self.loop.skill_examples[-1]
+        placements = [step.get('placement', {}) for step in self.last_skill.get('trail', [])]
+        if ([p.get('status') for p in placements] != ['placed'] * 4 + ['not_placed'] * 3
+                or any(p.get('reason') != 'no_support' for p in placements[4:])
+                or self.last_skill.get('placement_review', {}).get('missing') != 3
+                or sample.get('reported') != '門の建設完了'
+                or (skill, version) != (name, revision) or sample.get('acts') != 7
+                or sample.get('before') != task['inventory'] or sample.get('after') != {'stone_bricks': 3}
+                or bool(sample.get('observation_note')) != task['gate_note']):
+            raise ValueError('Unexpected gate execution')
+        self.trace('gate_sample', version=version, shown=task['gate_note'])
+        self.loop.hear(task['prompt'])
+        await self._run()
 
     async def _reread_trial(self, task):
         # Both arms start with the same no-op execution inside the task clock.

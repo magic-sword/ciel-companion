@@ -59,7 +59,7 @@ def review(trace: Path):
                 skill_operations.clear()
                 if not isinstance(e.get("immediate_dig"), bool):
                     continue
-            elif kind not in {"play", "sample_ready", "decision", "world_continued", "world_already_done", "round_carry", "skill", "skill_read", "skill_written", "skill_restored", "world_refused",
+            elif kind not in {"play", "sample_ready", "gate_sample", "decision", "world_continued", "world_already_done", "round_carry", "skill", "skill_read", "skill_written", "skill_restored", "world_refused",
                             "reflect", "reflect_timeout", "reflect_unreadable"}:
                 continue
             if kind == "play" or not rounds:
@@ -68,7 +68,9 @@ def review(trace: Path):
             event = {"line": line, "seconds": round(e["t"] - start, 3), "kind": kind}
             if isinstance(result.get("at"), (float, int)):
                 event["body_seconds"] = round(result["at"] - start, 3)
-            if kind == "sample_ready":
+            if kind == "gate_sample":
+                event["shown"] = e["shown"]
+            elif kind == "sample_ready":
                 event["retained"] = e.get("retained")
             elif kind == "pickup_sample":
                 event.update(pickup_sample(result))
@@ -100,6 +102,11 @@ def review(trace: Path):
                                                                     "status": report.get("status")})
             elif kind == "skill_done":
                 event.update(name=result.get("skill"), run_id=result.get("run_id"), ok=result.get("ok"))
+                review_counts = result.get("placement_review")
+                if isinstance(review_counts, dict):
+                    event["placement_review"] = {key: review_counts[key] for key in
+                        ("attempts", "resolved", "missing", "unknown") if type(review_counts.get(key)) is int}
+                    event["observation_shown"] = bool(result.get("observation_note"))
                 if result.get("error_kind") == "exception" and result.get("ok") is False:
                     event["error_kind"] = "exception"
                     if type(result.get("line")) is int:
@@ -132,7 +139,7 @@ def review(trace: Path):
                 event["partial"] = e["partial"]
             if kind == "skill_read" and type(e.get("examples")) is int:
                 event["examples"] = e["examples"]
-            if kind in {"skill", "skill_done", "skill_read", "skill_written", "skill_restored", "sample_ready"}:
+            if kind in {"skill", "skill_done", "skill_read", "skill_written", "skill_restored", "sample_ready", "gate_sample"}:
                 source = result if kind == "skill_done" else e
                 for key in ("version", "base_version"):
                     value = source.get(key)

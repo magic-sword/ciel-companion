@@ -8,7 +8,7 @@ import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/age
 import { describeDrops } from './drops.js';
 import { heldRecipeText } from './recipe-query.js';
 import { craftSummary } from './crafting.js';
-import { placementSummary } from './placement.js';
+import { placementSummary, reviewPlacements } from './placement.js';
 import { actionSummary, collectionSummary, inventoryDelta } from './collection.js';
 import { PickupProbe } from './pickup-probe.js';
 import { EventLog } from './events.js';
@@ -224,7 +224,9 @@ export function createWorldApi(deps) {
     stopSkill(s, '次の技で止めた');
     const id = ++s.nextSkill;
     const trail = [];   // 技の中の操作と結果の文（最後の12件）。結果の文に失敗の理由が書かれていることがある
+    const placements = [];
     const note = (action, args, out) => {
+      if (out.placement) placements.push(out.placement);
       const output = out.placement ? placementSummary(out.placement) + ' ' + (out.output ?? '')
         : out.craft?.materials ? craftSummary(out) : out.output;
       trail.push({ action, args, ...out, ...(typeof output === 'string' ? { output: output.replace(/^Action output:\n/, '').trim().slice(0, 240) } : {}) });
@@ -268,7 +270,7 @@ export function createWorldApi(deps) {
     void handle.done.then(r => {
       if (s.skill?.id === id) s.skill = null;
       const { done: _, ...out } = r;
-      s.events.push('skill_done', { ...execution, ...out, trail, inventory_before, inventory_after: snapshot() });
+      s.events.push('skill_done', { ...execution, ...out, ...reviewPlacements(placements), trail, inventory_before, inventory_after: snapshot() });
     });
     return [202, { run_id: id, status: 'running', version: file.version }];
   }

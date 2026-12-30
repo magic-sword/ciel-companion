@@ -44,12 +44,16 @@ class ReviewTests(unittest.TestCase):
         placement = dict(item="stone_bricks", target=[3, 65, 2], before="air", after="air",
                          status="not_placed", reason="no_support")
         rows = [dict(kind="action_done", action_id=3, ok=True, in_skill=8, placement=placement, output="private"),
-                dict(kind="skill_done", run_id=8, ok=True)]
+                dict(kind="skill_done", run_id=8, ok=True, observation_note="private",
+                     placement_review=dict(attempts=1, resolved=0, missing=1, unknown=0, pending=["private"]))]
         (self.root / "trace.jsonl").write_text("\n".join(json.dumps(dict(kind="world_event", t=i, event=e))
                                                        for i, e in enumerate(rows)))
         report, done = export(self.root)["rounds"][0]["events"]
         self.assertEqual({k: report[k] for k in placement}, placement)
         self.assertTrue(done["ok"])
+        self.assertTrue(done["observation_shown"])
+        self.assertEqual(done["placement_review"]["missing"], 1)
+        self.assertNotIn("private", json.dumps(done))
         self.assertEqual(done["operations"], [dict(line=1, kind="placement", status="not_placed")])
         self.assertNotIn("output", report)
 

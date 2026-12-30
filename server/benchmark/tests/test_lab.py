@@ -10,6 +10,46 @@ from server.benchmark.world import World
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
+    async def test_gate_recovery_replays_the_identical_failure_before_request(self):
+        from server.benchmark.lab import gate_trial_client
+        tasks = {t["id"]: t for t in load_tasks()}
+        shown, hidden = tasks["lab_gate_retry_shown"], tasks["lab_gate_retry_hidden"]
+        self.assertEqual(dict(hidden, gate_note=True, id=shown["id"]), shown)
+        args = SimpleNamespace(mode="loop", workspace="empty", workspace_scope="game",
+                               seed=[7113], save_workspace=None)
+        validate_lab(args, [shown, hidden])
+        args.seed = [7114]
+        with self.assertRaises(ValueError):
+            validate_lab(args, [hidden])
+        revision = "e0cb7066e4a69a62cedba973cdb3eff1ef672e5bd63ebc8373d1d2c81030dfd0"
+        name = "stone_brick_gate"
+        for task in (shown, hidden):
+            trail = [dict(placement=dict(status="placed"))] * 4 + [
+                dict(placement=dict(status="not_placed", reason="no_support"))] * 3
+            event = dict(kind="skill_done", observation_note="miss", placement_review=dict(missing=3), trail=trail)
+            class Client:
+                async def events(self, after, wait_ms):
+                    return dict(events=[event.copy()])
+            client = Client if task["gate_note"] else gate_trial_client(Client)
+            done = (await client().events(0, 0))["events"][0]
+            self.assertEqual("observation_note" in done, task["gate_note"])
+            self.assertEqual(done["trail"], trail)
+            sample = dict(acts=7, before=task["inventory"], after=dict(stone_bricks=3),
+                          reported="門の建設完了", observation_note=done.get("observation_note"))
+            driver = LoopDriver("", Mock())
+            driver.loop = SimpleNamespace(learn=False, book=SimpleNamespace(
+                skills=[], versions={f"game/skills/{name}.js": revision}), notes=[], hear=Mock(),
+                skill_examples=[(name, revision, sample)], _write_skill=AsyncMock(),
+                _skill=AsyncMock(side_effect=lambda *_: driver.record("world_event", event=done)))
+            driver._run = AsyncMock()
+            await driver._gate_trial(task)
+            driver.loop._skill.assert_awaited_once_with(name, {})
+            driver.loop.hear.assert_called_once_with(task["prompt"])
+            driver._run.assert_awaited_once()
+            sample["after"] = {}
+            with self.assertRaisesRegex(ValueError, "Unexpected gate execution"):
+                await driver._gate_trial(task)
+
     async def test_drop_observation_control(self):
         class Client:
             join = AsyncMock(return_value={'idle_pickup': True})

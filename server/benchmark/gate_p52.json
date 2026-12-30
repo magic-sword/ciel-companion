@@ -1,0 +1,7 @@
+{
+  "kind": "write_skill",
+  "name": "stone_brick_gate",
+  "when": "石レンガで門を建てる。柱2本と梁を配置。",
+  "args": [],
+  "code": "// when: 石レンガで門を建てる\n// args:\nasync function main(args) {\n  // 柱の下端\n  const pillars = [\n    {x: 3, y: 64, z: 1},\n    {x: 3, y: 64, z: -1}\n  ];\n  \n  // 柱を高さ2まで建てる（y=64, y=65）\n  for (const p of pillars) {\n    for (let dy = 0; dy < 2; dy++) {\n      const y = p.y + dy;\n      const r = await act('placeBlockAt', 'stone_bricks', p.x, y, p.z);\n      log(`柱 (${p.x}, ${y}, ${p.z}): ${r.output}`);\n    }\n  }\n  \n  // 梁を渡す（y=66, x=2,3,4, z=0の中央）\n  const beamY = 66;\n  const beamZ = 0; // 柱の中央\n  for (let dx = -1; dx <= 1; dx++) {\n    const x = 3 + dx;\n    const r = await act('placeBlockAt', 'stone_bricks', x, beamY, beamZ);\n    log(`梁 (${x}, ${beamY}, ${beamZ}): ${r.output}`);\n  }\n  \n  // 確認\n  const obs = await observe();\n  log(`完了。位置: (${obs.pos.x}, ${obs.pos.y}, ${obs.pos.z})`);\n  return '門の建設完了';\n}"
+}

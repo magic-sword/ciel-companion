@@ -145,6 +145,24 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('ログ：\n4つ', model.seen[2])
         self.assertNotIn('collected', model.seen[2])   # 技の中の操作は、技の終わりにまとめて知らせる
 
+    async def test_observation_precedes_script_claim_and_survives_rereading_the_same_version(self):
+        path = ws.skill_path('gate')
+        world, _, loop = self.make([], files={path: 'original'})
+        await loop.open()
+        loop.running_skill = (1, 'gate')
+        note = '技の中の設置記録：未設置3件。'
+        world.push('skill_done', run_id=1, skill='gate', version=loop.book.versions[path],
+                   inventory_before={'stone_bricks': 7}, inventory_after={'stone_bricks': 3},
+                   observation_note=note, ok=True, result='建設完了', acts=7)
+        await loop._drain()
+        self.assertTrue(loop.notes[-1].startswith(note))
+        self.assertIn('建設完了', loop.notes[-1])
+        await loop._read_skill('gate')
+        self.assertLess(loop.notes[-1].index(note), loop.notes[-1].index('建設完了'))
+        world.files[path] = 'repaired'
+        await loop._read_skill('gate')
+        self.assertNotIn(note, loop.notes[-1])
+
     async def test_reread_shows_only_matching_session_examples_even_after_history_clears(self):
         path = ws.skill_path('make_it')
         world, _, loop = self.make([], files={path: 'old'}, learn=False)

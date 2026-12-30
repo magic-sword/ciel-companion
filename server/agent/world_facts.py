@@ -97,6 +97,11 @@ def battle_fact(e):
     return None
 
 
+def _observation_note(event):
+    note = event.get('observation_note')
+    return note[:800] if isinstance(note, str) else ''
+
+
 def skill_example(event):
     """Compact, session-only observations. A returned string is not a verified outcome."""
     if event.get('kind') != 'skill_done' or not event.get('version') or event.get('cancelled'):
@@ -105,6 +110,8 @@ def skill_example(event):
     if not isinstance(before, dict) or not isinstance(after, dict):
         return None
     sample = {'acts': event.get('acts'), 'actions': [str(t.get('action', ''))[:64] for t in (event.get('trail') or [])[-6:]]}
+    if note := _observation_note(event):
+        sample['observation_note'] = note
     for label, counts in [('before', before), ('after', after)]:
         sample[label] = {key: value for key, value in list(counts.items())[:16] if type(value) is int}
         if len(counts) > 16:
@@ -124,6 +131,7 @@ def describe_example(sample):
     text = f"開始時の持ち物は{items('before')}。終了時は{items('after')}。操作は{sample['acts']}回。"
     if sample['actions']:
         text += '末尾の操作は' + '、'.join(sample['actions']) + '。'
+    text += _observation_note(sample)
     if 'reported' in sample:
         text += '技の戻り値は' + json.dumps(sample['reported'], ensure_ascii=False) + '。'
     if 'error' in sample:
@@ -141,6 +149,8 @@ def skill_fact(e):
     else:
         at = f"{e['line']}行目、" if e.get('line') else ''
         head = f"技「{name}」が失敗した（{at}{e.get('error')}。操作{e.get('acts', 0)}回）。"
+    if note := _observation_note(e):
+        head = note + '\n' + head
     logs = e.get('logs') or []
     trail = e.get('trail') or []
     steps = [f"- {t.get('action')}({', '.join(json.dumps(a, ensure_ascii=False) for a in t.get('args') or [])})："

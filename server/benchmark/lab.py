@@ -65,6 +65,10 @@ def study_tasks(tasks):
         result.append(dict(gate, id='lab_gate' + suffix,
                            prompt='手持ちの石レンガ7個で門を作ってください。' + geometry +
                                   'てください。中央の通路は空け、石レンガの土台2個は残してください。'))
+    for label, show in [('hidden', False), ('shown', True)]:
+        result.append(dict(gate, id='lab_gate_retry_' + label, gate_note=show,
+                           prompt='石レンガの門を完成させてください。柱の下端は{feet}、左右の柱は高さ2、'
+                                  'その上の梁は幅3です。中央の通路は空け、土台2個は残してください。'))
     for suffix, inventory in [('', {'oak_planks': 8}), ('_supplied', {'oak_planks': 6, 'stick': 4})]:
         result.append(dict(id='lab_allocate_axe' + suffix, modes=['loop'], play_tables=True,
                            forest='none', inventory=inventory, milestones=['oak_planks', 'stick'],
@@ -131,6 +135,10 @@ def validate_lab(args, tasks):
             raise ValueError('Lab trials require a separate run with game scope')
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.workspace or ''):
             raise ValueError('Choose an initial workspace or empty')
+        if any('gate_note' in t for t in tasks) and not (
+                args.mode == 'loop' and args.workspace == 'empty' and args.workspace_scope == 'game'
+                and args.seed == [7113] and not args.save_workspace):
+            raise ValueError('Gate recovery requires empty game scope, loop, layout 7113 and no export')
         if args.workspace_scope == 'game-no-skills' and args.mode != 'loop':
             raise ValueError('Removing skills is a loop comparison')
         if (args.workspace == 'empty' or args.workspace_scope == 'game-no-skills') and any(task.get('replay') or task.get('sample_skill') for task in tasks):
@@ -140,6 +148,19 @@ def validate_lab(args, tasks):
                 or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.save_workspace)
                 or args.save_workspace == 'empty' or (SNAPSHOTS / args.save_workspace).exists()):
             raise ValueError('Save a single lab loop trial under a fresh name')
+
+
+def gate_trial_client(base):
+    """Keep individual results and the script return. Hide only the extra observation text."""
+    class GateTrialClient(base):
+        async def events(self, after, wait_ms=0):
+            page = await super().events(after, wait_ms)
+            for event in page['events']:
+                if event.get('kind') == 'skill_done':
+                    event.pop('observation_note', None)
+            return page
+
+    return GateTrialClient
 
 
 def drop_trial_client(base, hidden):

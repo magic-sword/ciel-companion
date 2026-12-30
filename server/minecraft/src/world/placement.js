@@ -37,3 +37,29 @@ export function placementSummary(p) {
   return p.item + ' ' + at + ' ' + state[p.status] + '（' + (p.before ?? '不明') + ' → ' +
     (p.after ?? '不明') + '）' + (p.reason === 'no_support' ? '。隣接する6面に支えがない' : '');
 }
+
+// Summarize attempts inside one script, independently of its return value and short trail.
+export function reviewPlacements(reports) {
+  if (!reports.length) return {};
+  const pending = new Map();
+  let resolved = 0;
+  for (const p of reports) {
+    // Never merge unlocated attempts or infer that a different material fixed a miss.
+    const key = p.target ? [p.item, ...p.target].join(':') : Symbol();
+    if (p.status === 'placed' || p.status === 'already_present') {
+      if (pending.delete(key)) resolved++;
+    } else {
+      pending.set(key, p);
+    }
+  }
+  const remaining = [...pending.values()];
+  const missing = remaining.filter(p => p.status === 'not_placed').length;
+  const unknown = remaining.length - missing;
+  const review = { attempts: reports.length, resolved, missing, unknown, pending: remaining.slice(0, 6) };
+  if (!remaining.length) return { placement_review: review };
+  const details = review.pending.map(p => p.item + ' ' + (p.target ? '(' + p.target.join(', ') + ')' : '座標不明')
+    + (p.status === 'unknown' ? ' 未確認' : p.reason === 'no_support' ? ' 支え不足' : ' 未設置'));
+  if (remaining.length > details.length) details.push('ほか' + (remaining.length - details.length) + '件');
+  return { placement_review: review, observation_note:
+    '技の中の設置記録：未設置' + missing + '件、未確認' + unknown + '件。' + details.join('、') + '。' };
+}

@@ -12,7 +12,7 @@ import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
-import { beginPlacement, placementReport } from '../src/world/placement.js';
+import { beginPlacement, placementReport, reviewPlacements } from '../src/world/placement.js';
 import { awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { worldId } from '../src/world-id.js';
@@ -400,6 +400,47 @@ test('blocked craft retains its evidence for a direct request, replay and skill'
   } finally { w.close(); }
 });
 
+test('placement review keeps unresolved targets by item and cell, including unknown results', () => {
+  const miss = { item: 'stone_bricks', target: [3, 66, 0], status: 'not_placed', reason: 'no_support' };
+  assert.deepEqual(reviewPlacements([]), {});
+  for (const status of ['placed', 'already_present']) {
+    const fixed = reviewPlacements([miss, miss, { ...miss, status }]);
+    assert.equal(fixed.placement_review.resolved, 1);
+    assert.equal(fixed.placement_review.missing, 0);
+    assert.equal(fixed.observation_note, undefined);
+  }
+  const other = { ...miss, item: 'dirt', status: 'placed' };
+  const unknown = { ...miss, target: null, status: 'unknown' };
+  const review = reviewPlacements([miss, other, unknown, unknown, { ...miss, target: [3, 66, 1], status: 'placed' }]);
+  assert.equal(review.placement_review.missing, 1);
+  assert.equal(review.placement_review.unknown, 2);
+  assert.match(review.observation_note, /未設置1件、未確認2件/);
+  const many = reviewPlacements(Array.from({ length: 20 }, (_, i) => ({ ...miss, target: [i, 66, 0] })));
+  assert.equal(many.placement_review.pending.length, 6);
+  assert.match(many.observation_note, /ほか14件/);
+});
+
+test('script return and an early missed placement both survive a full trail', async () => {
+  const w = await setup({ run: async c => {
+    const [item, ...target] = c.placement;
+    const status = target[0] === 0 ? 'not_placed' : 'placed';
+    return { ok: true, note: { placement: { item, target, status } } };
+  } });
+  try {
+    await w.join();
+    const content = 'async function main() { for(let i=0;i<14;i++) await act("placeBlockAt","stone_bricks",i,65,2); return "done"; }';
+    await w.call('PUT', '/workspace/game/skills/build.js', { content, base_version: null });
+    await w.call('POST', '/run', { skill: 'build' });
+    const [done] = await events(w, 'skill_done');
+    assert.equal(done.result, 'done');
+    assert.equal(done.ok, true);
+    assert.equal(done.trail.length, 12);
+    assert.equal(done.placement_review.attempts, 14);
+    assert.deepEqual(done.placement_review.pending[0].target, [0, 65, 2]);
+    assert.match(done.observation_note, /未設置1件/);
+  } finally { w.close(); }
+});
+
 test('placement evidence uses the same target even if the player moves, and requires observations', () => {
   let block = 'air';
   const bot = { entity: { position: new Vec3(-0.3, 64.4, 3.2) },
@@ -443,6 +484,8 @@ test('direct placement and a scripted placeHere distinguish support failure from
     await w.call('POST', '/run', { skill: 'build' });
     const [done] = await events(w, 'skill_done');
     assert.deepEqual(done.result.placement, event.placement);
+    assert.equal(done.placement_review.missing, 1);
+    assert.match(done.observation_note, /未設置1件.*支え不足/);
     assert.deepEqual(done.trail[0].placement, event.placement);
     assert.match(done.trail[0].output, /未設置/);
     assert.equal(done.result.output, output);
