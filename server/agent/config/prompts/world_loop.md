@@ -26,3 +26,5 @@
 [world:workspace] 作業場：
 
 [world:workspace] {workspace}
+
+[world:workspace] 今やりたいことに必要な道具や材料を、ここで覚えたことと今の持ち物に照らして、次の操作を選びます。
