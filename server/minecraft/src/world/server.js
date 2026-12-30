@@ -6,6 +6,7 @@ import http from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/agent/commands/index.js';
 import { describeDrops } from './drops.js';
+import { heldRecipeText } from './recipe-query.js';
 import { craftSummary } from './crafting.js';
 import { actionSummary, collectionSummary, inventoryDelta } from './collection.js';
 import { PickupProbe } from './pickup-probe.js';
@@ -105,6 +106,7 @@ export function commandText(body, allowed) {
   const parsed = parseCommandMessage(text);
   if (typeof parsed === 'string') return { error: 'bad_args', detail: parsed };
   return { text, name, query: known.query, collection: name === '!collectBlocks' ? parsed.args : null,
+    recipeQuery: name === '!getCraftingPlan' ? parsed.args : null,
     craft: name === '!craftRecipe' ? parsed.args : null };
 }
 
@@ -138,10 +140,14 @@ export function createWorldApi(deps) {
     if (!deps.bot()?.entity || !runner.agent) return [409, { error: 'not_spawned' }];
     if (cmd.query) {
       // The recipe query advertises obtainItem unless blocked. Keep the filter local to this session.
-      const agent = body.action === 'getCraftingPlan' && s.excluded.length
-        ? Object.assign(Object.create(runner.agent), { blocked_actions: [...runner.agent.blocked_actions, ...s.excluded] })
+      const excluded = exclusions(s, inSkill);
+      const agent = cmd.recipeQuery && excluded.length
+        ? Object.assign(Object.create(runner.agent), { blocked_actions: [...runner.agent.blocked_actions, ...excluded] })
         : runner.agent;
-      const output = await executeCommand(agent, cmd.text);
+      const local = cmd.recipeQuery && heldRecipeText(agent.bot, cmd.recipeQuery);
+      let output = local ?? await executeCommand(agent, cmd.text);
+      if (cmd.recipeQuery && !local && typeof output === 'string')
+        output = '標準レシピでの見積もり（代替材料によって必要数は変わります）\n' + output;
       return [200, { status: 'done', query: true, output: typeof output === 'string' ? output.slice(0, 8000) : output ?? '' }];
     }
     // A repeated production decision may cross the completion event. Its

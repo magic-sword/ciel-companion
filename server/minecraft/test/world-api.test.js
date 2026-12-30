@@ -724,6 +724,26 @@ test('a caller can leave actions out for its session, and skills cannot use them
   } finally { w.close(); }
 });
 
+test('recipe queries use actual planks, report recipe runs and never start an action', async () => {
+  const w = await setup();
+  try {
+    const slots = [{ name: 'birch_planks', count: 8 }, { name: 'crafting_table', count: 1 }];
+    w.runner.agent = { bot: { ...fakeBot(), inventory: { slots }, findBlocks: () => [] }, blocked_actions: [] };
+    w.setToken((await w.call('POST', '/join', { exclude: ['obtainItem'] })).json.token);
+    const query = async body => (await w.call('POST', '/act', body)).json.output;
+    const text = await query({ action: 'getCraftingPlan', args: ['wooden_axe', 2] });
+    assert.match(text, /craftRecipe\("stick", 1\).*birch_planks ×2 → stick ×4/);
+    assert.match(text, /craftRecipe\("wooden_axe", 2\).*birch_planks ×6.*stick ×4/);
+    assert.doesNotMatch(text, /oak_log|obtainItem/);
+    assert.equal(slots[0].count, 8);
+    slots.length = 0;
+    const fallback = await query({ command: '!getCraftingPlan("wooden_axe", 2)' });
+    assert.match(fallback, /oak_log/);
+    assert.doesNotMatch(fallback, /obtainItem/);
+    assert.equal(w.runner.current, null);
+  } finally { w.close(); }
+});
+
 test('assisted sessions expose recipe plans without advertising or running excluded actions', async () => {
   const w = await setup();
   try {

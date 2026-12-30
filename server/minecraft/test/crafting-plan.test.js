@@ -2,11 +2,30 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as mc from '../src/vendor/mindcraft/src/utils/mcdata.js';
 
+import { heldRecipe } from '../src/world/recipe-query.js';
+
 // mcdata.js loads recipe data at login; load the body's version directly.
 mc.useVersion('1.21.11');
 
 const steps = plan => plan.split('\n').filter(line => /^(Craft|Mine|Smelt) /.test(line));
 const index = (lines, pattern) => lines.findIndex(line => pattern.test(line));
+
+test('held recipes account for yields, alternatives, workstations and already owned inputs', () => {
+  const axes = inventory => heldRecipe('wooden_axe', 2, inventory, true);
+  assert.deepEqual(axes({ birch_log: 2 }), [
+    { item: 'birch_planks', runs: 2, inputs: { birch_log: 2 }, output: 8 },
+    { item: 'stick', runs: 1, inputs: { birch_planks: 2 }, output: 4 },
+    { item: 'wooden_axe', runs: 2, inputs: { birch_planks: 6, stick: 4 }, output: 2 },
+  ]);
+  assert.deepEqual(axes({ birch_planks: 2, oak_planks: 6 })[0].inputs, { birch_planks: 2 });
+  assert.equal(axes({ oak_planks: 6, stick: 4, wooden_axe: 1 }).length, 1);
+  assert.equal(axes({ oak_planks: 7 }), null);
+  assert.equal(heldRecipe('wooden_axe', 2, { oak_planks: 8 }, false), null);
+  assert.equal(heldRecipe('oak_fence', 6, { birch_planks: 10 }, true), null);
+  assert.equal(heldRecipe('oak_fence', 6, { oak_planks: 10 }, true).at(-1).runs, 2);
+  assert.equal(heldRecipe('stick', 3, { oak_planks: 2 }, false)[0].output, 4);
+  assert.equal(heldRecipe('iron_ingot', 1, {}, true), null);
+});
 
 test('a stone pickaxe from nothing makes a table and a wooden pickaxe before mining cobblestone', () => {
   const plan = mc.getDetailedCraftingPlan('stone_pickaxe', 1, {});

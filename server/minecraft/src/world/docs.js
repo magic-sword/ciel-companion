@@ -1,5 +1,5 @@
 // 世界APIの説明書（GET /docs）。ゲームが自分で書いて配る。シエルの中核はこれを読んで遊び方を知る。
-// 操作の一覧は Mindcraft の命令の定義から作る（引数の型と説明は上流のまま）。
+// 操作の一覧は Mindcraft の命令の定義から作る（製作と照会の数量の単位は世界APIで補足）。
 import '../vendor/mindcraft/src/agent/commands/index.js';   // 先に読む（actions.js と循環している）
 import { actionsList } from '../vendor/mindcraft/src/agent/commands/actions.js';
 import { queryList } from '../vendor/mindcraft/src/agent/commands/queries.js';
@@ -18,6 +18,10 @@ export function allowedCommands(blocked = []) {
 const TYPES = { float: 'number', int: 'integer', BlockName: 'block', ItemName: 'item', BlockOrItemName: 'block or item', boolean: 'boolean', string: 'string' };
 
 function command(c) {
+  if (c.name === '!getCraftingPlan')
+    return '- `getCraftingPlan(targetItem: string, quantity: integer)` 製作前の照会。追加で欲しい個数を指定すると、手持ちの材料で作れる例では各工程の製作回数と産出数を、ほかは標準レシピの見積もりを返す。';
+  if (c.name === '!craftRecipe')
+    return '- `craftRecipe(recipe_name: item, num: integer)` 指定したレシピを num 回製作する。1回で複数個できる品もある。';
   const params = Object.entries(c.params ?? {});
   const sig = params.map(([name, p]) => `${name}: ${TYPES[p.type] ?? p.type}`).join(', ');
   const lines = [`- \`${c.name.slice(1)}(${sig})\` ${c.description}`];
