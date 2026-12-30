@@ -694,6 +694,23 @@ test('blocked craft retains its evidence for a direct request, replay and skill'
   } finally { w.close(); }
 });
 
+test('missing supplies require a matching placement diagnostic and an unchanged cell', () => {
+  const bot = { blockAt: () => ({ name: 'air' }) };
+  const start = { target: [1, 65, 0], item: 'oak_stairs', before: 'air' };
+  const out = "Action output:\r\nDon't have any oak_stairs to place.\r\n";
+  const miss = placementReport(bot, start, out);
+  assert.equal(miss.reason, 'missing_item');
+  assert.match(placementSummary(miss), /手持ちに oak_stairs/);
+  assert.match(reviewPlacements([miss]).observation_note, /手持ちに oak_stairs/);
+  assert.equal(placementReport(bot, start, out.replace('oak_stairs', 'glass')).reason, undefined);
+  assert.equal(placementReport(bot, start, out.replace("Don't", "Example: Don't")).reason, undefined);
+  assert.equal(placementReport(bot, { ...start, item: 'water' },
+    out.replace('oak_stairs', 'water_bucket')).required_item, 'water_bucket');
+  assert.equal(placementReport(null, start, out).reason, undefined);
+  bot.blockAt = () => ({ name: 'oak_stairs' });
+  assert.equal(placementReport(bot, start, out).reason, undefined);
+});
+
 test('placement review keeps unresolved targets by item and cell, including unknown results', () => {
   const miss = { item: 'stone_bricks', target: [3, 66, 0], status: 'not_placed', reason: 'no_support' };
   assert.deepEqual(reviewPlacements([]), {});

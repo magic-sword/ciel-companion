@@ -197,14 +197,16 @@ test('placement movement preserves blocks, records route changes and restores th
   const path = bot.pathfinder = {
     movements: original,
     setMovements(m) { this.movements = m; },
-    setGoal(g) { this.goal = g; },
-    async goto(g) {
-      if (!start) return this.movements;
+    async goto() { return this.movements; },
+    setGoal(g) {
+      this.goal = g;
+      if (!g) return;
       assert.equal(this.movements.safeToBreak({}), false);
       assert.deepEqual(this.movements.scafoldingBlocks, []);
       assert.equal(g.isEnd(new Vec3(1, 65, 1)), true);
-      this.goal = g;
-      if (blocked) throw Object.assign(new Error('No path'), { name: 'NoPath' });
+      bot.emit('path_update', { status: 'partial', path: [] });
+      if (blocked) return bot.emit('path_update', { status: blocked, path: [] });
+      queueMicrotask(() => bot.emit('goal_reached', g));
       bot.emit('blockUpdate', { name: 'oak_planks' }, { name: 'air', position: new Vec3(2, 66, 0) });
     }
   };
@@ -216,8 +218,14 @@ test('placement movement preserves blocks, records route changes and restores th
   assert.equal(goal.rangeSq, 16);
   assert.equal(path.goal, null);
   assert.equal(path.movements, original);
-  blocked = true;
-  await assert.rejects(path.goto(goal), /No path/);
+  assert.equal(placementReport(bot, start).reason, undefined);
+  blocked = 'timeout';
+  await assert.rejects(path.goto(goal), /Timeout/);
+  assert.equal(placementReport(bot, start).reason, 'route_timeout');
+  blocked = 'noPath';
+  await assert.rejects(path.goto(goal), /NoPath/);
+  for (const event of ['goal_updated', 'goal_reached', 'path_stop', 'path_update'])
+    assert.equal(bot.listenerCount(event), 0);
   assert.equal(path.movements, original);
   assert.equal(bot.listenerCount('blockUpdate'), 0);
   const report = placementReport(bot, start);

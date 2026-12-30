@@ -22,6 +22,31 @@ function doorwayRoute(original) {
   return route;
 }
 
+// Pathfinder.goto resolves on any empty path, including an unfinished search.
+// Keep the same goal active across ticks until arrival, failure or cancellation.
+async function approachPlacement(bot, goal, route, start) {
+  const pf = bot.pathfinder;
+  const listeners = {};
+  try {
+    await new Promise((resolve, reject) => {
+      const fail = name => reject(Object.assign(new Error(name), { name }));
+      listeners.goal_reached = reached => { if (reached === goal) resolve(); };
+      listeners.goal_updated = next => { if (next !== goal) fail('GoalChanged'); };
+      listeners.path_stop = () => fail('PathStopped');
+      listeners.path_update = result => {
+        if (pf.goal !== goal || pf.movements !== route) return;
+        start.route_search = { status: result.status, steps: result.path.length };
+        if (result.status === 'noPath') fail('NoPath');
+        if (result.status === 'timeout') fail('Timeout');
+      };
+      for (const [event, listener] of Object.entries(listeners)) bot.on(event, listener);
+      pf.setGoal(goal);
+    });
+  } finally {
+    for (const [event, listener] of Object.entries(listeners)) bot.off(event, listener);
+  }
+}
+
 // Observe only the movement phase. The subsequent intentional block edit is
 // outside goto, so its target is not mistaken for a change along the route.
 export function protectBuildingRoutes(bot, current) {
@@ -49,24 +74,17 @@ export function protectBuildingRoutes(bot, current) {
       const { x, y, z } = after.position;
       changes.push({ target: [x, y, z], before: before.name, after: after.name });
     };
-    const search = result => {
-      if (pf.goal !== approach || pf.movements !== route) return;
-      start.route_search = { status: result.status, steps: result.path.length };
-    };
     pf.setMovements(route);
     if (start) {
       bot.on('blockUpdate', observe);
-      bot.on('path_update', search);
+      delete start.route_search;
     }
     try {
+      if (start) return await approachPlacement(bot, approach, route, start);
       return await go(approach, ...args);
-    } catch (error) {
-      if (start && error.name === 'NoPath') start.route_blocked = true;
-      throw error;
     } finally {
       if (start) {
         bot.off('blockUpdate', observe);
-        bot.off('path_update', search);
       }
       if (pf.goal === approach) pf.setGoal(null);
       if (pf.movements === route) pf.setMovements(original);
@@ -150,24 +168,33 @@ export function placementReport(bot, start, output) {
   const { item, target, before } = start;
   const after = blockAt(bot, target)?.name ?? null;
   const at = target && '(' + target.join(', ') + ')';
-  let status = 'unknown', reason;
+  let status = 'unknown', reason, required;
+  const needed = ({ redstone_wire: 'redstone', water: 'water_bucket', lava: 'lava_bucket' })[item] ?? item;
   if (before && after) {
     if (after === item) status = before === after ? 'already_present' : 'placed';
     else if (before === after) {
       status = 'not_placed';
-      reason = placementObstacle(start) ?? (start.route_blocked ? 'no_build_route' : undefined);
+      reason = placementObstacle(start);
+      if (!reason && String(output).split(/\r?\n/).includes(`Don't have any ${needed} to place.`)) {
+        reason = 'missing_item';
+        required = needed;
+      }
+      if (!reason && start.route_search?.status === 'noPath') reason = 'no_build_route';
+      if (!reason && start.route_search?.status === 'timeout') reason = 'route_timeout';
       if (!reason && String(output).includes('Cannot place ' + item + ' at ' + at + ': nothing to place on.'))
         reason = 'no_support';
     }
     // Different item and block names (e.g. wall torches) need an independent check.
   }
-  return { ...start, after, status, ...(reason ? { reason } : {}) };
+  return { ...start, after, status, ...(reason ? { reason } : {}), ...(required ? { required_item: required } : {}) };
 }
 
 function obstruction(p, brief = false) {
   if (p.reason === 'occupied_door') return 'ドアを保持した';
   if (p.reason === 'door_clearance') return 'ドアの上半分に必要なマスに ' + p.blocked_above + ' がある';
   if (p.reason === 'occupied_station') return brief ? '設備を保持（' + p.before + '）' : '設備を保持した';
+  if (p.reason === 'missing_item') return '手持ちに ' + p.required_item + ' がない';
+  if (p.reason === 'route_timeout') return '設置位置への経路探索が時間切れ';
   if (p.reason === 'no_build_route') return brief ? '設置位置への経路なし' : '掘削や足場の追加なしで届く経路が見つからない';
   if (p.reason === 'no_support') return brief ? '支え不足' : '隣接する6面に支えがない';
 }
