@@ -7,6 +7,7 @@ import { protectCraftMaterials } from '../world/craft-route.js';
 import { syncDirectDig } from '../world/dig-sync.js';
 import { ActionScope } from './action-scope.js';
 import { alignPlayerCollision } from '../player-physics.js';
+import { indexUniformSections } from '../search-palette.js';
 import { confirmedCrafting } from '../craft-sync.js';
 import { CielModel } from './ciel-model.js';
 import { SessionModel } from './session-model.js';
@@ -153,6 +154,7 @@ export class MindcraftRunner extends BodyCommands {
     this.bot = bot;
     if (!bot) return;
     alignPlayerCollision(bot);
+    indexUniformSections(bot);
     confirmedCrafting(bot);
     protectCraftMaterials(bot, () => this.bot === bot ? this.current?.craft : null);
     if (process.env.CIEL_BENCH_IMMEDIATE_DIG !== '1') {
