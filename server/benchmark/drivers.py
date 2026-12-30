@@ -544,12 +544,27 @@ class WorldDriver:
                 raise RuntimeError('Fresh smelt did not start independently')
             self.completed_at = time.time()
             return
-        if task.get('collect_block'):
+        if task.get('collect_block') or task.get('break_probe'):
             if tool := task.get('equip_first'):
                 await self.act(f'!equip("{tool}")')
                 status, seen = await self.call('GET', '/observe')
                 if status != 200 or seen.get('held') != tool:
                     raise RuntimeError(f'Pickup trial requires a held {tool}')
+            if task.get('break_probe'):
+                await self.act('!breakBlockAt(0, 62, 1)')
+                start = time.monotonic()
+                while True:
+                    status, seen = await self.call('GET', '/observe')
+                    if status != 200:
+                        raise RuntimeError('Cannot observe direct break')
+                    count = seen['inventory'].get('cobblestone', 0)
+                    elapsed = time.monotonic() - start
+                    self.trace('break_inventory', elapsed=elapsed, count=count)
+                    if count or elapsed >= 2:
+                        break
+                    await asyncio.sleep(0.1)
+                self.completed_at = time.time()
+                return
             await self.act(f'!collectBlocks("{task["collect_block"]}", {task["count"]})')
             await self.call('GET', '/observe')
             if task.get('return_craft'):

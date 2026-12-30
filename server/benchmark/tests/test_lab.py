@@ -291,6 +291,22 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             await driver._play(task)
         driver.act.assert_awaited_once_with('!getCraftingPlan("wooden_axe", 2)')
 
+    async def test_break_probes_issue_one_identical_dig_and_check_inventory(self):
+        tasks = [t for t in load_tasks() if t.get('break_probe')]
+        self.assertEqual({t['break_probe'] for t in tasks}, {'lower', 'surface'})
+        validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), tasks)
+        for task in tasks:
+            trace = Mock()
+            driver = WorldDriver('test', trace)
+            driver.act = AsyncMock(return_value=dict(ok=True))
+            driver.call = AsyncMock(side_effect=[(200, dict(held='stone_pickaxe')),
+                                                 (200, dict(inventory={})),
+                                                 (200, dict(inventory={'cobblestone': 1}))])
+            await driver._play(task)
+            self.assertEqual([c.args[0] for c in driver.act.await_args_list],
+                             ['!equip("stone_pickaxe")', '!breakBlockAt(0, 62, 1)'])
+            self.assertEqual([c.kwargs['count'] for c in trace.call_args_list], [0, 1])
+
     async def test_surface_exit_requires_landing_outside_the_shaft(self):
         from server.benchmark.world import achieved
         from server.benchmark.mindcraft_tasks import progress

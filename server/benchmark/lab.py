@@ -37,6 +37,10 @@ def study_tasks(tasks):
                            inventory={'stone_pickaxe': 1, 'cobblestone': 8, **extra},
                            milestones=['cobblestone', 'dirt'], item='furnace', count=1,
                            budget={'seconds': 120}, prompt=''))
+    for level in ('surface', 'lower'):
+        result.append(dict(id='lab_break_' + level, modes=['world'], break_probe=level,
+                           forest='none', inventory={'stone_pickaxe': 1}, equip_first='stone_pickaxe',
+                           milestones=[], item='cobblestone', count=1, budget={'seconds': 60}, prompt=''))
     result.append(dict(id='lab_surface_exit', modes=['world'], surface_exit=True,
                        forest='none', inventory={'dirt': 4, 'stone_pickaxe': 1},
                        milestones=[], budget={'seconds': 60}, prompt=''))
@@ -212,7 +216,7 @@ def study_tasks(tasks):
 
 
 def scripted_lab_task(task):
-    flags = ('collect_block', 'production_reuse', 'furnace_probe', 'craft_results', 'surface_exit', 'recipe_query')
+    flags = ('break_probe', 'collect_block', 'production_reuse', 'furnace_probe', 'craft_results', 'surface_exit', 'recipe_query')
     return task['id'].startswith('lab_') and any(task.get(key) for key in flags)
 
 

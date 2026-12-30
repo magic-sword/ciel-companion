@@ -312,7 +312,15 @@ class World:
         spawn = '0.5 64 0.5'
         self.return_craft = deep and task.get('return_craft', False)
         self.surface_exit = task.get('surface_exit', False)
-        if self.surface_exit:
+        self.break_probe = task.get('break_probe') if study else None
+        if self.break_probe:
+            low = self.break_probe == 'lower'
+            if low:
+                self._write('fill 0 62 0 0 63 0 minecraft:air')
+            landing = (0.5, 62 if low else 64, 0.5)
+            if not self._matches((0, 62, 1), 'stone') or not self._matches((0, 63, 1), 'grass_block'):
+                raise RuntimeError('Unexpected covered stone fixture')
+        elif self.surface_exit:
             landing = build_shaft(self, bottom=61)
         elif self.return_craft:
             landing = build_shaft(self)
@@ -377,7 +385,7 @@ class World:
                 **({'recipient_x': self.recipient_x} if self.recipient else {}),
                 'layout_seed': seed, 'trees': trees, 'arena': [-48,floor,-48,48,81,48],
                 **({'mine': mine} if mine else {}),
-                **({'shaft_start': landing} if self.return_craft or self.surface_exit else {}),
+                **({'shaft_start': landing} if self.return_craft or self.surface_exit or self.break_probe else {}),
                 **({'route_targets': route} if route else {}),
                 **({'valley': valley} if task.get('valley') else {}),
                 **({'grove': grove} if task.get('grove') else {}),
@@ -462,6 +470,10 @@ class World:
                 'execute if entity @e[type=item,x=0,y=64,z=0,distance=..16,nbt={Item:{id:"minecraft:furnace"}}]')
             if self.furnace_probe == 'loaded':
                 result['fixed_furnace'] = self._matches((2, 64, 0), 'furnace')
+        if getattr(self, 'break_probe', None):
+            result['stone_air'] = self._matches((0, 62, 1), 'air')
+            result['stone_drops'] = self.scalar(
+                'execute if entity @e[type=item,x=0.5,y=62,z=1.5,distance=..3,nbt={Item:{id:"minecraft:cobblestone"}}]')
         if getattr(self, 'iron_probe', False):
             result['first_iron_intact'] = self._matches((12, 63, -16), 'iron_ore')
             result['first_iron_drops'] = self.scalar(
