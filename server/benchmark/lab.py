@@ -78,11 +78,19 @@ def study_tasks(tasks):
                    dict(supplied, id='lab_axe_revision_evidence', prompt=evidence + request)])
     axes = next(t for t in result if t['id'] == 'lab_allocate_axe')
     birch = dict(axes, id='lab_allocate_birch', inventory={'birch_planks': 8}, milestones=['birch_planks', 'stick'])
+    for label, task in [('birch', birch), ('supplied', supplied)]:
+        for show in (False, True):
+            suffix = 'shown' if show else 'hidden'
+            result.append(dict(task, id=f'lab_reread_{label}_{suffix}', prompt=request,
+                               show_example=show, sample_skill='craft_wooden_axe',
+                               sample_version='8373bba95bda620791c6090c4cea5e13f4055d67682150e25251f38159a5aa7f'))
     result += [birch, dict(birch, id='lab_recipe_query', modes=['world'], recipe_query=True,
                            budget={'seconds': 60}, prompt='')]
     query = result[-1]
     spruce = dict(supplied, inventory={'spruce_planks': 6, 'stick': 4}, milestones=['spruce_planks', 'stick'])
-    for name, task in [('oak', axes), ('birch', birch), ('supplied', supplied), ('spruce', spruce)]:
+    spruce_only = dict(spruce, inventory={'spruce_planks': 8})
+    for name, task in [('oak', axes), ('birch', birch), ('supplied', supplied), ('spruce', spruce),
+                       ('spruce_only', spruce_only)]:
         result.append(dict(task, id='lab_replay_two_axes_' + name, replay='craft_wooden_axe',
                            replay_args={'count': 2}, prompt=''))
     result.append(dict(query, id='lab_search_range', search_range=True))
@@ -116,7 +124,7 @@ def validate_lab(args, tasks):
             raise ValueError('Lab trials require a separate run with game scope')
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.workspace or ''):
             raise ValueError('Choose an initial workspace or empty')
-        if args.workspace == 'empty' and any(task.get('replay') for task in tasks):
+        if args.workspace == 'empty' and any(task.get('replay') or task.get('sample_skill') for task in tasks):
             raise ValueError('Replay needs a saved workspace')
     if args.save_workspace and args.mode != 'play':
         if (args.mode != 'loop' or lab != [True] or len(args.seed) != 1 or args.repeats != 1

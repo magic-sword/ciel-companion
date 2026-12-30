@@ -289,6 +289,29 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             validate_lab(args, [tasks["lab_adapt_axe"]])
 
+    async def test_reread_changes_only_retention_after_the_same_execution(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        for material in ('birch', 'supplied'):
+            hidden, shown = (tasks[f'lab_reread_{material}_{s}'] for s in ('hidden', 'shown'))
+            self.assertEqual(hidden | dict(id=shown['id'], show_example=True), shown)
+            for case in (hidden, shown):
+                name, version = case['sample_skill'], case['sample_version']
+                loop = SimpleNamespace(learn=False, book=SimpleNamespace(versions={f'game/skills/{name}.js': version}),
+                                       _skill=AsyncMock(), reflect=AsyncMock(), hear=Mock(),
+                                       skill_examples=[(name, version, dict(acts=0, before=case['inventory'],
+                                                                               after=case['inventory']))])
+                driver = SimpleNamespace(loop=loop, trace=Mock(), _run=AsyncMock())
+                await LoopDriver._reread_trial(driver, case)
+                loop.reflect.assert_awaited_once()
+                loop.hear.assert_called_once_with(case['prompt'])
+                self.assertEqual(bool(loop.skill_examples), case['show_example'])
+                loop.book.versions.clear()
+                with self.assertRaises(ValueError):
+                    await LoopDriver._reread_trial(driver, case)
+                loop._skill.assert_awaited_once_with(name, {'count': 2})
+        spruce = tasks['lab_replay_two_axes_spruce_only']
+        self.assertEqual(spruce['inventory'], {'spruce_planks': 8})
+
     async def test_replay_bypasses_decisions(self):
         driver = SimpleNamespace(loop=SimpleNamespace(_skill=AsyncMock()))
         await LoopDriver.submit(driver, {"replay": "craft_wooden_pickaxe"})

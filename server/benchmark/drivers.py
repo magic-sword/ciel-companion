@@ -696,8 +696,32 @@ class LoopDriver:
             self.task = asyncio.create_task(self.loop._skill(task['replay'], task.get('replay_args', {'wood': 'oak'})))
             return
         self.followup = asyncio.Event()
+        if task.get('sample_skill'):
+            self.task = asyncio.create_task(self._reread_trial(task))
+        else:
+            self.loop.hear(task['prompt'])
+            self.task = asyncio.create_task(self._run())
+
+    async def _reread_trial(self, task):
+        # Both arms start with the same no-op execution inside the task clock.
+        name = task['sample_skill']
+        version = task['sample_version']
+        if self.loop.learn or self.loop.book.versions.get(f'game/skills/{name}.js') != version:
+            raise ValueError('Expected the frozen skill and learning disabled')
+        await self.loop._skill(name, {'count': 2})
+        if not self.loop.skill_examples:
+            raise ValueError('Missing observed skill execution')
+        skill, revision, sample = self.loop.skill_examples[-1]
+        if ((skill, revision) != (name, version) or sample.get('acts') != 0
+                or sample.get('before') != task['inventory'] or sample.get('after') != task['inventory']):
+            raise ValueError('Unexpected initial skill execution')
+        await self.loop.reflect()  # learn=False clears immediate notes without asking the model.
+        self.loop.skill_run = (None, 0)
+        if not task['show_example']:
+            self.loop.skill_examples.clear()
+        self.trace('sample_ready', version=version, retained=task['show_example'])
         self.loop.hear(task['prompt'])
-        self.task = asyncio.create_task(self._run())
+        await self._run()
 
     async def stop(self, task):
         self.stop_asked = time.time()

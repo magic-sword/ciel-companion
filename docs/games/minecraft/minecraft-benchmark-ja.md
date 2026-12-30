@@ -168,6 +168,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 `world --task lab_recipe_query --seed 7101 --blocked-action '!obtainItem'` はシラカバの板材8個と作業台がある研究区画で、木の斧2本の照会結果と照会直後の持ち物を確認する。棒を1回、斧を2回製作し、各操作の増減と最終所持を照合する（60秒）。`loop --task lab_allocate_birch` では同じ依頼・材料でモデル自身が操作を選ぶ（90秒）。
 
+再読時の実行例を比べるには `loop --workspace axeR46 --workspace-scope game --actions assisted-items --blocked-action '!obtainItem'` で lab_reread_birch_hidden・lab_reread_birch_shown または lab_reread_supplied_hidden・lab_reread_supplied_shown を1件ずつ別の保存先で実行する。課題時間内で技を1回実行し、対象の版・内部操作0回・前後の所持数を照合する。学習を切った区切りで会話履歴と直前の通知を消し、hidden だけ再読用の実行例も消す。同じ修正依頼を出し、skill_read の examples と書込版を記録する。最初の実行は評価器が行い、モデルの自発的な技の選択に含めない。固定再生では lab_replay_two_axes_spruce_only でトウヒ8枚だけの条件も確認できる。
+
 保存先 axeR46 の技を使う `loop --task lab_axe_revision` と `lab_axe_revision_evidence` は、オークの板材6枚と棒4本を渡し、技の修正と木の斧2本の製作を頼む。後者だけに元の版とこの版の実測結果を添える。各試行は初期の技から始め、別名で保存する。再生は元の3条件に加え、依頼で触れないトウヒの板材6枚と棒4本を lab_replay_two_axes_spruce で試す。修正の依頼と固定再生を区別し、所持による課題判定を維持する。
 
 保存した技を使う `loop --task lab_axe_feedback` と `lab_axe_repair` は lab_allocate_axe_supplied の依頼文だけを変える。前者は前回の材料不足と斧1本の結果を伝え、後者ではさらに技の修正を依頼する。後者は明示的に修正を頼んだ対照条件。技を使う操作は強制しない。課題判定は斧2本の所持。技の修正は skill_written の rewrite と ok、保存したファイルの差分、別試行の再生結果で確認する。
