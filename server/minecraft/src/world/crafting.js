@@ -73,6 +73,7 @@ export function craftSummary({ craft: c }) {
   const amounts = (c.materials ?? []).map(m => `${m.item} 必要${m.required}個・所持${m.held}個・不足${m.missing}個`);
   const totals = amounts.length ? `。${c.requested}回分の材料例：${amounts.join('、')}` : '';
   const unit = c.quantity && c.per_run ? `追加希望${c.quantity}個、1回で${c.per_run}個、` : '';
+  const table = c.known_table ? `。見かけた作業台の位置 (${c.known_table.join(', ')})` : '';
   const details = batches.length ? `。製作1回分の例：${batches.join('、')}` : '';
-  return `${c.item} の製作報告 ${unit}${c.reported ?? '不明'}/${c.requested}回${reason ? '、' + reason : ''}${totals}${details}`;
+  return `${c.item} の製作報告 ${unit}${c.reported ?? '不明'}/${c.requested}回${reason ? '、' + reason : ''}${table}${totals}${details}`;
 }

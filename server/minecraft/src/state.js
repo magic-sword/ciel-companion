@@ -35,7 +35,7 @@ const INTERESTING = /_log$|_ore$|^(lava|water|crafting_table|chest|furnace|ancie
 const interesting = (name) => INTERESTING.test(name) || FLOWER_NAMES.includes(name);
 
 // 近くの、今見えるブロックの種類と数（重いので、呼ぶのは 10 秒に 1 回ほど。main.js）。見えたブロックは覚える（集めるときに使う）
-export function nearbyBlocks(bot) {
+export function nearbyBlocks(bot, onTable) {
   if (!bot?.entity) return {};
   const ids = Object.values(bot.registry.blocksByName).filter((b) => interesting(b.name)).map((b) => b.id);
   const counts = {};
@@ -43,6 +43,7 @@ export function nearbyBlocks(bot) {
     const name = bot.blockAt(p)?.name;
     if (!name || !canSee(bot, p)) continue;
     remember(bot, p, name);
+    if (name === 'crafting_table') onTable?.(p);
     counts[name] = (counts[name] ?? 0) + 1;
   }
   return counts;

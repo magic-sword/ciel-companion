@@ -139,6 +139,10 @@ def review(trace: Path):
                     "craft": ("requested", "reported", "item", "limiting", "quantity", "per_run"),
                 }[kind]
                 report = result[kind]
+                if kind == "craft" and report.get("reason") == "missing_table":
+                    table = report.get("known_table")
+                    if isinstance(table, list) and len(table) == 3 and all(type(n) is int for n in table):
+                        event["known_table"] = table
                 event.update({key: report[key] for key in fields if key in report})
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
                 if kind == "placement" and result.get("in_skill") is None:
@@ -182,6 +186,10 @@ def review(trace: Path):
                 if label in {"craftRecipe", "craftItems", "collectBlocks", "obtainItem"} and isinstance(args, list) and args:
                     label += ":" + str(args[0])
                 event["choice"] = label
+                if isinstance(e.get("block_names_before"), list):
+                    event["table_listed"] = "crafting_table" in e["block_names_before"]
+                if label == "searchForBlock" and isinstance(args, list) and args and args[0] == "crafting_table":
+                    event["table_search"] = True
                 if label == "digDown" and isinstance(args, list) and len(args) == 1 and type(args[0]) is int:
                     event["requested_depth"] = args[0]
                 if label == "breakBlockAt" and isinstance(args, list) and len(args) == 3 and all(type(n) is int for n in args):

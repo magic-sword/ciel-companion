@@ -122,7 +122,7 @@ Minecraft の技内の実動作は、前の技内動作の発行から50ミリ�
 
 `getCraftingPlan(item, quantity)` は追加で欲しい個数を指定する読み取り専用の照会。手持ちの材料と所持中または16ブロック以内の作業台を使う例を、Mindcraftのレシピから最大3段・候補128件で探す。直接必要な材料を先に取り分け、余りを次の計算に回す。見つかった例は製作回数、材料総数、産出総数と1回分の産出数を返す。材料の混在、作業台までの経路、実行時のレシピ選択によっては例通りに作れる保証はない。見つからない場合はMindcraftの標準見積もりに戻す。対象が既にある場合も追加個数を使う。材料を消費するのは別に発行する製作操作。
 
-`craftRecipe` の正常終了時は `action_done`、待ち合わせた結果、技の act の戻り値に `craft` と `changed` を添える。craft の item は対象、requested と reported は依頼回数とMindcraftが報告した製作回数。status は complete・partial・blocked・unknown。材料不足（missing_materials）、作業台不足（missing_table）、レシピなし（no_recipe）は reason に入る。判別不能・報告の重複は unknown で reported は null。changed は持ち物の増減で、1回で複数個できる場合もある。操作の終了を示す ok と分け、シエルには summary を通して回数・理由・増減と元の出力を渡す。
+`craftRecipe` の正常終了時は `action_done`、待ち合わせた結果、技の act の戻り値に `craft` と `changed` を添える。craft の item は対象、requested と reported は依頼回数とMindcraftが報告した製作回数。status は complete・partial・blocked・unknown。材料不足（missing_materials）、作業台不足（missing_table）、レシピなし（no_recipe）は reason に入る。作業台不足のとき、同じ受け持ちの周囲走査で視認した作業台のうち、現在も読み込み済みで同じブロックと確認できた最寄り1件を craft.known_table に [x, y, z] で返し、summary に位置を添える。候補は直近8か所まで。再参加・別次元に持ち越さず、移動や製作は自動実行しない。判別不能・報告の重複は unknown で reported は null。changed は持ち物の増減で、1回で複数個できる場合もある。操作の終了を示す ok と分け、シエルには summary を通して回数・理由・増減と元の出力を渡す。
 
 材料不足で製作が0回だった場合、先頭レシピと産出数が同じ候補から直接材料の不足個数の合計が最小の例を選ぶ。`craft.materials` は依頼回数分の材料ごとの品名 item・必要数 required・操作開始時の所持数 held・不足数 missing。材料例があるときは summary と技の履歴 trail にこの数量を表示し、先頭レシピの出力は操作結果の output に保持する。選んだ例の材料のうち、依頼回数に足りず、操作開始時の持ち物で1回分の材料が揃い、1回で複数個できるものは `craft.batches` に品名 item・材料 inputs・産出数 output を添える。ゲームのレシピに基づく1回分の例で、作業台への到達や複数レシピの同時実行は保証しない。操作の引数や製作回数は変更しない。
 

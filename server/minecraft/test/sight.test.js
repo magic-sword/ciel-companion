@@ -6,6 +6,7 @@ import { Vec3 } from 'vec3';
 import { canSee, known, notices, remember } from '../src/sight.js';
 import { planCraft } from '../src/craft-plan.js';
 import { nearbyBlocks } from '../src/state.js';
+import { WorldSession } from '../src/world/server.js';
 
 const require = createRequire(import.meta.url);
 const registry = require('prismarine-registry')('1.21.11');
@@ -21,6 +22,32 @@ test('作業台の記憶は、見えなくなっても残り、再参加した�
   assert.equal(known(bot, at), true);
   bot.entity = { ...bot.entity };
   assert.equal(known(bot, at), false);
+});
+
+test('a table shortage can report only a visible, still present table from this claim', () => {
+  const { bot, set } = world();
+  const session = new WorldSession(() => bot);
+  const report = (reason = 'missing_table') => {
+    session.send(JSON.stringify({ type: 'done', id: 1, ok: true,
+      note: { craft: { item: 'stone_pickaxe', requested: 1, reported: 0, reason } } }));
+    return session.results.get(1);
+  };
+  set(0, 58, 0, 'crafting_table');
+  nearbyBlocks(bot, p => session.rememberTable(p));
+  assert.equal(report().craft.known_table, undefined);
+  set(4, 64, 0, 'crafting_table');
+  set(0, 64, 5, 'crafting_table');
+  nearbyBlocks(bot, p => session.rememberTable(p));
+  assert.equal(report('missing_materials').craft.known_table, undefined);
+  assert.deepEqual(report().craft.known_table, [4, 64, 0]);
+  bot.entity.position = new Vec3(0.5, 64, 25);
+  assert.deepEqual(report().craft.known_table, [0, 64, 5]);
+  assert.match(report().summary, /作業台の位置 \(0, 64, 5\)/);
+  assert.equal(new WorldSession(() => bot).nearestTable(), undefined);
+  set(0, 64, 5, 'air');
+  assert.deepEqual(report().craft.known_table, [4, 64, 0]);
+  bot.entity = { ...bot.entity };
+  assert.equal(report().craft.known_table, undefined);
 });
 
 // 地面（y 63 まで石、上に草）。シエルは (0, 64, 0) に立つ

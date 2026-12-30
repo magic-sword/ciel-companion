@@ -5,6 +5,7 @@
 import http from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/agent/commands/index.js';
+import { known } from '../sight.js';
 import { describeDrops } from './drops.js';
 import { describeMaterials } from './materials.js';
 import { heldRecipeText } from './recipe-query.js';
@@ -25,7 +26,9 @@ const TEXT = /^[^"\n\r]{0,200}$/;
 
 // 体の知らせを受ける、会話の代わり（main.js の link と同じ形：readyState・bodyScope・send）
 export class WorldSession {
-  constructor() {
+  constructor(bot) {
+    this.bot = bot;
+    this.tables = new Map();
     this.token = randomUUID();
     this.bodyScope = randomUUID();
     this.readyState = 1;
@@ -39,6 +42,32 @@ export class WorldSession {
     this.skill = null;       // 走っている技のスクリプト {id, name, cancel}
     this.nextSkill = 0;
     this.skillActs = new Map();   // 技の中で送った操作の action_id → 技の番号
+  }
+
+  // Record only tables seen during this claim. The sight cache also checks the
+  // current body and loaded block before a past observation can be reused.
+  rememberTable(pos) {
+    const bot = this.bot();
+    if (this.tableBody !== bot.entity || this.tableDimension !== bot.game?.dimension) {
+      this.tables.clear();
+      this.tableBody = bot.entity;
+      this.tableDimension = bot.game?.dimension;
+    }
+    this.tables.delete(pos.toString());
+    this.tables.set(pos.toString(), pos);
+    if (this.tables.size > 8) this.tables.delete(this.tables.keys().next().value);
+  }
+
+  nearestTable() {
+    const bot = this.bot?.();
+    if (!bot?.entity || bot.entity !== this.tableBody || bot.game?.dimension !== this.tableDimension) return;
+    const here = bot.entity.position;
+    let nearest;
+    for (const [key, pos] of this.tables) {
+      if (!known(bot, pos) || bot.blockAt(pos)?.name !== 'crafting_table') this.tables.delete(key);
+      else if (!nearest || here.distanceTo(pos) < here.distanceTo(nearest)) nearest = pos;
+    }
+    return nearest && [nearest.x, nearest.y, nearest.z];
   }
 
   send(raw) {
@@ -66,6 +95,10 @@ export class WorldSession {
         if (rest.note.craft) result.craft = rest.note.craft;
         else result.collection = rest.note.collection;
         result.changed = rest.note.changed ?? null;
+        if (result.craft?.reason === 'missing_table') {
+          const table = this.nearestTable();
+          if (table) result.craft.known_table = table;
+        }
         const report = result.craft ? craftSummary(result) : collectionSummary(result);
         // Keep raw output for diagnostics, but do not mix the default recipe with the selected variant.
         const evidence = result.craft?.materials ? { changed: result.changed, output: '' } : result;
@@ -359,7 +392,7 @@ export function createWorldApi(deps) {
         return [400, { error: 'bad_exclude' }];
       }
       if (session) return [409, { error: 'busy' }];
-      const s = new WorldSession();
+      const s = new WorldSession(deps.bot);
       s.craftItems = body?.craft_items === true;
       s.excluded = exclude.map(x => `!${x}`);
       s.directExcluded = [...s.excluded, ...direct.map(x => `!${x}`)];

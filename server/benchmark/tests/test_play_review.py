@@ -293,6 +293,24 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("operations", second["events"][2])
         self.assertNotIn("private", json.dumps(index))
 
+    def test_table_evidence_distinguishes_observation_from_recall(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        search = dict(kind="decision", do=dict(kind="act", action="searchForBlock", args=["crafting_table", 32]))
+        def shortage(coords):
+            return dict(kind="world_event", event=dict(kind="action_done", action_id=1,
+                        craft=dict(reason="missing_table", known_table=coords)))
+        rows = [dict(search, block_names_before=["private", "crafting_table"]), shortage([1, 64, 1]),
+                dict(search, block_names_before=[]), shortage(["private", 0, 0]), search]
+        (self.root / "trace.jsonl").write_text("\n".join(json.dumps(dict(row, t=i)) for i, row in enumerate(rows)))
+        events = export(self.root)["rounds"][0]["events"]
+        self.assertTrue(events[0]["table_listed"])
+        self.assertEqual(events[1]["known_table"], [1, 64, 1])
+        self.assertFalse(events[2]["table_listed"])
+        self.assertTrue(events[2]["table_search"])
+        self.assertNotIn("known_table", events[3])
+        self.assertNotIn("table_listed", events[4])
+        self.assertNotIn("private", json.dumps(events))
+
     def test_recipe_runs_and_item_delta_are_distinct_from_decisions(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         result = dict(kind="action_done", action_id=8, in_skill=3, summary="private", output="private",
