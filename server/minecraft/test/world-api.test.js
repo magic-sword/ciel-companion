@@ -10,6 +10,7 @@ import { syncDirectDig } from '../src/world/dig-sync.js';
 import { BodyCommands } from '../src/body-command.js';
 import { message } from '../src/protocol.js';
 import { createWorldApi, commandText } from '../src/world/server.js';
+import { describeMaterials } from '../src/world/materials.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
 import { beginPlacement, placementReport, reviewPlacements } from '../src/world/placement.js';
@@ -133,27 +134,52 @@ test('observation separates nearby drops from inventory and limits them by dista
   } finally { w.close(); }
 });
 
+test('material scan covers the whole sphere and bounds both ray checks and output', () => {
+  const bot = fakeBot();
+  const visited = new Set();
+  bot.blockAt = (p, extra) => {
+    if (extra === false) visited.add(p.toString());
+    return { name: 'iron_ore' };
+  };
+  assert.equal(describeMaterials(bot), '');
+  assert.equal(visited.size, 925);
+  assert.ok(visited.has(bot.entity.position.offset(0, -6, 0).toString()));
+  assert.ok(!visited.has(bot.entity.position.offset(0, -6, 1).toString()));
+  let candidates = 0;
+  bot.blockAt = (p, extra) => {
+    if (extra === false) candidates++;
+    return { name: 'bricks' };
+  };
+  assert.equal(describeMaterials(bot), '');
+  assert.equal(candidates, 48);
+  let target;
+  bot.blockAt = (p, extra) => {
+    if (extra === false) target = p;
+    return { name: 'bricks', boundingBox: 'empty' };
+  };
+  bot.world = { raycast: () => ({ position: target }) };
+  assert.equal(describeMaterials(bot).match(/\(/g).length, 16);
+});
+
 test('material view only shows visible cells on an opted-in session', async () => {
   const w = await setup();
   try {
     const { bot } = w;
-    const wall = new Vec3(10, 64, -2);
+    bot.entity.position = new Vec3(0.5, 64, 0.5);
+    const wall = new Vec3(1, 64, 3);
     const behind = wall.offset(0, 0, 1);
-    bot.registry = { blocksByName: { stone_bricks: { name: 'stone_bricks', id: 1 }, iron_ore: { name: 'iron_ore', id: 2 } } };
-    bot.findBlocks = ({ matching, count, maxDistance }) => {
-      assert.deepEqual(matching, [1]);
-      assert.equal(count, 48);
-      assert.equal(maxDistance, 6);
-      return [wall, behind];
+    const floor = new Vec3(-3, 63, -1);
+    bot.blockAt = p => {
+      if (p.equals(wall) || p.equals(behind)) return { name: 'stone_bricks' };
+      if (p.equals(floor)) return { name: 'oak_planks' };
+      return { name: 'air', boundingBox: 'empty' };
     };
-    bot.blockAt = p => p.equals(wall) || p.equals(behind)
-      ? { name: 'stone_bricks' } : { boundingBox: 'empty' };
-    bot.world = { raycast: () => ({ position: wall }) };
+    bot.world = { raycast: (_, dir) => ({ position: dir.x < 0 ? floor : wall }) };
     const { json } = await w.call('POST', '/join', { diagnostics: 'materials' });
     assert.equal(json.diagnostics, 'materials');
     w.setToken(json.token);
     const view = async () => (await w.call('GET', '/observe')).json.surroundings;
-    assert.equal(await view(), '見える建材の位置（x,y,z）：stone_bricks (10,64,-2)。');
+    assert.equal(await view(), '見える建材の位置（x,y,z）：stone_bricks (1,64,3)、oak_planks (-3,63,-1)。');
     await w.call('POST', '/leave');
     await w.join();
     assert.equal(await view(), undefined);
