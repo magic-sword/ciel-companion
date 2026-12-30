@@ -396,7 +396,9 @@ class WorldDriver:
         if self.diagnostics and joined.get('diagnostics') != self.diagnostics:
             await self.close()
             raise RuntimeError('World diagnostics unavailable')
-        self.trace('world_joined', world=joined.get('world'), immediate_dig=joined.get('immediate_dig'))
+        self.idle_pickup = joined.get('idle_pickup')
+        self.trace('world_joined', world=joined.get('world'), immediate_dig=joined.get('immediate_dig'),
+                   idle_pickup=self.idle_pickup)
 
     async def _events(self, wait_ms=0):
         status, r = await self.call('GET', f'/events?after={self.cursor}&wait_ms={wait_ms}', timeout=wait_ms / 1000 + 10)
@@ -444,6 +446,21 @@ class WorldDriver:
         return status == 200 and r.get('result') is True
 
     async def _play(self, task):
+        if task.get('drop_action'):
+            from .lab import UNDERFOOT
+            if self.idle_pickup is not False:
+                raise RuntimeError('Destination probe requires idle pickup disabled')
+            x, y, z = UNDERFOOT
+            command = {'descent': f'!goToCoordinates({x}, {y}, {z}, 1)',
+                       'touch': '!useOn("hand", "item")'}[task['drop_action']]
+            await self.act(command)
+            status, seen = await self.call('GET', '/observe')
+            if status != 200:
+                raise RuntimeError('Missing destination observation')
+            self.trace('arrival_inventory', inventory=seen.get('inventory'), surroundings=seen.get('surroundings'))
+            await self._events()
+            self.completed_at = time.time()
+            return
         if task.get('surface_exit'):
             result = await self.act('!goToSurface()')
             self.completed_at = time.time()

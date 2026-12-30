@@ -118,6 +118,9 @@ def study_tasks(tasks):
     result.extend([buried, dict(buried, id='lab_drop_buried_hidden', hide_drops=True)])
     mined = dict(buried, id='lab_drop_mined', drop_terrain='mined')
     result.extend([mined, dict(mined, id='lab_drop_mined_hidden', hide_drops=True)])
+    for action in ('descent', 'touch'):
+        result.append(dict(buried, id='lab_drop_' + action, modes=['world'], drop_terrain='underfoot',
+                           drop_action=action, prompt=''))
     for terrain in ('flat', 'steps'):
         result.append(dict(id='lab_drop_' + terrain, modes=['loop'], diagnostics='pickup',
                            drop_terrain=terrain, play_tables=True, forest='none',
@@ -223,7 +226,7 @@ def study_tasks(tasks):
 
 
 def scripted_lab_task(task):
-    flags = ('break_probe', 'collect_block', 'production_reuse', 'furnace_probe', 'craft_results', 'surface_exit', 'recipe_query')
+    flags = ('drop_action', 'break_probe', 'collect_block', 'production_reuse', 'furnace_probe', 'craft_results', 'surface_exit', 'recipe_query')
     return task['id'].startswith('lab_') and any(task.get(key) for key in flags)
 
 
@@ -407,12 +410,17 @@ def drop_trial_client(base, hidden):
     return DropTrialClient
 
 
+# Resting coordinates selected after the first direct stone break in P101.
+UNDERFOOT = (0.13, 62, 0.88)
+
+
 def place_drop(world, terrain):
     x, y, z, count = {'flat': (4.5, 64, 0.5, 2), 'steps': (4.5, 62, 0.5, 2),
-                      'buried': (0.5, 62, 1.5, 1)}[terrain]
-    if terrain == 'buried':
-        world._write('setblock 0 62 1 minecraft:air')
-        if not world._matches((0, 63, 1), 'grass_block') or not world._matches((0, 61, 1), 'stone'):
+                      'buried': (0.5, 62, 1.5, 1), 'underfoot': (*UNDERFOOT, 1)}[terrain]
+    if terrain in ('buried', 'underfoot'):
+        cell = int(z)
+        world._write(f'setblock 0 62 {cell} minecraft:air')
+        if not world._matches((0, 63, cell), 'grass_block') or not world._matches((0, 61, cell), 'stone'):
             raise RuntimeError('Missing covered drop cell')
     if terrain == 'steps':
         world._write('fill 2 63 -1 5 63 1 minecraft:air')

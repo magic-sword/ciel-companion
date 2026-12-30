@@ -451,6 +451,27 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeError):
             place_drop(world, task['drop_terrain'])
 
+    async def test_destination_probes_use_one_action_and_no_idle_pickup(self):
+        tasks = [t for t in load_tasks() if t.get('drop_action')]
+        validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), tasks)
+        self.assertEqual(len(tasks), 2)
+        for task in tasks:
+            world = Mock()
+            world.scalar.return_value = 1
+            place_drop(world, task['drop_terrain'])
+            self.assertIn('0.13 62 0.88', world._write.call_args.args[0])
+            driver = WorldDriver('test', Mock())
+            driver.act = AsyncMock()
+            driver.call = AsyncMock(return_value=(200, dict(inventory={})))
+            driver._events = AsyncMock()
+            driver.idle_pickup = True
+            with self.assertRaises(RuntimeError):
+                await driver._play(task)
+            driver.idle_pickup = False
+            await driver._play(task)
+            expected = '!goToCoordinates(0.13, 62, 0.88, 1)' if task['drop_action'] == 'descent' else '!useOn("hand", "item")'
+            driver.act.assert_awaited_once_with(expected)
+
     def test_drop_fixture(self):
         for terrain, height in [('flat', 64), ('steps', 62)]:
             world = Mock()
