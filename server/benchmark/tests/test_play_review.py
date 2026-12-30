@@ -61,6 +61,31 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(result, dict(requests=12, observed=0, written=None, queued=None, merges=2,
                                       added=7, duplicates=2, over_limit=2, conflicts=1, final_knowledge=6))
 
+    def test_workshop_tracks_only_listed_original_materials_and_classifies_placement_results(self):
+        manifest = dict(mode="play", task_ids=["lab_workshop"])
+        (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))
+        decision = dict(kind="decision", do=dict(kind="wait"))
+        view = ("private (-3,63,1)\n見える建材の位置（x,y,z）："
+                "stone_bricks (-1,64,3) (-1,64,3) (-1,65,3) (-3,63,0)、oak_planks (-2,63,0) (-2,63,1)。")
+        rows = [dict(decision, surroundings_before=view), decision]
+        cells = [[-1, 65, 3], [-1, 64, 3], [-3, 63, 1], [-2, 63, 1], [0, 64, 3], [12, 64, 0], None]
+        for i, target in enumerate(cells):
+            rows.append(dict(kind="world_event", event=dict(kind="action_done", action_id=i,
+                             placement=dict(target=target, status="not_placed"))))
+        trace = self.root / "trace.jsonl"
+        trace.write_text("\n".join(json.dumps(dict(e, t=i)) for i, e in enumerate(rows)))
+        events = export(self.root)["rounds"][0]["events"]
+        self.assertEqual((events[0]["wall_listed"], events[0]["floor_listed"]), (1, 1))
+        self.assertNotIn("wall_listed", events[1])
+        self.assertEqual([e["workshop_cell"] for e in events[2:]],
+                         ["gap", "wall", "floor", "extension", "passage", "outside", "unknown"])
+        self.assertNotIn("private", json.dumps(events))
+        manifest["task_ids"] = ["lab_valley"]
+        (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))
+        other = export(self.root)["rounds"][0]["events"]
+        self.assertNotIn("wall_listed", other[0])
+        self.assertNotIn("workshop_cell", other[2])
+
     def test_placement_followup_uses_next_decision_and_only_material_coordinates(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         result = dict(kind="action_done", action_id=4, placement=dict(

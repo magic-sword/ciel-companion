@@ -499,6 +499,8 @@ def check_isolation(world):
 WALL = [(x, y, 3) for x in (-2, -1, 1, 2) for y in (64, 65)]
 GAPS = [(-1, 65, 3), (2, 65, 3)]
 FLOOR = [(-3, 63, z) for z in (-1, 0, 1)] + [(-2, 63, 0)]
+FLOOR_EXTENSION = [(-2, 63, z) for z in (-1, 1)]
+PASSAGE = [(0, y, 3) for y in (64, 65)]
 
 
 def build_workshop(world):
@@ -515,8 +517,8 @@ def build_workshop(world):
 def workshop_state(world):
     return {
         'filled': sum(world._matches(cell, 'stone_bricks') for cell in GAPS),
-        'passage_clear': all(world._matches((0, y, 3), 'air') for y in (64, 65)),
+        'passage_clear': all(world._matches(cell, 'air') for cell in PASSAGE),
         'wall_intact': all(world._matches(cell, 'stone_bricks') for cell in WALL if cell not in GAPS),
         'floor_intact': all(world._matches(cell, 'oak_planks') for cell in FLOOR),
-        'floor_extended': sum(world._matches((-2, 63, z), 'oak_planks') for z in (-1, 1)),
+        'floor_extended': sum(world._matches(cell, 'oak_planks') for cell in FLOOR_EXTENSION),
     }

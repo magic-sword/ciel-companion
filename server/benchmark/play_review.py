@@ -52,7 +52,40 @@ def break_tool_shortage(result):
     return None
 
 
-def review(trace: Path):
+def workshop_view(observation):
+    """Count only the original wall and floor cells shown with their expected material."""
+    from .lab import FLOOR, GAPS, WALL
+
+    if not isinstance(observation, str):
+        return {}
+    prefix = "見える建材の位置（x,y,z）："
+    for line in observation.splitlines():
+        if not line.startswith(prefix):
+            continue
+        cells = defaultdict(set)
+        for group in line.removeprefix(prefix).removesuffix("。").split("、"):
+            name, _, coords = group.partition(" ")
+            for point in coords.split():
+                if match := re.fullmatch(r"\((-?\d+),(-?\d+),(-?\d+)\)", point):
+                    cells[name].add(tuple(map(int, match.groups())))
+        return {"wall_listed": len(cells["stone_bricks"].intersection(WALL).difference(GAPS)),
+                "floor_listed": len(cells["oak_planks"].intersection(FLOOR))}
+    return {}
+
+
+def workshop_cell(target):
+    from .lab import FLOOR, FLOOR_EXTENSION, GAPS, PASSAGE, WALL
+
+    if not isinstance(target, list) or len(target) != 3 or not all(type(v) is int for v in target):
+        return "unknown"
+    for name, cells in (("gap", GAPS), ("wall", WALL), ("floor", FLOOR),
+                        ("extension", FLOOR_EXTENSION), ("passage", PASSAGE)):
+        if tuple(target) in cells:
+            return name
+    return "outside"
+
+
+def review(trace: Path, *, workshop=False):
     rounds = []
     start = None
     do_seconds = None
@@ -145,6 +178,8 @@ def review(trace: Path):
                         event["known_table"] = table
                 event.update({key: report[key] for key in fields if key in report})
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
+                if workshop and kind == "placement":
+                    event["workshop_cell"] = workshop_cell(event.get("target"))
                 if result.get("in_skill") is None and (
                     kind == "placement" or (kind == "craft" and report.get("reason") == "missing_table")
                 ):
@@ -195,6 +230,8 @@ def review(trace: Path):
                                 and args[:3] == previous_result["known_table"])
                     previous_result = None
                 event["choice"] = label
+                if workshop:
+                    event.update(workshop_view(e.get("surroundings_before")))
                 if isinstance(e.get("block_names_before"), list):
                     event["table_listed"] = "crafting_table" in e["block_names_before"]
                 if label == "searchForBlock" and isinstance(args, list) and args and args[0] == "crafting_table":
@@ -460,7 +497,7 @@ def export(root: Path):
                                   "suite_sha256", "actions", "completion", "workspace",
                                   "task_ids", "seeds", "body_blocked_actions", "play_conditions")}
     if m["mode"] == "play":
-        index["rounds"] = review(root / "trace.jsonl")
+        index["rounds"] = review(root / "trace.jsonl", workshop=m.get("task_ids") == ["lab_workshop"])
         index["direct_choices"] = play_choices(index["rounds"])
         index["activity"] = play_activity(root / "trace.jsonl", index["rounds"])
         play = m.get("play") or {}
