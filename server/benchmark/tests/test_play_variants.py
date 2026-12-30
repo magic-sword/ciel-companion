@@ -39,6 +39,13 @@ class Variants(unittest.IsolatedAsyncioTestCase):
             play.play_cue(short, True)
 
     def test_material_view_uses_one_diagnostic_and_is_play_only(self):
+        args = SimpleNamespace(recent_materials=True)
+        parser = Mock()
+        self.assertEqual(play_variants.selected(args, 'play', parser), ['--recent-materials'])
+        parser.error.assert_not_called()
+        args.show_materials = True
+        play_variants.selected(args, 'play', parser)
+        parser.error.assert_called_once()
         args = SimpleNamespace(show_materials=True)
         parser = Mock()
         self.assertEqual(play_variants.selected(args, 'play', parser), ['--show-materials'])
@@ -137,7 +144,9 @@ class Variants(unittest.IsolatedAsyncioTestCase):
         ]
         for keep, style, outcome, action_id, skill, carry in cases:
             args = SimpleNamespace(seed=[11], world_url='', play_seconds=60, keep_arena=keep, play_style=style,
-                                   trace_pickups=keep, show_materials=not keep and style == 'inline', repeat_layout=not keep and style == 'inline',
+                                   trace_pickups=keep, show_materials=not keep and style == 'inline',
+                                   recent_materials=not keep and style == 'baseline',
+                                   repeat_layout=not keep and style == 'inline',
                                    carry_history=style == 'inline')
             arena, trace, manifest = Mock(), Mock(), {}
             arena.snapshot.return_value = {'inventory': {}}
@@ -176,8 +185,9 @@ class Variants(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(manifest['play_conditions']['keep_arena'], keep)
             self.assertEqual(manifest['play_conditions']['carry_actions'], keep and style != 'baseline')
             self.assertEqual(manifest['play_conditions']['trace_pickups'], keep)
-            expected = 'pickup' if keep else 'materials' if args.show_materials else None
+            expected = 'pickup' if keep else 'materials' if args.show_materials else 'materials-recent'
             self.assertEqual(factory.call_args.kwargs['diagnostics'], expected)
-            self.assertEqual(manifest['play_conditions'].get('show_materials', False), args.show_materials)
+            self.assertEqual(manifest['play_conditions'].get('show_materials', False), not keep)
+            self.assertEqual(manifest['play_conditions'].get('recent_materials', False), args.recent_materials)
             self.assertEqual(len(manifest['play']['round_inventories']), 2)
             self.assertEqual(sum(c.args[0] == 'arena_retained' for c in trace.call_args_list), int(keep))

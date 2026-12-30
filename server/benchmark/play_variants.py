@@ -1,7 +1,10 @@
 """Opt-in free-play conditions shared by the runner and home-server CLI."""
 import hashlib
 
+DIAGNOSTICS = {'show_materials': 'materials', 'recent_materials': 'materials-recent', 'trace_pickups': 'pickup'}
+
 FLAGS = {
+    'recent_materials': 'include visible materials and keep the last placement in view when visible',
     'show_materials': 'include visible building material coordinates in play observations',
     'trace_pickups': 'record drop and pickup timing without changing play instructions',
     'single_wait': 'reserve body wait for skill scripts during play',
@@ -19,6 +22,10 @@ def add_options(parser):
         parser.add_argument('--' + name.replace('_', '-'), action='store_true', help=help_text)
 
 
+def diagnostics(args):
+    return [mode for name, mode in DIAGNOSTICS.items() if getattr(args, name, False)]
+
+
 def selected(args, mode, parser):
     flags = ['--' + name.replace('_', '-') for name in FLAGS if getattr(args, name, False)]
     style = getattr(args, 'play_style', 'baseline')
@@ -26,7 +33,7 @@ def selected(args, mode, parser):
         flags.extend(['--play-style', style])
     if '--carry-history' in flags and style != 'inline':
         parser.error('carry-history requires inline play')
-    if '--show-materials' in flags and '--trace-pickups' in flags:
+    if len(diagnostics(args)) > 1:
         parser.error('choose a single world diagnostic')
     if '--repeat-layout' in flags and '--keep-arena' in flags:
         parser.error('repeat-layout resets the arena and cannot be combined with keep-arena')

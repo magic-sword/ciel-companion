@@ -16,7 +16,7 @@ from pathlib import Path
 import shutil
 import time
 
-from .play_variants import play_cue
+from .play_variants import diagnostics, play_cue
 
 DATA = Path(__file__).parent / 'data'
 LIVE = DATA / 'observations' / 'workspace'
@@ -176,20 +176,20 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     omit = getattr(args, 'no_play_examples', False)
     style = getattr(args, 'play_style', 'baseline')
     single_wait = getattr(args, 'single_wait', False)
-    trace_pickups = getattr(args, 'trace_pickups', False)
-    show_materials = getattr(args, 'show_materials', False)
-    diagnostics = 'materials' if show_materials else 'pickup' if trace_pickups else None
+    diagnostic, = diagnostics(args) or [None]
     driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')],
-                        omit_examples=omit, style=style, single_wait=single_wait, diagnostics=diagnostics,
+                        omit_examples=omit, style=style, single_wait=single_wait, diagnostics=diagnostic,
                         craft_items=getattr(args, 'actions', 'all') == 'assisted-items')
     repeat_layout = getattr(args, 'repeat_layout', False)
     carry_history = getattr(args, 'carry_history', False)
     carry_actions = keep and style != 'baseline'
     manifest['play_conditions'] = {'keep_arena': keep, 'repeat_layout': repeat_layout, 'seconds': args.play_seconds,
                                    'carry_actions': carry_actions, 'carry_history': carry_history, 'omit_examples': omit, 'steps': PLAY_STEPS, 'style': style,
-                                   'single_wait': single_wait, 'trace_pickups': trace_pickups}
-    if show_materials:
+                                   'single_wait': single_wait, 'trace_pickups': diagnostic == 'pickup'}
+    if diagnostic in ('materials', 'materials-recent'):
         manifest['play_conditions']['show_materials'] = True
+    if diagnostic == 'materials-recent':
+        manifest['play_conditions']['recent_materials'] = True
     marker = LIVE.parent / "view-until"
     recording = getattr(args, "record_view", False)
     finals = []
