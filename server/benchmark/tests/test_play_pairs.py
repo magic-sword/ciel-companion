@@ -117,7 +117,7 @@ class PairedStudy(unittest.TestCase):
         for root, prepared in ((self.b, False), (self.c, True)):
             report = read(root / 'report.json')
             report['trials'][0].update(task='lab_transfer_gold', completion_observed=False,
-                                       fixture={'ores': [['gold_ore', 1, 63, 2]]})
+                                       fixture={'ores': [['gold_ore', 1, 63, 2]], 'removed_items': int(prepared)})
             self.save(root, report)
             folder = root / 'lab_transfer_gold-s1-r0'
             folder.mkdir()
@@ -132,6 +132,11 @@ class PairedStudy(unittest.TestCase):
         self.assertFalse(pair['C']['completion_observed'])
         (folder / 'trace.jsonl').write_text('{"kind":"other","t":1}', encoding='utf8')
         pair, = compare([self.b], [self.c], self.play)['pairs']
+        self.assertEqual((pair['B']['removed_items'], pair['C']['removed_items']), (0, 1))
+        report['trials'][0]['fixture']['ores'][0][1] = 2
+        self.save(self.c, report)
+        with self.assertRaisesRegex(ValueError, 'Mismatched fixture'):
+            compare([self.b], [self.c], self.play)
         self.assertNotIn('first_ore_attempt', pair['C'])
         self.assertFalse(pair['C']['completion_observed'])
 

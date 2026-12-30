@@ -73,6 +73,14 @@ def arm(roots, expected, workspace, *, scope='game'):
             hashes.add(t['workspace']['sha256'])
             trace = root / f'{key[0]}-s{key[1]}-r{key[2]}' / 'trace.jsonl'
             stats = counts(trace)
+            if t['task'].startswith('lab_') and 'removed_items' in t['fixture']:
+                # clear_loose_items verifies zero remaining drops before building the fixture.
+                fixture = t['fixture'].copy()
+                removed = fixture.pop('removed_items')
+                if type(removed) is not int or removed < 0:
+                    raise ValueError(f'Invalid cleanup count: {key}')
+                stats['removed_items'] = removed
+                t = dict(t, fixture=fixture)
             if t['task'].startswith('lab_transfer_'):
                 stats['completion_observed'] = t.get('completion_observed')
                 stats.update(mining_evidence(review(trace), t))
@@ -87,6 +95,8 @@ def matched_trials(left, right):
         raise ValueError('Unpaired tasks, seeds or repeats')
     for key, (before, lc) in left.items():
         after, rc = right[key]
+        if ('removed_items' in lc) != ('removed_items' in rc):
+            raise ValueError(f'Mismatched fixture cleanup metadata: {key}')
         for field in ('fixture_sha256', 'fixture', 'initial', 'budget'):
             if before[field] != after[field]:
                 raise ValueError(f'Mismatched {field}: {key}')
