@@ -175,6 +175,23 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(attempt["line"], 3)
             self.assertIs(attempt["prepared"], expected)
 
+    def test_mining_evidence_distinguishes_tool_gains_from_craft_requests_and_other_ores(self):
+        from server.benchmark.play_review import mining_evidence
+        trial = dict(task="lab_transfer_gold_ablated", fixture=dict(ores=[["gold_ore", 8, 63, -12]]),
+                     completion_observed=False)
+        events = [dict(kind="decision", choice="craftItems:iron_pickaxe", line=1),
+                  dict(kind="craft", item="iron_pickaxe", changed=None, line=2),
+                  dict(kind="decision", choice="collectBlocks:gold_ore", line=3, seconds=1, inventory_before={}),
+                  dict(kind="collection", block="gold_ore", reason="missing_tool", line=4),
+                  dict(kind="break_block", block="iron_ore", reason="missing_tool", line=5),
+                  dict(kind="craft", item="iron_pickaxe", changed={"iron_pickaxe": 1}, line=6)]
+        evidence = mining_evidence([dict(events=events)], trial)
+        self.assertFalse(evidence["first_ore_attempt"]["prepared"])
+        self.assertEqual(evidence["tool_craft_gain_lines"], [6])
+        self.assertEqual(evidence["ore_tool_shortage_lines"], [4])
+        self.assertFalse(evidence["completion_observed"])
+        self.assertEqual(mining_evidence(None, trial), {})
+
     def test_loop_separates_missing_trace_from_no_restores(self):
         trials = [dict(task=t, seed=1, repeat=0) for t in ("present", "missing")]
         (self.root / "report.json").write_text(json.dumps(dict(manifest=dict(mode="loop"), trials=trials)))

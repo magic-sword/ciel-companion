@@ -387,6 +387,21 @@ def mining_preparation(rounds, trial):
     return {}
 
 
+def mining_evidence(rounds, trial):
+    """Keep decisions, observed tool gains and shortage reports as separate evidence."""
+    attempt = mining_preparation(rounds, trial)
+    if not attempt:
+        return {}
+    tool = attempt["tool"]
+    block = trial["fixture"]["ores"][0][0]
+    events = [event for row in rounds for event in row["events"]]
+    gains = [e["line"] for e in events if e["kind"] == "craft" and e.get("item") == tool
+             and (e.get("changed") or {}).get(tool, 0) > 0]
+    shortages = [e["line"] for e in events if e.get("block") == block and e.get("reason") == "missing_tool"]
+    return {"first_ore_attempt": attempt, "tool_craft_gain_lines": gains,
+            "ore_tool_shortage_lines": shortages, "completion_observed": trial.get("completion_observed")}
+
+
 def export(root: Path):
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     m = report["manifest"]
@@ -412,11 +427,10 @@ def export(root: Path):
             rounds = review(path) if path.is_file() else None
             wall = (trial.get("fixture") or {}).get("wall")
             recovery = gate_recovery(rounds, wall)
-            mining = mining_preparation(rounds, trial)
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
                                     "placements": wall_placements(rounds, wall),
                                     **({"gate_recovery": recovery} if recovery else {}),
-                                    **({"first_ore_attempt": mining} if mining else {}),
+                                    **mining_evidence(rounds, trial),
                                     "rounds": rounds, "skills": skill_activity(rounds) if rounds is not None else None})
     return index
 
