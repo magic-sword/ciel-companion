@@ -387,9 +387,11 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                 status='placed', before='oak_planks' if case == 'door_blocked' else 'oak_door')))
             await driver._play(task)
             final = dict(initial, room_clear=True, door_attempted=driver.outcome == 'door_attempted')
-            if case == 'door_remove':
+            if case in ('door_remove', 'door_pickup'):
                 final.update(door_clear=True)
-                self.assertEqual(driver.act.await_args.args[0], '!breakBlockAt(-2, 64, 0)')
+                self.assertEqual(driver.act.await_args_list[1].args[0], '!breakBlockAt(-2, 64, 0)')
+                self.assertEqual(driver.act.await_count, 2 if case == 'door_remove' else 3)
+                self.assertFalse(achieved(task, initial, dict(final, inventory=dict(oak_door=0, oak_stairs=1))))
             elif case == 'door_blocked':
                 final.update(planks_intact=True, inventory=dict(task['inventory'], oak_planks=0))
                 self.assertFalse(achieved(task, initial, dict(final, planks_intact=False)))

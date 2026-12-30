@@ -339,7 +339,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
             if passed and task.get('surface_exit'):
                 reason = 'surface_verified'
             elif passed and door:
-                reason = {'door_remove': 'door_removed', 'door_blocked': 'planks_preserved'}.get(
+                reason = {'door_remove': 'door_removed', 'door_pickup': 'door_recovered',
+                          'door_blocked': 'planks_preserved'}.get(
                     task['station_probe'], 'room_entered')
             elif passed and replay:
                 reason = 'replay_preserved'

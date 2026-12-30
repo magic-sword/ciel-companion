@@ -106,7 +106,7 @@ TOWER_TOP = (2, 69, 0)
 HIGH_TOP = (2, 72, 0)
 HIGH_BASE = TOWER_BASE + [(2, y, 0) for y in range(69, 72)]
 TOWER_CASES = ('tower', 'steps', 'scaffold', 'high')
-DOOR_CASES = ('door', 'door_upper', 'door_blocked', 'door_remove')
+DOOR_CASES = ('door', 'door_upper', 'door_blocked', 'door_remove', 'door_pickup')
 TOWER_STEPS = [(0, 64, -1), (1, 64, -1), (1, 65, -1)]
 # Two layers around the starting position, all reachable without moving.
 PLANK_RING = [(x, y, z) for x in range(-2, 3) for z in range(-2, 3)
@@ -608,7 +608,7 @@ def achieved(task, initial, current):
             return False
         if task['station_probe'] == 'door_blocked':
             return current['planks_intact'] and current['inventory'] == dict(task['inventory'], oak_planks=0)
-        if task['station_probe'] == 'door_remove':
+        if task['station_probe'] in ('door_remove', 'door_pickup'):
             return current['door_clear'] and current['inventory'] == task['inventory']
         return (current['open_door'] and current['inventory'] == dict(oak_door=0, oak_stairs=1)
                 and tuple(map(math.floor, current['position'])) == (-4, 64, 0))

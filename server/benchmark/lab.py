@@ -73,7 +73,7 @@ def study_tasks(tasks):
                        inventory=stocked['inventory'], milestones=tracked, forest=stocked['forest'],
                        ores=stocked['ores'], mobs=stocked['mobs'],
                        play_tables=True, item='oak_planks', count=32, budget={'seconds': 60}, prompt=''))
-    for case in ('door', 'door_upper', 'door_blocked', 'door_remove'):
+    for case in ('door', 'door_upper', 'door_blocked', 'door_remove', 'door_pickup'):
         inv = {'oak_door': 1, 'oak_stairs': 1}
         if case == 'door_blocked':
             inv['oak_planks'] = 2

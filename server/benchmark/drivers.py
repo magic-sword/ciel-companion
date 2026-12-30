@@ -457,8 +457,10 @@ class WorldDriver:
                 raise RuntimeError('Missing lower plank before door placement')
         elif placed.get('placement', {}).get('status') != 'placed':
             raise RuntimeError('Door placement failed before the access probe')
-        elif case == 'door_remove':
+        elif case in ('door_remove', 'door_pickup'):
             await self.act('!breakBlockAt(-2, 64, 0)')
+            if case == 'door_pickup':
+                await self.act('!goToCoordinates(-2, 64, 0, 0)')
         else:
             if case == 'door_upper':
                 edit = await self.act('!placeBlockAt("oak_stairs", -2, 65, 0)')
