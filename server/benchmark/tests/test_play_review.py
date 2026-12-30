@@ -12,6 +12,19 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_stone_break_report_does_not_imply_pickup(self):
+        from server.benchmark.play_review import cobblestone_evidence
+        path = self.root / "trace.jsonl"
+        before = dict(kind="observation", state=dict(inventory=dict(cobblestone=0)))
+        broken = dict(kind="world_event", event=dict(kind="action_done",
+                      output="Broke stone at x:0.0, y:62.0, z:-1.0.\nprivate"))
+        after = dict(kind="observation", elapsed=8, state=dict(inventory=dict(cobblestone=1)))
+        rows = [before, broken, before, after, dict(kind="observation", state={})]
+        path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        result = cobblestone_evidence(path)
+        self.assertEqual(result["stone_break_reports"], [{"line": 2, "target": [0, 62, -1]}])
+        self.assertEqual([(e["line"], e["count"]) for e in result["cobblestone_counts"]], [(1, 0), (4, 1)])
+
     def test_inline_memo_counts_stay_in_their_round_and_separate_from_reflection(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         rows = [dict(kind="play"), dict(kind="reflect", added=2),

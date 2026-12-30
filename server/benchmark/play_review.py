@@ -488,6 +488,34 @@ def mining_evidence(rounds, trial):
             "ore_tool_shortage_lines": shortages, "completion_observed": trial.get("completion_observed")}
 
 
+def cobblestone_evidence(path):
+    """Keep body reports and independent inventory samples on separate timelines."""
+    coordinate = r"(-?\d+)(?:\.0+)?"
+    broken = re.compile(rf"Broke stone at x:{coordinate}, y:{coordinate}, z:{coordinate}\.")
+    reports, counts = [], []
+    with path.open(encoding="utf-8") as stream:
+        for line, raw in enumerate(stream, 1):
+            if not raw.strip():
+                continue
+            row = json.loads(raw)
+            if row.get("kind") == "observation":
+                state = row.get("state") or {}
+                count = (state.get("inventory") or {}).get("cobblestone")
+                if type(count) is int and (not counts or counts[-1]["count"] != count):
+                    counts.append({"line": line, "elapsed": row.get("elapsed"), "count": count,
+                                   "position": state.get("position")})
+            elif row.get("kind") == "world_event":
+                result = row.get("event") or {}
+                output = result.get("output")
+                if result.get("kind") != "action_done" or not isinstance(output, str):
+                    continue
+                for message in output.splitlines():
+                    match = broken.fullmatch(message)
+                    if match:
+                        reports.append({"line": line, "target": list(map(int, match.groups()))})
+    return {"stone_break_reports": reports, "cobblestone_counts": counts}
+
+
 def export(root: Path):
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     m = report["manifest"]
@@ -514,10 +542,11 @@ def export(root: Path):
             rounds = review(path) if path.is_file() else None
             wall = (trial.get("fixture") or {}).get("wall")
             recovery = gate_recovery(rounds, wall)
+            evidence = cobblestone_evidence(path) if trial["task"] == "lab_cobblestone" and rounds is not None else {}
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
                                     "placements": wall_placements(rounds, wall),
                                     **({"gate_recovery": recovery} if recovery else {}),
-                                    **mining_evidence(rounds, trial),
+                                    **mining_evidence(rounds, trial), **evidence,
                                     "rounds": rounds, "skills": skill_activity(rounds) if rounds is not None else None})
     return index
 
