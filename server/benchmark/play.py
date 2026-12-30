@@ -101,6 +101,8 @@ class PlayDriver:
     def record(self, kind, **data):
         if kind == 'model_request' and data.get('purpose') != 'reflect':
             self.decisions += 1
+            if isinstance(getattr(self.loop, 'history', None), list):
+                data['history_messages'] = len(self.loop.history)
             # Inspect only the operation types submitted for this decision.
             fmt = getattr(self.loop, 'format', None) or {}
             schema = fmt.get('json_schema', {}).get('schema', {})
@@ -229,7 +231,7 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
             carry_next = False
             try:
                 retain = carry_history and outcome == 'step_budget'
-                applied = await asyncio.wait_for(driver.loop.reflect(carry_history=retain), 240)
+                applied = await asyncio.wait_for(driver.loop.reflect(reserve_decisions=PLAY_STEPS if retain else 0), 240)
                 carry_next = (carry_actions and outcome == 'step_budget'
                               and (driver.loop.running is not None or driver.loop.running_skill is not None))
             except APITimeoutError:

@@ -254,14 +254,14 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         loop.history = loop.history * 25
         loop.proven.add('old')
         loop.evidence.append('old')
-        await loop.reflect(carry_history=True)
-        self.assertEqual(len(loop.history), world_loop.MAX_HISTORY)
+        await loop.reflect(reserve_decisions=12)
+        self.assertEqual(len(loop.history), world_loop.MAX_HISTORY - 24)
         self.assertFalse(loop.proven)
         self.assertFalse(loop.evidence)
         self.assertEqual(len(model.seen), 1)
         loop.hear('止めて')
         loop.reflect_requested = False
-        await loop.reflect(carry_history=True)
+        await loop.reflect(reserve_decisions=12)
         self.assertFalse(loop.history)
 
     async def test_optional_reflection_only_when_requested(self):

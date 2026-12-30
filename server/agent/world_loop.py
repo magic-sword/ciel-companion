@@ -499,7 +499,14 @@ class WorldLoop:
             return decision['say']
 
         rest = self._rest = asyncio.create_task(consume())
-        await asyncio.wait({ready, rest}, return_when=asyncio.FIRST_COMPLETED)
+        try:
+            await asyncio.wait({ready, rest}, return_when=asyncio.FIRST_COMPLETED)
+        except asyncio.CancelledError:
+            # asyncio.wait does not cancel its child. A timed-out decision must
+            # not finish during reflection or add an answer to the next round.
+            rest.cancel()
+            await asyncio.gather(rest, return_exceptions=True)
+            raise
         if not ready.done():
             rest.result()   # the stream failed before `do`: raise it
         return ready.result(), rest
@@ -712,7 +719,7 @@ class WorldLoop:
             return await self.run()
         return result
 
-    async def reflect(self, *, carry_history=False):
+    async def reflect(self, *, reserve_decisions=0):
         """区切りの振り返り。作業場と思い出を書き、会話の履歴を捨てて作業場から始め直す。
         遊びの実験で判断数の上限に達したときだけ、指定があれば直近の履歴を残す。
         書くことが無い・learn が偽なら、履歴を捨てるだけ。戻り値は world_workspace.Applied か None"""
@@ -754,9 +761,11 @@ class WorldLoop:
             self.trace('play_memos', added=merged.added, conflicts=len(merged.conflicts))
             self.memos.clear()
         self.notes = []
-        if carry_history and not self.reflect_requested and self.policy.inline and not self.inbox:
-            self.history = self.history[-MAX_HISTORY:]
-            self.trace('history_carried', messages=len(self.history))
+        if reserve_decisions > 0 and not self.reflect_requested and self.policy.inline and not self.inbox:
+            # Keep the next round's prefix stable: each decision adds an observation and a reply.
+            room = MAX_HISTORY - 2 * reserve_decisions
+            self.history = self.history[-room:] if room > 0 else []
+            self.trace('history_carried', messages=len(self.history), reserve_decisions=reserve_decisions)
         else:
             self.history = []
         self.reflect_requested = True

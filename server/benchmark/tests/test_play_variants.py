@@ -158,8 +158,8 @@ class Variants(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(arena.snapshot.call_count, 3)
             self.assertEqual(manifest['play']['rounds_detail'][0]['model_timeouts'], ['play'] if outcome == 'timeout' else [])
             self.assertEqual(loop.reflect.await_count, 2)
-            self.assertEqual([c.kwargs['carry_history'] for c in loop.reflect.await_args_list],
-                             [args.carry_history and outcome == 'step_budget', False])
+            self.assertEqual([c.kwargs['reserve_decisions'] for c in loop.reflect.await_args_list],
+                             [play.PLAY_STEPS if args.carry_history and outcome == 'step_budget' else 0, 0])
             self.assertEqual(manifest['play_conditions']['seconds'], args.play_seconds)
             self.assertEqual(manifest['play_conditions']['keep_arena'], keep)
             self.assertEqual(manifest['play_conditions']['carry_actions'], keep and style != 'baseline')

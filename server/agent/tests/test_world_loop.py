@@ -153,6 +153,29 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         world.act.assert_awaited_with('craftRecipe', d['args'])
         self.assertEqual(loop.running, 8)
 
+    async def test_cancel_before_decision_closes_stream_without_waiting_for_answer(self):
+        world, model, loop, _ = self.make([])
+        await loop.open()
+        reading = asyncio.Event()
+
+        class SlowStream(FakeStream):
+            async def _gen(self):
+                reading.set()
+                await asyncio.Event().wait()
+                yield None
+
+        stream = SlowStream([])
+        model.chat.completions.create = AsyncMock(return_value=stream)
+        task = asyncio.create_task(loop._decide('observation'))
+        await asyncio.wait_for(reading.wait(), 1)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertTrue(stream.closed)
+        self.assertTrue(loop._rest.cancelled())
+        self.assertEqual([entry['role'] for entry in loop.history], ['user'])
+        self.assertFalse(world.acts)
+
     async def test_only_autonomous_repeats_offer_the_running_id(self):
         world, _, loop, _ = self.make([])
         await loop.open()
