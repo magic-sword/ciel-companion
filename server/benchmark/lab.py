@@ -87,10 +87,15 @@ def study_tasks(tasks):
     for label, show in [('hidden', False), ('shown', True)]:
         result.append(dict(beam, id='lab_beam_neighbors_' + label, show_neighbors=show))
     result.append(dict(beam, id='lab_gate_beam_spare', inventory={'stone_bricks': 7}))
-    result.append(dict(beam, id='lab_gate_beam_vertical',
-                       study_knowledge='## ブロックの位置\n- [fact] 座標はブロック1個分のマスを表す。'
-                                       '下端の高さが y で縦に n 個積むと、最上段は y+n-1、'
-                                       'そのすぐ上のマスは y+n。\n'))
+    vertical = dict(beam, id='lab_gate_beam_vertical',
+                    study_knowledge='## ブロックの位置\n- [fact] 座標はブロック1個分のマスを表す。'
+                                    '下端の高さが y で縦に n 個積むと、最上段は y+n-1、'
+                                    'そのすぐ上のマスは y+n。\n')
+    result.append(vertical)
+    tall = dict(beam, id='lab_gate_beam_tall', pillar_height=3,
+                prompt=beam['prompt'].replace('高さ2の柱', '高さ3の柱'))
+    result.append(dict(tall, id='lab_gate_beam_tall_vertical', study_knowledge=vertical['study_knowledge']))
+    result.append(tall)
     result.append(dict(beam, id='lab_gate_beam_tops',
                        prompt=beam['prompt'].replace('下端は{feet}', '上端は{tops}')))
     for label in ('hidden', 'shown', *COMPACT_VIEWS, *EXISTING_VIEWS):

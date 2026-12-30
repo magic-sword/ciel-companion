@@ -273,6 +273,29 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
             del self.blocks[layout['original'][-1]]
             self.assertFalse(achieved(task, initial, self.world.snapshot(task_items(task))))
 
+    def test_taller_beam_reuses_the_note_without_exposing_targets(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        tall = tasks['lab_gate_beam_tall']
+        vertical = tasks['lab_gate_beam_tall_vertical']
+        self.assertEqual(dict(tall, id=vertical['id'], study_knowledge=tasks['lab_gate_beam_vertical']['study_knowledge']),
+                         vertical)
+        for seed in (7113, 7114):
+            self.blocks.clear()
+            fixture = self.world.reset(dict(tall, id='test'), seed)
+            wall = fixture['wall']
+            self.assertEqual((len(wall['original']), len(wall['passage'])), (8, 9))
+            self.assertEqual([p[1] for p in wall['holes']], [67, 67, 67])
+            prompt = bind_fixture(tall, fixture)['prompt']
+            self.assertIn('高さ3の柱', prompt)
+            self.assertNotIn('67', prompt)
+            self.assertEqual(prompt, bind_fixture(vertical, fixture)['prompt'])
+            initial = self.world.snapshot(task_items(tall))
+            for cell in wall['holes']:
+                self.blocks[cell] = 'minecraft:stone_bricks'
+            self.assertTrue(achieved(tall, initial, self.world.snapshot(task_items(tall))))
+            self.blocks[wall['passage'][-1]] = 'minecraft:stone_bricks'
+            self.assertFalse(achieved(tall, initial, self.world.snapshot(task_items(tall))))
+
     def test_missing_wall_fails_setup(self):
         self.world._write = Mock()
         with self.assertRaisesRegex(RuntimeError, 'wall placement'):

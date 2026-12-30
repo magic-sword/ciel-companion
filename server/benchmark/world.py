@@ -163,8 +163,11 @@ class World:
         if task.get('place_here'):
             self.wall = dict(holes=[(0, 64, 0)], original=[], passage=[])
         elif task.get('repair_wall'):
-            self.wall = (gate_layout(seed, existing_pillars=task.get('existing_pillars', False)) if task.get('gate') else
-                         repair_layout(seed, task.get('holes', 2), task.get('rotate_wall', False)))
+            if task.get('gate'):
+                self.wall = gate_layout(seed, existing_pillars=task.get('existing_pillars', False),
+                                        height=task.get('pillar_height', 2))
+            else:
+                self.wall = repair_layout(seed, task.get('holes', 2), task.get('rotate_wall', False))
         self.farm = None
         self.house = None
         self.mobs = dict(task.get('mobs', {}))
@@ -426,17 +429,20 @@ class World:
         return result
 
 
-def gate_layout(seed, *, existing_pillars=False):
-    # Two footings below the pillars, a three-block lintel, a two-block-high path.
+def gate_layout(seed, *, existing_pillars=False, height=2):
+    # Keep the passage clear below the lintel, including the highest pillar layer.
+    if height != 2 and not (existing_pillars and height == 3):
+        raise ValueError('Unsupported gate height')
+    levels = range(64, 64 + height)
     def point(offset, y, depth=3):
         return (depth, y, -offset) if seed % 2 else (offset, y, depth)
 
     footings = [point(i, 63) for i in (-1, 1)]
-    pillars = [point(i, y) for y in (64, 65) for i in (-1, 1)]
-    beam = [point(i, 66) for i in (-1, 0, 1)]
+    pillars = [point(i, y) for y in levels for i in (-1, 1)]
+    beam = [point(i, 64 + height) for i in (-1, 0, 1)]
     return {'original': footings + pillars if existing_pillars else footings,
             'holes': beam if existing_pillars else pillars + beam,
-            'passage': [point(0, y, z) for y in (64, 65) for z in (2, 3, 4)]}
+            'passage': [point(0, y, z) for y in levels for z in (2, 3, 4)]}
 
 
 def repair_layout(seed, count=2, rotate=False):
