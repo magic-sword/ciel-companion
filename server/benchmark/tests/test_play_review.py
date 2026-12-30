@@ -140,6 +140,22 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(index["activity"]["skills"], {"failed": 1, "restored": 1, "restore_failed": 1})
         self.assertNotIn("private", json.dumps(index))
 
+    def test_tool_shortage_preserves_action_kind_without_exporting_raw_output(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        message = "Don't have right tools to break gold_ore. It needs a iron_pickaxe or better."
+        events = [dict(output="private " + message), dict(output=message + "\nprivate"),
+                  dict(collection=dict(block="gold_ore", reason="missing_tool", tool="iron_pickaxe"))]
+        rows = [dict(t=i, kind="world_event", event=dict(kind="action_done", action_id=i, ok=True, **event))
+                for i, event in enumerate(events)]
+        (self.root / "trace.jsonl").write_text("\n".join(map(json.dumps, rows)))
+        index = export(self.root)
+        results = index["rounds"][0]["events"]
+        self.assertEqual([(r["kind"], r["line"]) for r in results], [("break_block", 2), ("collection", 3)])
+        for result in results:
+            self.assertEqual(result["reason"], "missing_tool")
+            self.assertEqual(result["tool"], "iron_pickaxe")
+        self.assertNotIn("private", json.dumps(index))
+
     def test_first_ore_attempt_excludes_search_other_cells_and_later_retries(self):
         trial = dict(task="lab_transfer_gold", seed=1, repeat=0, fixture=dict(ores=[["gold_ore", 8, 63, -12]]))
         (self.root / "report.json").write_text(json.dumps(dict(manifest=dict(mode="loop"), trials=[trial])))

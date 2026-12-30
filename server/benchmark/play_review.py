@@ -1,6 +1,7 @@
 """Export an editing index from play, loop or world logs, without prompts or generated code."""
 import argparse
 import json
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -40,6 +41,17 @@ def placement_followup(placement, decision):
     return result
 
 
+def break_tool_shortage(result):
+    """Direct breakBlockAt has no structured collection result."""
+    if not isinstance(result.get("output"), str):
+        return None
+    for line in result["output"].splitlines():
+        match = re.fullmatch(r"Don't have right tools to break (\w+)\. It needs a (\w+) or better\.", line)
+        if match:
+            return {"block": match[1], "tool": match[2]}
+    return None
+
+
 def review(trace: Path):
     rounds = []
     start = None
@@ -74,7 +86,10 @@ def review(trace: Path):
                     kind = next((key for key in ("collection", "craft", "placement")
                                  if isinstance(result.get(key), dict)), None)
                     if not kind:
-                        continue
+                        shortage = break_tool_shortage(result)
+                        if not shortage:
+                            continue
+                        kind = "break_block"
                 else:
                     continue
             elif kind == "world_joined":
@@ -90,7 +105,11 @@ def review(trace: Path):
             event = {"line": line, "seconds": round(e["t"] - start, 3), "kind": kind}
             if isinstance(result.get("at"), (float, int)):
                 event["body_seconds"] = round(result["at"] - start, 3)
-            if kind == "gate_sample":
+            if kind == "break_block":
+                event.update(shortage, action_id=result["action_id"], reason="missing_tool")
+                if "in_skill" in result:
+                    event["in_skill"] = result["in_skill"]
+            elif kind == "gate_sample":
                 event["shown"] = e["shown"]
                 if "view" in e:
                     event["view"] = e["view"]
