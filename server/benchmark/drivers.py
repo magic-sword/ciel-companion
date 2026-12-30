@@ -485,6 +485,19 @@ class WorldDriver:
                 raise RuntimeError('Recipe fixture not visible to the body')
         if task.get('station_probe'):
             from .world import TOWER_BASE, TOWER_TOP, TOWER_CASES, HIGH_TOP
+            if task['station_probe'] == 'replay':
+                from .lab import tower_replay
+                intact = True
+                for item, px, py, pz in tower_replay():
+                    result = await self.act(f'!placeBlockAt("{item}", {px}, {py}, {pz})')
+                    report = result.get('placement', {})
+                    self.trace('tower_placement', report=report)
+                    if (not result.get('ok') or report.get('target') != [px, py, pz]
+                            or report.get('route_changes') or report.get('status') == 'unknown'):
+                        intact = False
+                self.outcome = 'tower_attempted' if intact else 'tower_changed'
+                self.completed_at = time.time()
+                return
             if task['station_probe'] in TOWER_CASES:
                 cells = [HIGH_TOP] if task['station_probe'] == 'high' else [*TOWER_BASE, TOWER_TOP]
                 route_reports = []

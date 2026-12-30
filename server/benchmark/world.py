@@ -511,7 +511,9 @@ class World:
             if not self.scalar('execute if entity Bench_Owner', success=True):
                 raise RuntimeError('Fixture owner disconnected')
             result['target_position'] = [self.scalar(f'data get entity Bench_Owner Pos[{i}] 1000') / 1000 for i in range(3)]
-        if getattr(self, 'station_probe', None) in TOWER_CASES:
+        if getattr(self, 'station_probe', None) == 'replay':
+            result['table_intact'] = self._matches(PLAY_TABLES[0], 'crafting_table')
+        elif getattr(self, 'station_probe', None) in TOWER_CASES:
             high = self.station_probe == 'high'
             top = HIGH_TOP if high else TOWER_TOP
             result['base_intact'] = bool(self.scalar('execute ' + ' '.join(
@@ -586,6 +588,11 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('station_probe') == 'replay':
+        checks = current.get('placement_checks', [])
+        return (current.get('route_verified', False) and current['table_intact']
+                and current['inventory']['stone_bricks'] == initial['inventory']['stone_bricks']
+                and len(checks) >= 17 and all(c['matches'] for c in checks))
     if task.get('station_probe') in TOWER_CASES:
         if not current.get('route_verified') or not current['base_intact'] or not current['table_intact']:
             return False

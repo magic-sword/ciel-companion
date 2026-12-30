@@ -23,6 +23,19 @@ _P69_GOLD = '- [hypothesis] gold_oreにはiron_pickaxe以上が必要。raw_iron
 _P69_TOOLS = _P69_IRON + _P69_GOLD
 
 
+def tower_replay():
+    # P107 placement choices only, in order including repeats and roof edits.
+    def layer(item, y):
+        return [(item, x, y, z) for z in (0, 1) for x in (0, 1)]
+
+    plank, stair = 'oak_planks', 'oak_stairs'
+    base = layer(plank, 64)[:2] + layer(plank, 65)[:2] + layer('glass', 64)[2:]
+    return (base + layer(plank, 66) + layer(stair, 67) + layer(stair, 67)[-1:]
+            + layer(plank, 68) + layer(stair, 69)[:2] + layer(stair, 69)[1:]
+            + layer(plank, 70) + layer(stair, 71) + layer(stair, 72)[:1]
+            + layer(plank, 71) + layer(stair, 72) + layer(plank, 73)[:3])
+
+
 def study_tasks(tasks):
     base = {task['id']: task for task in tasks}
     meadow = dict(base['play_meadow'], id='lab_meadow')
@@ -56,6 +69,10 @@ def study_tasks(tasks):
                        deep=True, play_tables=True, forest='none', inventory={'oak_log': 1},
                        milestones=['oak_log', 'oak_planks'], item='stick', count=4,
                        budget={'seconds': 60}, prompt=''))
+    result.append(dict(id='lab_station_replay', modes=['world'], station_probe='replay', workshop=True,
+                       inventory=stocked['inventory'], milestones=tracked, forest=stocked['forest'],
+                       ores=stocked['ores'], mobs=stocked['mobs'],
+                       play_tables=True, item='oak_planks', count=32, budget={'seconds': 60}, prompt=''))
     for case in ('steps', 'tower', 'scaffold', 'high'):
         inv = {'oak_planks': 1 if case == 'high' else 18}
         if case in ('scaffold', 'high'):

@@ -240,11 +240,14 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                     continue
                 seen_body.add(id(entry))
                 watch.event(entry,before)
-        tower = task.get('station_probe') in TOWER_CASES
+        replay = task.get('station_probe') == 'replay'
+        tower = replay or task.get('station_probe') in TOWER_CASES
         attempted = tower and driver.outcome == 'tower_attempted'
         current = await asyncio.to_thread(world.snapshot, task_items(task))
         if tower:
             current['route_verified'] = attempted
+        if replay and driver.completed_at is not None:
+            current['placement_checks'] = await asyncio.to_thread(world.check_placements, trace.execution())
         now = clock()
         elapsed = now-started
         watch.observe(current,elapsed)
@@ -331,6 +334,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         if reason:
             if passed and task.get('surface_exit'):
                 reason = 'surface_verified'
+            elif passed and replay:
+                reason = 'replay_preserved'
             elif passed and tower:
                 reason = 'tower_preserved' if task['station_probe'] == 'high' else 'tower_built'
             elif passed and task.get('place_here'):

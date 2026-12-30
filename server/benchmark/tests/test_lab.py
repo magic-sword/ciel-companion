@@ -375,6 +375,26 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, 'oak_planks'):
                 await driver._play(task)
 
+    async def test_tower_replay_checks_all_reported_cells_and_forbids_route_edits(self):
+        from server.benchmark.lab import tower_replay
+        from server.benchmark.world import achieved
+        task = next(t for t in load_tasks() if t['id'] == 'lab_station_replay')
+        initial = dict(inventory=task['inventory'])
+        self.assertEqual(len(tower_replay()), 44)
+        driver = WorldDriver('test', Mock())
+        driver.call = AsyncMock(side_effect=[(200, initial), (200, dict(result=True))])
+        driver.act = AsyncMock(side_effect=[
+            dict(ok=True, placement=dict(target=list(cell), status='placed', route_changes=[{}] if i == 0 else []))
+            for i, (_, *cell) in enumerate(tower_replay())])
+        await driver._play(task)
+        self.assertEqual(driver.outcome, 'tower_changed')
+        self.assertEqual(driver.act.await_count, 44)
+        final = dict(initial, table_intact=True, route_verified=True, placement_checks=[dict(matches=True)] * 17)
+        self.assertTrue(achieved(task, initial, final))
+        self.assertFalse(achieved(task, initial, dict(final, placement_checks=[])))
+        final['placement_checks'].append(dict(matches=False))
+        self.assertFalse(achieved(task, initial, final))
+
     async def test_tower_requires_last_attempt_and_intact_route(self):
         from server.benchmark.world import achieved, TOWER_BASE, TOWER_TOP, HIGH_TOP, TOWER_CASES
         tasks = {t['id']: t for t in load_tasks()}
