@@ -54,7 +54,8 @@ def study_tasks(tasks):
                        deep=True, play_tables=True, forest='none', inventory={'oak_log': 1},
                        milestones=['oak_log', 'oak_planks'], item='stick', count=4,
                        budget={'seconds': 60}, prompt=''))
-    for case, inv in [('placement', {'oak_planks': 2}), ('fuel', {'oak_planks': 1, 'oak_log': 8})]:
+    for case, inv in [('placement', {'oak_planks': 2}), ('fuel', {'oak_planks': 1, 'oak_log': 8}),
+                      ('collect', {'oak_planks': 1, 'dirt': 1}), ('remove', {'oak_planks': 1, 'dirt': 1})]:
         result.append(dict(id='lab_station_' + case, modes=['world'], station_probe=case,
                            play_tables=True, forest='none', inventory=inv, craft_items=True,
                            milestones=list(inv), item='oak_planks', count=4 if case == 'fuel' else 1,

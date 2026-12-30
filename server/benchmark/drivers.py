@@ -484,7 +484,18 @@ class WorldDriver:
             else:
                 raise RuntimeError('Recipe fixture not visible to the body')
         if task.get('station_probe'):
-            if task['station_probe'] == 'placement':
+            if task['station_probe'] in ('collect', 'remove'):
+                placed = await self.act('!placeBlockAt("oak_planks", 2, 64, 1)')
+                if placed.get('placement', {}).get('status') != 'placed':
+                    raise RuntimeError('Missing fresh plank before collection')
+                command = ('!collectBlocks("oak_planks", 1)' if task['station_probe'] == 'collect'
+                           else '!breakBlockAt(2, 64, 1)')
+                result = await self.act(command)
+                if not result.get('ok'):
+                    raise RuntimeError('Collection or removal did not finish')
+                # Only mark completion after the middle action, never at the first placement.
+                await self.act('!placeBlockAt("dirt", -1, 64, 1)')
+            elif task['station_probe'] == 'placement':
                 await self.act(f'!placeBlockAt("oak_planks", {x}, {y}, {z})')
                 await self.act('!placeBlockAt("oak_planks", 2, 64, 1)')
             else:

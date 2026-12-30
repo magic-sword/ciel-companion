@@ -376,15 +376,25 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         from server.benchmark.world import achieved
         from server.benchmark.mindcraft_tasks import progress
         tasks = [t for t in load_tasks() if t.get('station_probe')]
-        self.assertEqual(len(tasks), 2)
+        self.assertEqual(len(tasks), 4)
         validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), tasks)
         for task in tasks:
             driver = WorldDriver('test', Mock())
             initial = dict(inventory=task['inventory'])
             driver.call = AsyncMock(side_effect=[(200, initial), (200, dict(result=True))])
-            driver.act = AsyncMock(return_value=dict(output='need 3'))
+            driver.act = AsyncMock(return_value=dict(ok=True, placement=dict(status='placed'), output='need 3'))
             await driver._play(task)
-            if task['station_probe'] == 'placement':
+            if task['station_probe'] in ('collect', 'remove'):
+                remove = task['station_probe'] == 'remove'
+                expected = ['!placeBlockAt("oak_planks", 2, 64, 1)',
+                            '!breakBlockAt(2, 64, 1)' if remove else '!collectBlocks("oak_planks", 1)',
+                            '!placeBlockAt("dirt", -1, 64, 1)']
+                final = dict(plank_intact=not remove, plank_removed=remove, marker=True,
+                             inventory=dict(oak_planks=int(remove)))
+                self.assertFalse(achieved(task, initial, dict(final, marker=False)))
+                self.assertFalse(achieved(task, initial, dict(final, inventory=dict(oak_planks=int(not remove)))))
+                failed = dict(final, plank_intact=remove, plank_removed=not remove)
+            elif task['station_probe'] == 'placement':
                 expected = ['!placeBlockAt("oak_planks", 1, 64, 1)', '!placeBlockAt("oak_planks", 2, 64, 1)']
                 final = dict(table_intact=True, beside_table=True, inventory=dict(oak_planks=1))
                 failed = dict(final, table_intact=False)

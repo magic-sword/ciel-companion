@@ -494,7 +494,11 @@ class World:
             if not self.scalar('execute if entity Bench_Owner', success=True):
                 raise RuntimeError('Fixture owner disconnected')
             result['target_position'] = [self.scalar(f'data get entity Bench_Owner Pos[{i}] 1000') / 1000 for i in range(3)]
-        if getattr(self, 'station_probe', None) == 'placement':
+        if getattr(self, 'station_probe', None) in ('collect', 'remove'):
+            result['plank_intact'] = self._matches((2, 64, 1), 'oak_planks')
+            result['plank_removed'] = self._matches((2, 64, 1), 'air')
+            result['marker'] = self._matches((-1, 64, 1), 'dirt')
+        elif getattr(self, 'station_probe', None) == 'placement':
             result['table_intact'] = self._matches(PLAY_TABLES[0], 'crafting_table')
             result['beside_table'] = self._matches((2, 64, 1), 'oak_planks')
         elif getattr(self, 'station_probe', None) == 'fuel':
@@ -550,6 +554,10 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('station_probe') in ('collect', 'remove'):
+        remove = task['station_probe'] == 'remove'
+        return (current['marker'] and current['plank_removed' if remove else 'plank_intact']
+                and current['inventory']['oak_planks'] == int(remove))
     if task.get('station_probe') == 'placement':
         return current['table_intact'] and current['beside_table'] and current['inventory']['oak_planks'] == 1
     if task.get('station_probe') == 'fuel':
