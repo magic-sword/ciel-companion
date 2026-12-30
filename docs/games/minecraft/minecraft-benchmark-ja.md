@@ -160,7 +160,7 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 同じ world 条件の `lab_break_bedrock` は y=61 で足元の岩盤 (0,60,0) を指定してから隣の石を掘る。手持ちによる達成と、最初の操作が `ok=false, reason=bedrock` を返したかは別々に確認する。地表からの破壊後は `break_inventory` の surroundings と手持ちを照合する。
 
-専用環境の `loop --task lab_drop_buried --task lab_drop_buried_hidden --seed 7101 --workspace empty --workspace-scope game --actions assisted-items --blocked-action '!obtainItem' --blocked-action '!collectBlocks' --run-seconds 600` は、草の下 (0,62,1) に丸石1個を置き、手持ちに丸石1個を得るまでを測る（60秒）。待機中の自動回収は無効。hidden は判断に渡す周囲の説明を除く。開始時の落下物を拾ったか、別の石を掘ったかは `drop_present`、拾得の記録、操作と手持ちから区別する。
+専用環境の `loop --task lab_drop_buried --task lab_drop_buried_hidden --seed 7101 --workspace empty --workspace-scope game --actions assisted-items --blocked-action '!obtainItem' --blocked-action '!collectBlocks' --run-seconds 600` は、草の下 (0,62,1) に丸石1個を置き、手持ちに丸石1個を得るまでを測る（60秒）。待機中の自動回収は無効。hidden は判断に渡す周囲の説明を除く。開始時の落下物を拾ったか、別の石を掘ったかは `drop_present`、拾得の記録、操作と手持ちから区別する。 落下物がまとまるとタグが消える場合があるため、タグ消失だけでは回収と判定しない。
 
 丸石の入手先に関する仮説は専用環境の `loop --task lab_cobblestone --seed 7201 --workspace empty --workspace-scope game --actions assisted-items --blocked-action '!obtainItem' --run-seconds 600` と、workspace だけを `spontaneous-workshop-97-recent97` に替えた条件で比べる。さらに両条件に `--blocked-action '!collectBlocks'` を加え、採掘先を選ぶ操作を分けて観測する。石のつるはしを持ち、地表に石炭・鉄鉱石を各1個置く。60秒以内の丸石3個の達成と別に、初手、鉱石への寄り道、石炭・鉄の原石の増減を確認する。 索引の `stone_break_reports` は操作結果の定型文にある石の破壊報告、`cobblestone_counts` は独立観測の初回と個数変化時の記録。報告がない操作でも手持ちは増えうる。
 
