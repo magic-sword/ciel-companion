@@ -168,6 +168,8 @@ CIEL固有の課題（指差し・目線・座標指定、保護物、停止・�
 
 `world --task lab_recipe_query --seed 7101 --blocked-action '!obtainItem'` はシラカバの板材8個と作業台がある研究区画で、木の斧2本の照会結果と照会直後の持ち物を確認する。棒を1回、斧を2回製作し、各操作の増減と最終所持を照合する（60秒）。`loop --task lab_allocate_birch` では同じ依頼・材料でモデル自身が操作を選ぶ（90秒）。
 
+行動索引の play は `activity.skills`、loop・world は試行ごとの `skills` で、シエルによる修正（revised）と区切りや退出時の自動復元（restored・restore_failed）を区別する。実行例外の script_line は技の行番号、line は記録ファイルの行番号。復元しても終了済みの課題の合否は変えない。
+
 部分修正の効果を見るときは下記の shown と同じ材料の full（`lab_reread_birch_full` または `lab_reread_supplied_full`）を比べる。どちらも実行例を残し、full は全文の書き直しのみ、shown と hidden は再読後に部分修正も選べる。他の課題や通常の遊びでは部分修正は無効。実際の選択と保存成否は decision と skill_written の partial・ok で区別する。
 
 再読時の実行例を比べるには `loop --workspace axeR46 --workspace-scope game --actions assisted-items --blocked-action '!obtainItem'` で lab_reread_birch_hidden・lab_reread_birch_shown または lab_reread_supplied_hidden・lab_reread_supplied_shown を1件ずつ別の保存先で実行する。課題時間内で技を1回実行し、対象の版・内部操作0回・前後の所持数を照合する。学習を切った区切りで会話履歴と直前の通知を消し、hidden だけ再読用の実行例も消す。同じ修正依頼を出し、skill_read の examples と書込版を記録する。最初の実行は評価器が行い、モデルの自発的な技の選択に含めない。 行動索引では sample_ready の retained に実行例の保持有無、decision の do_seconds に直前の model_do が記録した操作決定までの生成秒数を載せる。実行例の固定再生も first_action_seconds に含まれるので、これをモデルが選んだ初手の時刻として使わない。固定再生では lab_replay_two_axes_spruce_only でトウヒ8枚だけの条件も確認できる。

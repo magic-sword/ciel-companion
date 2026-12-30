@@ -95,6 +95,10 @@ def review(trace: Path):
                                                                     "status": report.get("status")})
             elif kind == "skill_done":
                 event.update(name=result.get("skill"), run_id=result.get("run_id"), ok=result.get("ok"))
+                if result.get("error_kind") == "exception" and result.get("ok") is False:
+                    event["error_kind"] = "exception"
+                    if type(result.get("line")) is int:
+                        event["script_line"] = result["line"]
                 # Script return and individual operation reports are independent of task success.
                 operations = skill_operations.pop(result.get("run_id"), [])
                 if operations:
@@ -199,6 +203,19 @@ def play_activity(trace, rounds):
                     occurrences.append([start, line])
             previous = command, line
 
+    repeated = [lines for lines in pairs.values() if len(lines) > 1]
+    # A pair spanning a round boundary is not a complete sequence in either round.
+    across = [lines for lines in repeated if len({round_by_line[a] for a, b in lines
+                                                 if round_by_line[a] == round_by_line[b]}) >= 2]
+    return {"direct_starts": counts["started"], "continued": counts["world_continued"],
+            "already_done": counts["world_already_done"],
+            "repeated_pairs": repeated, "across_rounds": across, "boundaries": boundary_events,
+            "availability": {flag: {"observed": counts[flag + "_observed"], "enabled": counts[flag]}
+                             for flag in ("can_write_skill", "can_run_skill") if counts[flag + "_observed"]},
+            "skills": skill_activity(rounds)}
+
+
+def skill_activity(rounds):
     skills = Counter()
     for row in rounds:
         for event in row["events"]:
@@ -210,22 +227,15 @@ def play_activity(trace, rounds):
                     skills["revised" if event["rewrite"] else "created"] += 1
                 else:
                     skills["unclassified_write"] += 1
+            elif kind == "skill_restored":
+                skills["restored" if event.get("ok") is True else "restore_failed"] += 1
             elif kind == "skill":
                 skills["started" if event.get("run_id") is not None else "legacy"] += 1
             elif kind == "skill_read":
                 skills["read"] += 1
             elif kind == "skill_done":
                 skills[{True: "completed", False: "failed"}.get(event.get("ok"), "unknown")] += 1
-    repeated = [lines for lines in pairs.values() if len(lines) > 1]
-    # A pair spanning a round boundary is not a complete sequence in either round.
-    across = [lines for lines in repeated if len({round_by_line[a] for a, b in lines
-                                                 if round_by_line[a] == round_by_line[b]}) >= 2]
-    return {"direct_starts": counts["started"], "continued": counts["world_continued"],
-            "already_done": counts["world_already_done"],
-            "repeated_pairs": repeated, "across_rounds": across, "boundaries": boundary_events,
-            "availability": {flag: {"observed": counts[flag + "_observed"], "enabled": counts[flag]}
-                             for flag in ("can_write_skill", "can_run_skill") if counts[flag + "_observed"]},
-            "skills": dict(skills)}
+    return dict(skills)
 
 
 def export(root: Path):
@@ -250,8 +260,9 @@ def export(root: Path):
             name = f"{trial['task']}-s{trial['seed']}-r{trial['repeat']}"
             path = root / name / "trace.jsonl"
             fields = ("status", "reason", "fixture_sha256", "time_to_goal_seconds", "budget")
+            rounds = review(path) if path.is_file() else None
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
-                                    "rounds": review(path) if path.is_file() else None})
+                                    "rounds": rounds, "skills": skill_activity(rounds) if rounds is not None else None})
     return index
 
 

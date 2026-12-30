@@ -26,6 +26,28 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([e.get("version") for e in events], ["b"*64]*3 + ["a"*64, None])
         self.assertNotIn("private", json.dumps(events))
 
+    def test_recovery_is_separate_from_a_model_edit_and_preserves_the_exception_line(self):
+        (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
+        rows = [dict(kind="world_event", event=dict(kind="skill_done", ok=False, line=8,
+                                                     error_kind="exception", error="private")),
+                dict(kind="skill_restored", ok=True), dict(kind="skill_restored", ok=False)]
+        (self.root / "trace.jsonl").write_text("\n".join(json.dumps(dict(row, t=i)) for i, row in enumerate(rows)))
+        index = export(self.root)
+        event = index["rounds"][0]["events"][0]
+        self.assertEqual((event["line"], event["script_line"], event["error_kind"]), (1, 8, "exception"))
+        self.assertEqual(index["activity"]["skills"], {"failed": 1, "restored": 1, "restore_failed": 1})
+        self.assertNotIn("private", json.dumps(index))
+
+    def test_loop_separates_missing_trace_from_no_restores(self):
+        trials = [dict(task=t, seed=1, repeat=0) for t in ("present", "missing")]
+        (self.root / "report.json").write_text(json.dumps(dict(manifest=dict(mode="loop"), trials=trials)))
+        trial = self.root / "present-s1-r0"
+        trial.mkdir()
+        (trial / "trace.jsonl").write_text(json.dumps(dict(t=0, kind="skill_restored", ok=True)))
+        present, missing = export(self.root)["trials"]
+        self.assertEqual(present["skills"], {"restored": 1})
+        self.assertIsNone(missing["skills"])
+
     def test_fixed_example_and_action_generation_are_separate_from_choice_count(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         rows = [dict(kind="play"), dict(kind="sample_ready", version="a"*64, retained=False),
