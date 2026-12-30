@@ -240,6 +240,10 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
         task, spare = tasks['lab_gate_beam'], tasks['lab_gate_beam_spare']
         self.assertEqual(dict(task, id=spare['id'], inventory={'stone_bricks': 7}), spare)
         self.assertEqual(task['inventory'], {'stone_bricks': 3})
+        clearance = tasks['lab_gate_beam_clearance']
+        self.assertIn('高さ2マスを空け', clearance['prompt'])
+        self.assertEqual(dict(clearance, id=task['id'], prompt=clearance['prompt'].replace('高さ2マスを空け', '空け')),
+                         task)
         for seed in (7113, 7114):
             self.blocks.clear()
             fixture = self.world.reset(dict(task, id='test'), seed)

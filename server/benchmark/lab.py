@@ -84,6 +84,8 @@ def study_tasks(tasks):
                                   '両方の柱の上を幅3の梁でつないでください。中央の通路は空け、柱と土台は残してください。'))
         if count == 3:
             beam = result[-1]
+            result.append(dict(beam, id='lab_gate_beam_clearance',
+                               prompt=beam['prompt'].replace('中央の通路は空け', '中央の通路は高さ2マスを空け')))
             for label, show in [('hidden', False), ('shown', True)]:
                 result.append(dict(beam, id='lab_beam_neighbors_' + label, show_neighbors=show))
     for label in ('hidden', 'shown', *COMPACT_VIEWS, *EXISTING_VIEWS):
