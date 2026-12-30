@@ -245,6 +245,34 @@ test('command, events and skills keep pickup evidence separate from block count'
   } finally { w.close(); }
 });
 
+test('collection reuse requires the exact live operation and never replaces stop or a fresh request', async () => {
+  let finish;
+  const w = await setup({ run: c => new Promise(resolve => {
+    finish = () => resolve({ ok: true });
+    c.token.signal.addEventListener('abort', () => resolve({ ok: false }));
+  }) });
+  try {
+    assert.deepEqual((await w.join()).json.reusable_actions, ['collectBlocks']);
+    const collect = async (id, block = 'oak_log', count = 8) =>
+      (await w.call('POST', '/act', { action: 'collectBlocks', args: [block, count], reuse_action_id: id })).json;
+    const first = await collect();
+    assert.deepEqual(await collect(first.action_id), { ...first, reused: true });
+    assert.equal((await events(w, 'action_done')).length, 0);
+    finish();
+    await w.runner.current.done;
+    const fresh = await collect(first.action_id);
+    assert.equal(fresh.action_id, first.action_id + 1);
+    const stale = await collect(first.action_id);
+    const changed = await collect(stale.action_id, 'oak_log', 2);
+    const other = await collect(changed.action_id, 'stone', 2);
+    const explicit = await collect(undefined, 'stone', 2);
+    assert.equal(explicit.action_id, fresh.action_id + 4);
+    assert.equal((await w.call('POST', '/stop')).json.stopped, true);
+    assert.deepEqual((await events(w, 'action_done')).map(e => e.reason ?? 'ok'),
+      ['ok', 'replaced', 'replaced', 'replaced', 'replaced', 'stopped']);
+  } finally { w.close(); }
+});
+
 test('a new action replaces the running one, and stop waits for the body to stop', async () => {
   const w = await setup({ run: c => new Promise(resolve => c.token.signal.addEventListener('abort', () => resolve({ ok: false }))) });
   try {

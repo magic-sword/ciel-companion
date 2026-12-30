@@ -2,7 +2,7 @@ import asyncio
 import json
 import sys
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -130,6 +130,34 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         said = []
         loop = world_loop.WorldLoop(world, '指示\n{docs}', client=model, on_say=said.append)
         return world, model, loop, said
+
+    async def test_only_autonomous_repeats_offer_the_running_id(self):
+        world, _, loop, _ = self.make([])
+        await loop.open()
+        loop._watch = AsyncMock()
+        loop.trace = Mock()
+        d = act('collectBlocks', 'oak_log', 8)['do']
+        await loop._do(d)
+        world.act = AsyncMock(return_value=(202, dict(action_id=1, reused=True)))
+        loop.playing = True
+        await loop._do(d)
+        world.act.assert_awaited_with('collectBlocks', d['args'])
+        loop.reusable_actions = ['collectBlocks']
+        await loop._do(d)
+        world.act.assert_awaited_with('collectBlocks', d['args'], reuse_action_id=1)
+        self.assertEqual(loop.trace.call_args.args[0], 'world_continued')
+        self.assertEqual(loop._watch.await_count, 3)
+        world.act.return_value = 202, dict(action_id=2)
+        await loop._do(d)
+        self.assertEqual(loop.running, 2)
+        self.assertEqual(loop.trace.call_args.args[0], 'world_act')
+        loop.hear('もう一度')
+        await loop._do(d)
+        world.act.assert_awaited_with('collectBlocks', d['args'])
+        loop.inbox.clear()
+        loop.playing = False
+        await loop._do(d)
+        world.act.assert_awaited_with('collectBlocks', d['args'])
 
     async def test_a_moving_action_is_waited_on_without_asking_the_model(self):
         world, model, loop, said = self.make([act('collectBlocks', 'oak_log', 8, say='集めるのです'), check('oak_log', 8), end('done', '集めました')])

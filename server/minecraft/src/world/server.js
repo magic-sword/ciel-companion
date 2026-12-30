@@ -141,6 +141,15 @@ export function createWorldApi(deps) {
       const output = await executeCommand(agent, cmd.text);
       return [200, { status: 'done', query: true, output: typeof output === 'string' ? output.slice(0, 8000) : output ?? '' }];
     }
+    // Recheck at dispatch: a collection may have finished while the model was deciding.
+    const current = runner.current;
+    if (!inSkill && !s.skill && cmd.collection && current?.collection &&
+        current.scope === s.bodyScope && current.id === body.reuse_action_id &&
+        current.phase === 'running' && !current.token.cancelled && !runner.pending &&
+        !s.skillActs.has(current.id) && current.collection.length === cmd.collection.length &&
+        current.collection.every((value, i) => value === cmd.collection[i])) {
+      return [202, { action_id: current.id, status: 'running', reused: true }];
+    }
     if (!inSkill) stopSkill(s, '次の操作で止めた');
     const id = ++s.nextId;
     s.probe?.beforeAction(cmd.name, id);
@@ -295,7 +304,7 @@ export function createWorldApi(deps) {
         s.probe = new PickupProbe(deps.bot(), s.events);
       }
       log('世界APIが体を受け持った');
-      return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, ...(s.probe && {
+      return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, reusable_actions: ['collectBlocks'], ...(s.probe && {
         diagnostics: 'pickup', idle_pickup: deps.bot().modes?.isOn('item_collecting'),
       }) }];
     }

@@ -232,8 +232,11 @@ class WorldClient:
         self.speech_terms = speech_vocabulary.terms(r.get('speech_vocabulary')) if self.token else ()
         return r['actions']
 
-    async def act(self, action, args):
-        return await self._call('POST', '/act', {'action': action, 'args': args})
+    async def act(self, action, args, *, reuse_action_id=None):
+        body = {'action': action, 'args': args}
+        if reuse_action_id is not None:
+            body['reuse_action_id'] = reuse_action_id
+        return await self._call('POST', '/act', body)
 
     async def stop(self):
         return await self._call('POST', '/stop')
@@ -332,6 +335,8 @@ class WorldLoop:
         if not joined:
             raise RuntimeError('world_busy')
         self.owner = joined.get('owner')
+        reusable = joined.get('reusable_actions')
+        self.reusable_actions = reusable if isinstance(reusable, list) else []
         self.docs = await self.world.docs()
         self.actions = await self.world.actions()
         await self._load_workspace()
@@ -514,7 +519,11 @@ class WorldLoop:
         kind = d['kind']
         if kind == 'act':
             command = command_text(d)
-            status, r = await self.world.act(d['action'], d['args'])
+            options = {}
+            if (self.playing and not self.inbox and self.running is not None and self.running_skill is None
+                    and d['action'] in self.reusable_actions and self.commands.get(self.running) == command):
+                options['reuse_action_id'] = self.running
+            status, r = await self.world.act(d['action'], d['args'], **options)
             if status not in (200, 202):
                 self.trace('world_refused', command=command, result=r)
                 self.notes.append(f"操作 {command} は受け付けられなかった：{r.get('error') if isinstance(r, dict) else r} {r.get('detail', '') if isinstance(r, dict) else ''}".strip())
@@ -523,7 +532,8 @@ class WorldLoop:
                 self.trace('world_query', command=command)
                 self.notes.append(f"{command} の答え：{r.get('output')}")
                 return
-            self.trace('world_act', command=command, action_id=r['action_id'])
+            continued = r.get('reused') is True and r['action_id'] == options.get('reuse_action_id')
+            self.trace('world_continued' if continued else 'world_act', command=command, action_id=r['action_id'])
             self.commands[r['action_id']] = command
             self.running = r['action_id']
             action = r['action_id']
