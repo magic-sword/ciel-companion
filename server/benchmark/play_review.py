@@ -1,7 +1,7 @@
 """Export an editing index from play, loop or world logs, without prompts or generated code."""
 import argparse
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 
@@ -38,7 +38,9 @@ def review(trace: Path):
             result = {}
             if kind == "world_event":
                 result = e.get("event") or {}
-                if result.get("kind") == "pickup_sample" or result.get("kind") in PICKUP_EVENTS:
+                if result.get("kind") == "skill_done":
+                    kind = "skill_done"
+                elif result.get("kind") == "pickup_sample" or result.get("kind") in PICKUP_EVENTS:
                     kind = result["kind"]
                 elif result.get("kind") == "action_done" and isinstance(result.get("collection"), dict):
                     kind = "collection"
@@ -47,7 +49,7 @@ def review(trace: Path):
             elif kind == "world_joined":
                 if not isinstance(e.get("immediate_dig"), bool):
                     continue
-            elif kind not in {"play", "decision", "world_continued", "round_carry", "skill", "skill_written", "world_refused",
+            elif kind not in {"play", "decision", "world_continued", "round_carry", "skill", "skill_read", "skill_written", "world_refused",
                             "reflect", "reflect_timeout", "reflect_unreadable"}:
                 continue
             if kind == "play" or not rounds:
@@ -76,6 +78,8 @@ def review(trace: Path):
                     event["drop_sync"] = {k: sync[k] for k in ("appeared", "timeout", "cancelled", "ms", "closer") if k in sync}
                 if "in_skill" in result:
                     event["in_skill"] = result["in_skill"]
+            elif kind == "skill_done":
+                event.update(name=result.get("skill"), run_id=result.get("run_id"), ok=result.get("ok"))
             elif kind == "decision":
                 choice = e["do"]
                 label = choice.get("action") or choice["kind"]
@@ -89,7 +93,7 @@ def review(trace: Path):
                 if len(row["opening"]) < 2:
                     row["opening"].append(label)
             else:
-                for key in ("name", "ok", "added", "changed", "downgraded"):
+                for key in ("name", "ok", "added", "changed", "downgraded", "rewrite", "run_id"):
                     if key in e:
                         event[key] = e[key]
             row["events"].append(event)
@@ -115,6 +119,64 @@ def play_choices(rounds):
     }
 
 
+def play_activity(trace, rounds):
+    """Match exact consecutive direct commands without publishing their arguments."""
+    pairs = defaultdict(list)
+    counts = Counter()
+    previous = None
+    with trace.open(encoding="utf-8") as stream:
+        for line, raw in enumerate(stream, 1):
+            if not raw.strip():
+                continue
+            e = json.loads(raw)
+            kind = e["kind"]
+            if kind in ("fixture", "world_joined", "skill", "world_refused", "world_left"):
+                previous = None
+            if kind == "model_request" and e.get("purpose") != "reflect":
+                for flag in ("can_write_skill", "can_run_skill"):
+                    if isinstance(e.get(flag), bool):
+                        counts[flag + "_observed"] += 1
+                        counts[flag] += int(e[flag])
+            if kind == "world_continued":
+                counts["continued"] += 1
+            if kind != "world_act":
+                continue
+            counts["started"] += 1
+            command = e.get("command")
+            if not command:
+                previous = None
+                continue
+            if previous:
+                last, start = previous
+                occurrences = pairs[last, command]
+                if not occurrences or occurrences[-1][1] < start:
+                    occurrences.append([start, line])
+            previous = command, line
+
+    skills = Counter()
+    for row in rounds:
+        for event in row["events"]:
+            kind = event["kind"]
+            if kind == "skill_written":
+                if event.get("ok") is not True:
+                    skills["write_failed"] += 1
+                elif "rewrite" in event:
+                    skills["revised" if event["rewrite"] else "created"] += 1
+                else:
+                    skills["unclassified_write"] += 1
+            elif kind == "skill":
+                skills["started" if event.get("run_id") is not None else "legacy"] += 1
+            elif kind == "skill_read":
+                skills["read"] += 1
+            elif kind == "skill_done":
+                skills[{True: "completed", False: "failed"}.get(event.get("ok"), "unknown")] += 1
+    return {"direct_starts": counts["started"], "continued": counts["continued"],
+            "repeated_pairs": [lines for lines in pairs.values() if len(lines) > 1],
+            "availability": {flag: {"observed": counts[flag + "_observed"], "enabled": counts[flag]}
+                             for flag in ("can_write_skill", "can_run_skill") if counts[flag + "_observed"]},
+            "skills": dict(skills)}
+
+
 def export(root: Path):
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     m = report["manifest"]
@@ -126,6 +188,7 @@ def export(root: Path):
     if m["mode"] == "play":
         index["rounds"] = review(root / "trace.jsonl")
         index["direct_choices"] = play_choices(index["rounds"])
+        index["activity"] = play_activity(root / "trace.jsonl", index["rounds"])
         play = m.get("play") or {}
         index["matches_manifest"] = (
             len(index["rounds"]) == play.get("rounds") and

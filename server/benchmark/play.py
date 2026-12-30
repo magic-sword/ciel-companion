@@ -101,6 +101,14 @@ class PlayDriver:
     def record(self, kind, **data):
         if kind == 'model_request' and data.get('purpose') != 'reflect':
             self.decisions += 1
+            # Inspect only the operation types submitted for this decision.
+            fmt = getattr(self.loop, 'format', None) or {}
+            schema = fmt.get('json_schema', {}).get('schema', {})
+            choices = schema.get('properties', {}).get('do', {}).get('anyOf')
+            variants = [c.get('properties', {}).get('kind', {}).get('enum') for c in choices or []]
+            if variants and all(variants):
+                kinds = {k for variant in variants for k in variant}
+                data.update(can_write_skill='write_skill' in kinds, can_run_skill='skill' in kinds)
         if kind == 'reflect':
             self.reflections += 1
         self.trace(kind, **data)

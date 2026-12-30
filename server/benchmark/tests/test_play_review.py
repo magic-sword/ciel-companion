@@ -26,6 +26,32 @@ class ReviewTests(unittest.TestCase):
                               block="gold_ore", requested=3, reported=1, status="partial", changed={"raw_gold": 1}))
         self.assertNotIn("private", json.dumps(index))
 
+    def test_repeated_commands_and_skill_edits_are_separate(self):
+        (self.root / 'report.json').write_text(json.dumps({'manifest': {'mode': 'play'}}))
+        first = dict(kind='world_act', command='collectBlocks("private", 3)')
+        second = dict(kind='world_act', command='craftRecipe("private", 1)')
+        rows = [dict(kind='play'), first, dict(kind='world_continued', action_id=1), second,
+                first, second, first, dict(kind='skill', run_id=1, name='make'),
+                dict(kind='world_event', event=dict(kind='skill_done', run_id=1, skill='make',
+                                                    ok=False, trail='private')), second,
+                dict(kind='skill_written', name='make', rewrite=False, ok=True),
+                dict(kind='skill_read', name='make'),
+                dict(kind='skill_written', name='make', rewrite=True, ok=True),
+                dict(kind='skill_written', name='make', rewrite=True, ok=False)]
+        rows.extend([dict(kind='skill', steps=['private']), dict(kind='world_joined')] + [first] * 3)
+        rows.extend([dict(kind='model_request', can_write_skill=True, can_run_skill=False),
+                     dict(kind='model_request', purpose='reflect', can_write_skill=True),
+                     dict(kind='model_request')])
+        (self.root / 'trace.jsonl').write_text('\n'.join(json.dumps(dict(t=i, **row))
+                                                        for i, row in enumerate(rows)))
+        index = export(self.root)
+        self.assertNotIn('private', json.dumps(index))
+        self.assertEqual(index['activity'], dict(direct_starts=9, continued=1,
+                         availability={'can_write_skill': dict(observed=1, enabled=1),
+                                       'can_run_skill': dict(observed=1, enabled=0)},
+                         repeated_pairs=[[[2, 4], [5, 6]], [[4, 5], [6, 7]]],
+                         skills=dict(created=1, revised=1, write_failed=1, read=1, started=1, failed=1, legacy=1)))
+
     def test_continuation_indexes_the_same_action_without_counting_an_extra_choice(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         events = [dict(kind="play", t=1),

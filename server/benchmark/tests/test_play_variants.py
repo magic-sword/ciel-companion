@@ -13,6 +13,23 @@ from benchmark import play, play_variants  # noqa: E402
 
 
 class Variants(unittest.IsolatedAsyncioTestCase):
+    def test_record_available_skill_choices_without_contents(self):
+        def option(name):
+            return {'properties': {'kind': {'enum': [name]}}}
+
+        trace = Mock()
+        driver = play.PlayDriver('test', trace)
+        options = [option('act'), option('write_skill')]
+        schema = {'properties': {'do': {'anyOf': options}}}
+        driver.loop = SimpleNamespace(format={'json_schema': {'schema': schema}})
+        driver.record('model_request')
+        trace.assert_called_with('model_request', can_write_skill=True, can_run_skill=False)
+        options[:] = [option('act'), option('skill')]
+        driver.record('model_request')
+        trace.assert_called_with('model_request', can_write_skill=False, can_run_skill=True)
+        driver.record('model_request', purpose='reflect')
+        trace.assert_called_with('model_request', purpose='reflect')
+
     def test_cue(self):
         note = (ROOT / 'agent/config/prompts/world_play.md').read_text(encoding='utf-8')
         self.assertEqual(play.play_cue(note, False), note)
