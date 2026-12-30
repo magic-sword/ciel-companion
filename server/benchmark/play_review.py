@@ -1,4 +1,4 @@
-"""Export an editing index from play/loop logs, without prompts or generated code."""
+"""Export an editing index from play, loop or world logs, without prompts or generated code."""
 import argparse
 import json
 from collections import Counter
@@ -7,7 +7,7 @@ from pathlib import Path
 
 def pickup_sample(result):
     """Index a point in time. Never add up repeated entity notifications or successive samples."""
-    fields = ('action_id', 'phase', 'position', 'inventory', 'next', 'next_id')
+    fields = ('action_id', 'phase', 'position', 'inventory', 'next', 'next_id', 'held', 'grounded')
     sample = {key: result[key] for key in fields if key in result}
     nearby = result.get('nearby')
     if nearby is not None:
@@ -17,6 +17,9 @@ def pickup_sample(result):
                 counts[drop['item']] += drop['count']
         sample['nearby_counts'] = dict(counts)
     return sample
+
+
+PICKUP_EVENTS = {"pickup_dig", "pickup_drop", "pickup_notice", "pickup_gone"}
 
 
 def review(trace: Path):
@@ -32,29 +35,45 @@ def review(trace: Path):
             kind = e["kind"]
             if kind == "model_request" and e.get("purpose") != "reflect" and rounds:
                 rounds[-1]["requests"] += 1
+            result = {}
             if kind == "world_event":
                 result = e.get("event") or {}
-                if result.get("kind") == "pickup_sample":
-                    kind = "pickup_sample"
+                if result.get("kind") == "pickup_sample" or result.get("kind") in PICKUP_EVENTS:
+                    kind = result["kind"]
                 elif result.get("kind") == "action_done" and isinstance(result.get("collection"), dict):
                     kind = "collection"
                 else:
                     continue
-            elif kind not in {"play", "decision", "world_continued", "skill", "skill_written", "world_refused",
+            elif kind == "world_joined":
+                if not isinstance(e.get("immediate_dig"), bool):
+                    continue
+            elif kind not in {"play", "decision", "world_continued", "round_carry", "skill", "skill_written", "world_refused",
                             "reflect", "reflect_timeout", "reflect_unreadable"}:
                 continue
             if kind == "play" or not rounds:
                 rounds.append({"opening": [], "choices": Counter(), "events": [], "requests": 0})
             row = rounds[-1]
             event = {"line": line, "seconds": round(e["t"] - start, 3), "kind": kind}
+            if isinstance(result.get("at"), (float, int)):
+                event["body_seconds"] = round(result["at"] - start, 3)
             if kind == "pickup_sample":
                 event.update(pickup_sample(result))
+            elif kind in PICKUP_EVENTS:
+                fields = ("action_id", "entity", "item", "count", "position", "bot_position", "held", "plugin", "during")
+                event.update({key: result[key] for key in fields if key in result})
+            elif kind == "world_joined":
+                event["immediate_dig"] = e["immediate_dig"]
+            elif kind == "round_carry":
+                event.update(action_id=e.get("action_id"), run_id=e.get("run_id"))
             elif kind == "world_continued":
                 event["action_id"] = e["action_id"]
             elif kind == "collection":
                 fields = ("block", "requested", "reported", "status", "reason", "tool")
                 event.update({key: result["collection"][key] for key in fields if key in result["collection"]})
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
+                sync = result["collection"].get("drop_sync")
+                if isinstance(sync, dict):
+                    event["drop_sync"] = {k: sync[k] for k in ("appeared", "timeout", "cancelled", "ms") if k in sync}
                 if "in_skill" in result:
                     event["in_skill"] = result["in_skill"]
             elif kind == "decision":
@@ -99,8 +118,8 @@ def play_choices(rounds):
 def export(root: Path):
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     m = report["manifest"]
-    if m["mode"] not in {"play", "loop"}:
-        raise ValueError("Expected play or loop report")
+    if m["mode"] not in {"play", "loop", "world"}:
+        raise ValueError("Expected play, loop or world report")
     index = {k: m.get(k) for k in ("mode", "policy", "model_id", "source_sha256",
                                   "suite_sha256", "actions", "completion", "workspace",
                                   "task_ids", "seeds", "body_blocked_actions", "play_conditions")}

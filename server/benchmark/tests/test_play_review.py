@@ -53,6 +53,27 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(index["direct_choices"]["decisions"], 0)
         self.assertNotIn("private", json.dumps(index))
 
+    def test_world_trace_keeps_dig_route_and_body_time_without_counting_decisions(self):
+        trial = dict(task='lab_route_log_near', seed=7101, repeat=0)
+        (self.root / 'report.json').write_text(json.dumps(dict(manifest=dict(mode='world'), trials=[trial])))
+        directory = self.root / 'lab_route_log_near-s7101-r0'
+        directory.mkdir()
+        records = [dict(kind='pickup_dig', at=102.003, plugin=False, action_id=2, extra='private'),
+                   dict(kind='pickup_drop', at=102.006, entity=7, action_id=2),
+                   dict(kind='pickup_notice', at=103, entity=7, action_id=2),
+                   dict(kind='action_done', at=104, action_id=2,
+                        collection=dict(drop_sync=dict(ms=3, extra='private')))]
+        events = [dict(t=100, kind='world_joined', immediate_dig=False)] + [dict(t=105, kind='world_event', event=r) for r in records]
+        (directory / 'trace.jsonl').write_text('\n'.join(map(json.dumps, events)))
+        row = export(self.root)['trials'][0]['rounds'][0]
+        self.assertEqual(row['choices'], {})
+        joined, dig, drop, notice, done = row['events']
+        self.assertIs(joined['immediate_dig'], False)
+        self.assertEqual((dig['seconds'], dig['body_seconds'], dig['plugin']), (5, 2.003, False))
+        self.assertEqual(drop['entity'], notice['entity'])
+        self.assertEqual(done['drop_sync'], {'ms': 3})
+        self.assertNotIn('private', json.dumps(row))
+
     def test_play_requests_are_not_choices(self):
         manifest = {"mode": "play", "play_conditions": {"keep_arena": True}, "play": {"rounds": 2, "decisions": 3}}
         (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))
