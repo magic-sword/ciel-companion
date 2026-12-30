@@ -437,6 +437,13 @@ class WorldDriver:
         return status == 200 and r.get('result') is True
 
     async def _play(self, task):
+        if task.get('search_range'):
+            for radius in (256, 511):
+                started = time.monotonic()
+                event = await self.act(f'!searchForBlock("oak_log", {radius})')
+                self.trace('block_search', radius=radius, seconds=round(time.monotonic() - started, 3))
+                if not event.get('ok') or f'Could not find any oak_log in {radius} blocks.' not in event.get('output', ''):
+                    raise RuntimeError(f'Expected an empty search area at radius {radius}')
         if task.get('recipe_query'):
             reply = await self.act('!getCraftingPlan("wooden_axe", 2)')
             output = reply.get('output', '')
