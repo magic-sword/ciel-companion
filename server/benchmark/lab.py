@@ -7,6 +7,8 @@ from .play_variants import place_features
 
 # Arguments Ciel used on the frozen, parameterless skill in P58.
 GATE_CALL = dict(pillar_x=3, base_y=64, z1=1, z2=-1, height=2, beam_width=3)
+EXISTING_VIEWS = ('existing_control', 'existing_note')
+EXISTING_NOTE = '設置操作の戻り値 r.placement.status が already_present のとき、指定したブロックは操作前からその位置にあり、設置に材料を使わない。'
 ARG_VIEWS = ('args_control', 'args_note')
 MASKED_VIEWS = ('masked', 'alignment', *ARG_VIEWS)
 COMPACT_VIEWS = ('compact', 'status', *MASKED_VIEWS)
@@ -72,7 +74,7 @@ def study_tasks(tasks):
         result.append(dict(gate, id='lab_gate' + suffix,
                            prompt='手持ちの石レンガ7個で門を作ってください。' + geometry +
                                   'てください。中央の通路は空け、石レンガの土台2個は残してください。'))
-    for label in ('hidden', 'shown', *COMPACT_VIEWS):
+    for label in ('hidden', 'shown', *COMPACT_VIEWS, *EXISTING_VIEWS):
         result.append(dict(gate, id='lab_gate_retry_' + label, gate_view=label,
                            prompt='石レンガの門を完成させてください。柱の下端は{feet}、左右の柱は高さ2、'
                                   'その上の梁は幅3です。中央の通路は空け、土台2個は残してください。'))

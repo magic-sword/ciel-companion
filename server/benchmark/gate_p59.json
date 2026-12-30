@@ -1,0 +1,14 @@
+{
+  "kind": "write_skill",
+  "name": "stone_brick_gate",
+  "when": "石レンガの門を柱と梁で建てる。柱は左右2本、梁は幅3で其上。",
+  "args": [
+    "pillar_x",
+    "base_y",
+    "z1",
+    "z2",
+    "height",
+    "beam_width"
+  ],
+  "code": "// when: 石レンガの門を建てる\n// args: pillar_x, base_y, z1, z2, height, beam_width\nasync function main(args) {\n  const px = args.pillar_x;\n  const by = args.base_y;\n  const z1 = args.z1;\n  const z2 = args.z2;\n  const h = args.height;\n  const bw = args.beam_width;\n\n  // 柱を建てる（両端の柱）\n  for (const z of [z1, z2]) {\n    for (let dy = 0; dy < h; dy++) {\n      const y = by + dy;\n      const r = await act('placeBlockAt', 'stone_bricks', px, y, z);\n      if (!r.ok || !r.changed || !r.changed['stone_bricks'] || r.changed['stone_bricks'] >= 0) {\n        log(`柱設置失敗: (${px}, ${y}, ${z})`);\n        return `柱の設置に失敗: (${px}, ${y}, ${z})`;\n      }\n    }\n  }\n\n  // 梁を建てる（柱の上、幅3）\n  const beamY = by + h;\n  const zMid = Math.round((z1 + z2) / 2);\n  for (let dx = 0; dx < bw; dx++) {\n    const x = px + dx - Math.floor(bw / 2);\n    for (const z of [z1, z2]) {\n      const r = await act('placeBlockAt', 'stone_bricks', x, beamY, z);\n      if (!r.ok || !r.changed || !r.changed['stone_bricks'] || r.changed['stone_bricks'] >= 0) {\n        log(`梁設置失敗: (${x}, ${beamY}, ${z})`);\n        return `梁の設置に失敗: (${x}, ${beamY}, ${z})`;\n      }\n    }\n  }\n\n  return '門の建設完了';\n}"
+}

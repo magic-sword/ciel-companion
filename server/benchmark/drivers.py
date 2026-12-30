@@ -711,26 +711,49 @@ class LoopDriver:
             self.loop.hear(task['prompt'])
             self.task = asyncio.create_task(self._run())
 
-    async def _gate_trial(self, task):
-        # Reproduce the first P52 gate script inside the task clock, with no model calls.
-        revision = 'e0cb7066e4a69a62cedba973cdb3eff1ef672e5bd63ebc8373d1d2c81030dfd0'
-        script = json.loads((Path(__file__).parent / 'gate_p52.json').read_text(encoding='utf8'))
+    async def _replay_gate(self, filename, revision, args):
+        script = json.loads((Path(__file__).parent / filename).read_text(encoding='utf8'))
         name = script['name']
-        if self.loop.learn or self.loop.book.skills:
-            raise ValueError('Gate recovery needs a fresh workspace')
         await self.loop._write_skill(script)
         if self.loop.book.versions.get(f'game/skills/{name}.js') != revision:
             raise ValueError('Unexpected gate script version')
         self.loop.notes.clear()
         self.last_skill = {}
-        from .lab import (ARG_VIEWS, COMPACT_VIEWS, GATE_CALL, MASKED_VIEWS, PLACEMENT_FIELDS,
-                          gate_call_record, placement_alignment)
-        view = task['gate_view']
-        args = GATE_CALL.copy() if view in ARG_VIEWS else {}
         await self.loop._skill(name, args)
-        if not self.loop.skill_examples:
+        if not self.last_skill or not self.loop.skill_examples:
             raise ValueError('Missing gate execution')
         skill, version, sample = self.loop.skill_examples[-1]
+        if (skill, version) != (name, revision):
+            raise ValueError('Unexpected gate execution version')
+        return script, sample
+
+    async def _existing_gate(self, view):
+        from .lab import EXISTING_NOTE, GATE_CALL
+        revision = 'a7c71f9909724a98551e5723025fdcf772f2aa1a8a4b5d2deea3c5deb9efe47b'
+        _, sample = await self._replay_gate('gate_p59.json', revision, GATE_CALL.copy())
+        trail = self.last_skill.get('trail', [])
+        step = trail[0] if len(trail) == 1 else {}
+        p = step.get('placement', {})
+        if (sample.get('acts') != 1 or sample.get('reported') != '柱の設置に失敗: (3, 64, 1)'
+                or sample.get('before') != {'stone_bricks': 3} or sample.get('after') != sample['before']
+                or not step.get('ok') or step.get('changed') != {}
+                or p.get('target') != [3, 64, 1] or p.get('status') != 'already_present'
+                or any(p.get(k) != 'stone_bricks' for k in ('item', 'before', 'after'))):
+            raise ValueError('Unexpected existing pillar execution')
+        if view == 'existing_note':
+            self.loop.notes.append(EXISTING_NOTE)
+        return revision
+
+    async def _gate_trial(self, task):
+        # Reproduce the initial build inside the task clock, with no model calls.
+        from .lab import (ARG_VIEWS, COMPACT_VIEWS, EXISTING_VIEWS, GATE_CALL, MASKED_VIEWS,
+                          PLACEMENT_FIELDS, gate_call_record, placement_alignment)
+        if self.loop.learn or self.loop.book.skills:
+            raise ValueError('Gate recovery needs a fresh workspace')
+        view = task['gate_view']
+        args = GATE_CALL.copy() if view in ARG_VIEWS else {}
+        version = 'e0cb7066e4a69a62cedba973cdb3eff1ef672e5bd63ebc8373d1d2c81030dfd0'
+        script, sample = await self._replay_gate('gate_p52.json', version, args)
         digest = self.last_skill.get('operation_digest') or ''
         placements = [step.get('placement', {}) for step in self.last_skill.get('trail', [])]
         alignment = placement_alignment(self.last_skill['trail']) if view == 'alignment' else ''
@@ -738,7 +761,7 @@ class LoopDriver:
                 or any(p.get('reason') != 'no_support' for p in placements[4:])
                 or self.last_skill.get('placement_review', {}).get('missing') != 3
                 or sample.get('reported') != '門の建設完了'
-                or (skill, version) != (name, revision) or sample.get('acts') != 7
+                or sample.get('acts') != 7
                 or sample.get('before') != task['inventory'] or sample.get('after') != {'stone_bricks': 3}
                 or bool(digest) != (view in COMPACT_VIEWS)
                 or (view == 'alignment' and (not alignment or not digest.endswith(alignment)))
@@ -752,7 +775,9 @@ class LoopDriver:
             if script['args'] or args != GATE_CALL:
                 raise ValueError('Unexpected gate argument declaration or call')
             self.loop.notes.append(gate_call_record(args, script['args'], view == 'args_note'))
-        self.trace('gate_sample', version=version, shown=view != 'hidden', view=view)
+        if view in EXISTING_VIEWS:
+            version = await self._existing_gate(view)
+        self.trace('gate_sample', version=version, shown=bool(self.last_skill.get('observation_note')), view=view)
         self.loop.hear(task['prompt'])
         await self._run()
 

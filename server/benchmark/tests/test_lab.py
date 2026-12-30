@@ -31,6 +31,37 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(placement_alignment([cell(3, 64, 1)] * 2), "")
         self.assertEqual(placement_alignment([cell(3, 64, 1), cell(1, 64, 3)]), "")
 
+    async def test_existing_pillar_feedback_requires_matching_observation_and_return(self):
+        from server.benchmark.lab import EXISTING_NOTE, GATE_CALL
+        tasks = {t['id']: t for t in load_tasks()}
+        control = tasks['lab_gate_retry_existing_control']
+        note = tasks['lab_gate_retry_existing_note']
+        self.assertEqual(dict(control, id=note['id'], gate_view='existing_note'), note)
+        driver = LoopDriver('', Mock())
+        driver.loop = SimpleNamespace(notes=[])
+        sample = dict(acts=1, before={'stone_bricks': 3}, after={'stone_bricks': 3},
+                      reported='柱の設置に失敗: (3, 64, 1)')
+        driver._replay_gate = AsyncMock(return_value=({}, sample))
+        placement = dict(item='stone_bricks', before='stone_bricks', after='stone_bricks',
+                         target=[3, 64, 1], status='already_present')
+        step = dict(ok=True, changed={}, placement=placement)
+        driver.last_skill = dict(trail=[step])
+        revision = await driver._existing_gate(control['gate_view'])
+        self.assertEqual(driver.loop.notes, [])
+        driver._replay_gate.assert_awaited_once_with('gate_p59.json', revision, GATE_CALL)
+        await driver._existing_gate(note['gate_view'])
+        self.assertEqual(driver.loop.notes, [EXISTING_NOTE])
+        for bad in (dict(step, changed={'stone_bricks': -1}),
+                    dict(step, placement=dict(placement, status='unknown')), dict(step, ok=False)):
+            driver.last_skill = dict(trail=[bad])
+            with self.assertRaisesRegex(ValueError, 'Unexpected existing pillar'):
+                await driver._existing_gate(note['gate_view'])
+        driver.last_skill = dict(trail=[step])
+        sample['reported'] = '完了'
+        with self.assertRaisesRegex(ValueError, 'Unexpected existing pillar'):
+            await driver._existing_gate(note['gate_view'])
+        self.assertEqual(driver.loop.notes, [EXISTING_NOTE])
+
     async def test_gate_recovery_replays_the_identical_failure_before_request(self):
         from server.benchmark.lab import gate_trial_client
         tasks = {t["id"]: t for t in load_tasks()}
