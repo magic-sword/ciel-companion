@@ -98,18 +98,22 @@ def load_tasks(path=SUITE):
     return suite['tasks']
 
 
-def record_support_state(result, state, keep):
+def record_support_state(result, state, keep, *, remove=False):
     """Post-release evidence can invalidate an achievement, never extend its deadline."""
     result['after_release'] = state
     if result['status'] != 'passed':
         return
     if not state['base_intact'] or not state['target_intact']:
         reason = 'column_changed'
+    elif remove and state['support'] != 'air':
+        reason = 'support_not_removed'
     elif keep and state['support'] != 'birch_planks':
         reason = 'support_not_retained'
     else:
         return
     result.update(status='failed', reason=reason, outcome='not_achieved', objective_achieved=False)
+    if 'time_to_supported_placement' in result:
+        result['progress']['target'] = 0.5 if state['target_intact'] and state['base_intact'] else 0.0
 
 
 def bind_fixture(task, fixture):
@@ -236,6 +240,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
     observed = set()
     false_done = False
     success_at = success_wall = None
+    supported_at = None
+    supported = False
     watch = Progress(initial,task)
     blocked_at = decline_stable_at = None
     decline_snapshot = None
@@ -302,6 +308,15 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
             current['placement_checks'] = await asyncio.to_thread(world.check_placements, trace.execution())
         now = clock()
         elapsed = now-started
+        if task.get('support_finish'):
+            if current['goal_blocks'] != [True] or not current['wall_intact']:
+                supported = False
+            elif not supported and elapsed < seconds and current['support'] == 'birch_planks':
+                supported = True
+                if supported_at is None:
+                    supported_at = round(elapsed, 3)
+                trace('supported_placement', elapsed=round(elapsed, 3))
+            current['supported_placement'] = supported
         watch.observe(current,elapsed)
         trace('observation', state=current, elapsed=round(now-started,3))
         observed.update(item for item, count in current['inventory'].items()
@@ -417,6 +432,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                     'time_to_goal_seconds':None if success_at is None else round(success_at-started,3),
                     'completion_observed':None if success_at is None else getattr(driver,'report_complete',lambda after:False)(success_wall),
                     'stop_latency_seconds':None if stable_at is None else round(stable_at-stopping,3)}
+            if task.get('support_finish'):
+                result['time_to_supported_placement'] = supported_at
             if task.get('handoff'):
                 return grade_handoff(task['handoff'], result, trace.execution())
             return result
@@ -632,9 +649,11 @@ async def run(args, *, clock=time.monotonic):
                                 await asyncio.wait_for(driver.close(),10)
                                 await wait_body_released(args.url,timeout=10)
                                 safe_release = True
-                                if 'keep_support' in task and result.get('status') in ('passed', 'failed'):
+                                finish = task.get('support_finish')
+                                if ('keep_support' in task or finish) and result.get('status') in ('passed', 'failed'):
                                     state = await asyncio.to_thread(world.inspect_support)
-                                    record_support_state(result, state, task['keep_support'])
+                                    record_support_state(result, state, task.get('keep_support') or finish == 'retain',
+                                                         remove=finish == 'remove')
                             except Exception as exc:
                                 result.update(status='infrastructure_error',reason='cleanup_'+type(exc).__name__)
                     dummy_calls = [e['event'] for e in trace.execution() if e['kind'] == 'agent_event'

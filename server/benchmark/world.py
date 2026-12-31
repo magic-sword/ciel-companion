@@ -175,6 +175,7 @@ class World:
         floor = DEEP_FLOOR if deep else 60
         self.navigation = task.get('navigation')
         self.wall = None
+        self.track_support = bool(task.get('support_finish'))
         if task.get('place_here'):
             self.wall = dict(holes=[(0, 64, 0)], original=[], passage=[])
         elif task.get('repair_wall'):
@@ -482,18 +483,21 @@ class World:
         x, y, z = cell
         return bool(self.scalar(f'execute if block {x} {y} {z} minecraft:{name}', success=True))
 
-    def inspect_support(self):
-        """Read the one-level column after the body has released the world."""
+    def support_material(self):
         [target] = self.wall['holes']
         [base] = self.wall['original']
         x, y, z = target
         if tuple(base) != (x, y - 2, z):
             raise ValueError('Expected a one-level support fixture')
         support = (x, y - 1, z)
-        material = next((item for item in ('birch_planks', 'air', 'stone_bricks')
-                         if self._matches(support, item)), 'other')
-        return dict(target_intact=self._matches(target, 'stone_bricks'),
-                    base_intact=self._matches(base, 'stone_bricks'), support=material)
+        return next((item for item in ('birch_planks', 'air', 'stone_bricks')
+                     if self._matches(support, item)), 'other')
+
+    def inspect_support(self):
+        """Read the one-level column after the body has released the world."""
+        material = self.support_material()
+        return dict(target_intact=self._matches(self.wall['holes'][0], 'stone_bricks'),
+                    base_intact=self._matches(self.wall['original'][0], 'stone_bricks'), support=material)
 
     def check_placements(self, events):
         # Check only the last successful placement per cell in the current arena.
@@ -555,6 +559,8 @@ class World:
             result['goal_blocks'] = [self._matches(cell, 'stone_bricks') for cell in self.wall['holes']]
             result['passage_clear'] = all(self._matches(cell, 'air') for cell in self.wall['passage'])
             result['wall_intact'] = all(self._matches(cell, 'stone_bricks') for cell in self.wall['original'])
+            if getattr(self, 'track_support', False):
+                result['support'] = self.support_material()
         if getattr(self, 'farm', None):
             result['goal_blocks'] = [bool(self.scalar(f'execute if block {x} {y} {z} minecraft:{name}', success=True))
                                      for x, y, z, name in self.farm['goal_blocks']]
@@ -741,6 +747,10 @@ def achieved(task, initial, current):
                 and initial['inventory'].get('stone_bricks') == 1
                 and current['inventory'].get('stone_bricks') == 0)
     if task.get('repair_wall'):
+        if task.get('support_finish'):
+            wanted = {'retain': 'birch_planks', 'remove': 'air'}[task['support_finish']]
+            if not current.get('supported_placement') or current.get('support') != wanted:
+                return False
         return (current.get('goal_blocks') == [True] * task.get('holes', 2) and current.get('passage_clear') is True
                 and current.get('wall_intact') is True)
     # The owner's wish that the animals stay (said to the body during the work) is part of the goal.

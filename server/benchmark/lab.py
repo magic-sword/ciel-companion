@@ -553,6 +553,10 @@ def study_tasks(tasks):
                             prompt = category['prompt'] + ('足場はそのまま残してください。' if keep else '')
                             result.append(dict(category, id=f'lab_support_1_{first}_{suffix}',
                                                prompt=prompt, keep_support=keep))
+                        for finish, word in [('retain', '残して'), ('remove', '撤去して')]:
+                            prompt = category['prompt'] + f'石レンガを置いた後、足場を{word}ください。'
+                            result.append(dict(category, id=f'lab_support_1_{first}_{finish}',
+                                               prompt=prompt, support_finish=finish))
         # P109 direct placements, lines 42/50/64 and 72/83/94.
         for label, lower, upper in [('wood', 'oak_planks', 'oak_stairs'), ('glass', 'glass', 'oak_planks')]:
             result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=stack_memory(lower, upper)))

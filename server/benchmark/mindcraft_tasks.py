@@ -67,7 +67,11 @@ def progress(task, observed, initial, final):
     credits every milestone."""
     if task.get('repair_wall'):
         repaired = sum(final['goal_blocks'])
-        return {'target': round(repaired / task.get('holes', 2), 3), 'holes_filled': repaired, 'passage_clear': final['passage_clear'],
+        fraction = repaired / task.get('holes', 2)
+        if task.get('support_finish'):
+            from .world import achieved
+            fraction = (int(bool(final.get('supported_placement'))) + int(achieved(task, initial, final))) / 2
+        return {'target': round(fraction, 3), 'holes_filled': repaired, 'passage_clear': final['passage_clear'],
                 'wall_intact': final['wall_intact'], 'milestones': None, 'milestones_reached': 0, 'milestones_total': 0}
     if task.get('surface_exit') or task.get('drop_action') or task.get('station_probe'):
         from .world import achieved

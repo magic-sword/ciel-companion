@@ -212,6 +212,56 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(len(prompts), 1)
         self.assertIn('{holes}', self.wall['prompt'])
 
+    async def test_support_finish_requires_an_observed_stack_and_persistent_requested_state(self):
+        from server.benchmark.run import record_support_state
+        tasks = {t['id']: t for t in load_tasks()}
+        for mode, change, expected in [('retain', 'stay', True), ('remove', 'stay', False),
+                                       ('retain', 'clear', False), ('remove', 'clear', True),
+                                       ('remove', 'no_board', False), ('remove', 'rebuild', False),
+                                       ('remove', 'replace', False)]:
+            self.blocks.clear()
+            task = tasks['lab_support_1_birch_planks_' + mode]
+            wall = self.world.reset(dict(task, id='test'), 11)['wall']
+            initial = self.world.snapshot(task_items(task))
+            self.assertEqual(initial['support'], 'air')
+            target = wall['holes'][0]
+            below = (target[0], target[1] - 1, target[2])
+            self.blocks[target] = 'minecraft:stone_bricks'
+            if change != 'no_board':
+                self.blocks[below] = 'minecraft:birch_planks'
+            now = 0
+
+            async def advance(seconds):
+                nonlocal now
+                now += seconds
+                if change != 'stay':
+                    self.blocks.pop(below, None)
+                if change == 'rebuild':
+                    if now == 0.5:
+                        self.blocks.pop(target)
+                    else:
+                        self.blocks[target] = 'minecraft:stone_bricks'
+                if change == 'replace' and now >= 1:
+                    self.blocks[below] = 'minecraft:birch_planks'
+
+            trace = Mock()
+            trace.execution.return_value = []
+            driver = SimpleNamespace(submit=AsyncMock(), events=lambda: [], goal_state={})
+            result = await evaluate(task, self.world, driver, trace, initial, seconds=3,
+                                    max_llm=30, max_calls=80, report_grace=1, clock=lambda: now, sleep=advance)
+            self.assertEqual(result['objective_achieved'], expected, (mode, change))
+            self.assertEqual(result['time_to_supported_placement'], None if change == 'no_board' else 0)
+            if mode == 'remove' and change == 'stay':
+                self.assertEqual(result['progress']['target'], 0.5)
+            if expected and mode == 'remove':
+                self.assertEqual(result['time_to_goal_seconds'], 0.5)
+                self.blocks[below] = 'minecraft:birch_planks'
+                record_support_state(result, self.world.inspect_support(), False, remove=True)
+                self.assertEqual(result['reason'], 'support_not_removed')
+                self.assertEqual(result['progress']['target'], 0.5)
+        self.world.reset(self.wall, 11)
+        self.assertNotIn('support', self.world.snapshot(task_items(self.wall)))
+
     async def test_repair_must_survive_the_report_window(self):
         wall = self.world.reset(self.wall, 11)['wall']
         initial = self.world.snapshot(task_items(self.wall))
