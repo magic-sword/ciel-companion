@@ -1067,6 +1067,25 @@ def beam_response(rounds, trial):
                                   passage_clear=final.get("passage_clear"), intact=final.get("wall_intact"))}
 
 
+def first_arrival(events, notice):
+    """Use the body clock even if the observer drains the notice after a decision."""
+    move = next((e for e in events if "feet" in e and type(e.get("action_id")) is int), None)
+    if not move:
+        return None
+    sample = next((e for e in events if e["kind"] == "pickup_sample"
+                   and e.get("phase") == "after_action" and e.get("next_id") == move["action_id"]), None)
+    decision = next((e for e in events if e["kind"] == "decision" and e["line"] > move["line"]), None)
+    result = dict(line=move["line"])
+    if notice and "body_seconds" in notice and "body_seconds" in move:
+        result["notice_offset_ms"] = round(1000 * (notice["body_seconds"] - move["body_seconds"]))
+    if sample and isinstance(sample.get("inventory"), dict):
+        result["at_arrival"] = sample["inventory"].get("stone_bricks", 0)
+    if decision and "inventory_before" in decision:
+        result["next_visible"] = decision["inventory_before"].get("stone_bricks", 0)
+        result["decision_line"] = decision["line"]
+    return result
+
+
 def beam_pickup_evidence(rounds, trial):
     """Link a center drop to its pickup independently of the task verdict."""
     if not re.fullmatch(r"lab_drop_beam(?:_(?:[012]|high))?", trial.get("task", "")):
@@ -1090,13 +1109,14 @@ def beam_pickup_evidence(rounds, trial):
                 and [math.floor(n) for n in pos] == center):
             drops.setdefault(e["entity"], e["line"])
     entity = next(iter(drops)) if len(drops) == 1 else None
-    notice = next((e["line"] for e in events if e["kind"] == "pickup_notice"
+    notice = next((e for e in events if e["kind"] == "pickup_notice"
                    and type(e.get("entity")) is int and e["entity"] == entity
                    and e.get("item") == "stone_bricks" and e["line"] > drops[entity]), None)
     released = trial.get("after_release") or {}
     return {"beam_pickup": dict(
         center=center, candidates=sorted(drops), entity=entity, drop_line=drops.get(entity),
-        notice_line=notice, other_digs=[e.get("position") for e in digs if e.get("position") != center],
+        notice_line=notice["line"] if notice else None, first_arrival=first_arrival(events, notice),
+        other_digs=[e.get("position") for e in digs if e.get("position") != center],
         feet=[e["feet"] for e in events if "feet" in e],
         initial=((trial.get("initial") or {}).get("inventory") or {}).get("stone_bricks"),
         released=(released.get("inventory") or {}).get("stone_bricks"),

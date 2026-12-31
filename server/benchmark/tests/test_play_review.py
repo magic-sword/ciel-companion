@@ -12,6 +12,18 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_first_arrival_uses_body_time_and_matching_sample(self):
+        from server.benchmark.play_review import first_arrival
+        move = dict(kind="movement", action_id=2, line=49, feet=[0, 64, 3], body_seconds=6.604)
+        sample = dict(kind="pickup_sample", phase="after_action", next_id=2, inventory={})
+        decision = dict(kind="decision", line=61, inventory_before={})
+        notice = dict(kind="pickup_notice", line=65, seconds=10.921, body_seconds=6.647)
+        events = [dict(sample, next_id=1, inventory=dict(stone_bricks=1)), sample, move, decision, notice]
+        self.assertEqual(first_arrival(events, notice), dict(line=49, notice_offset_ms=43,
+                         at_arrival=0, next_visible=0, decision_line=61))
+        self.assertEqual(first_arrival([move], None), dict(line=49))
+        self.assertIsNone(first_arrival([], None))
+
     def test_beam_pickup_links_only_one_center_entity_across_actions(self):
         from server.benchmark.play_review import beam_pickup_evidence
         center = [-1, 66, 3]
