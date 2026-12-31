@@ -602,6 +602,12 @@ Pop-Location
 
 `lab_drop_beam_high` は撤去した中央の座標 (3,66,0) を半径1で指定する。索引の `beam_pickup.first_arrival` は最初の移動終了を基準とし、同じ操作の終了時所持数、次の判断に見えた所持数、中央の個体の拾得通知の時差（体の時計、ミリ秒、正なら終了後）を記録する。取得できない値は省略する。判断要求の時刻を照合するときは `agent_event` 内の `model_request` の `event.t` を使う。
 
+#### 既設の門での撤去と採集
+
+`world --task lab_drop_beam_collect_none --task lab_drop_beam_collect_outside --task lab_drop_beam_target --seed 7101 --failure-streak 6 --run-seconds 600` は下記と同じ +Z 配置で、最初から梁が完成している。待機時の自動拾得は無効。木のツルハシを持ち、手を空にして中央 (0,66,3) を撤去し、空気を確認する。採集2条件は下記と同じ採点で、落下物の回収を要求しない。
+
+`target` は撤去終了時の診断記録で石レンガが1個体の場合に、その番号と位置を `pickup_target` に記録し、観測した x、z と既知の地面の高さ64を使って半径0で1回移動する。個体を追尾せず、通路、柱、土台と両端を維持し、中央が空気で石レンガの所持が1個なら成功。中央から出た個体の拾得は索引で別に照合する。この固定試験では地面の高さをシエルが推定する能力を測れない。
+
 #### 梁の撤去と採集の固定再生
 
 専用環境の `world --task lab_beam_collect_none --task lab_beam_collect_outside --seed 7101 --failure-streak 6 --run-seconds 600` で、7322と同じ +Z の門を使う。ボット側で持ち物、柱の上端、梁の空気、外の石レンガの有無が一致したら、梁の両端、中央の順に石レンガを置き、中央だけを座標指定で破壊する。空気を確認後、collectBlocks で石レンガ1個を指定する。評価器から採集処理に保護位置を渡さない。
