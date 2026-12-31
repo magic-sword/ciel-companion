@@ -637,6 +637,28 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(placement_alignment([cell(3, 64, 1)] * 2), "")
         self.assertEqual(placement_alignment([cell(3, 64, 1), cell(1, 64, 3)]), "")
 
+    async def test_recall_and_column_fire_independently_across_pages(self):
+        from server.benchmark.lab import neighbor_trial_client, recovery_trial_client
+
+        class Client:
+            async def events(self, after, wait_ms):
+                return dict(events=[dict(kind='action_done', summary='未設置。', placement=dict(
+                    status='not_placed', reason='no_support', target=[3, 66-after, 0],
+                    before='air', after='air'))])
+
+        for show in (True, False):
+            client = neighbor_trial_client(recovery_trial_client(Client, '遊びの記録'), show, column=True)()
+            client.check = AsyncMock(side_effect=[(200, dict(observed=dict(name=name)))
+                                                  for name in ('air', 'stone_bricks')])
+            first, second, third = [(await client.events(i))['events'][0] for i in range(3)]
+            self.assertTrue(first['play_recovery_shown'])
+            self.assertNotIn('vertical_neighbors', first)
+            self.assertNotIn('play_recovery_shown', second)
+            self.assertEqual(second['neighbors_shown'], show)
+            self.assertEqual('下方の観測' in second['summary'], show)
+            self.assertNotIn('vertical_neighbors', third)
+            self.assertEqual(client.check.await_count, 2)
+
     async def test_descending_support_pair_observes_two_cells_once_without_task_coordinates(self):
         from server.benchmark.lab import neighbor_trial_client
         tasks = {t['id']: t for t in load_tasks()}

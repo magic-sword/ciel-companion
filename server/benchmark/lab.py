@@ -337,13 +337,13 @@ def inventory_order_client(base, first, trace):
 def recovery_trial_client(base, note):
     """Expose a past observation only at the matching direct failure."""
     class RecoveryTrialClient(base):
-        pending = True
+        recovery_pending = True
 
         async def events(self, after, wait_ms=0):
             page = await super().events(after, wait_ms)
             for event in page['events']:
                 placement = event.get('placement') or {}
-                if (not self.pending or event.get('kind') != 'action_done' or event.get('in_skill') is not None
+                if (not self.recovery_pending or event.get('kind') != 'action_done' or event.get('in_skill') is not None
                         or placement.get('status') != 'not_placed'
                         or placement.get('reason') != getattr(note, 'reason', 'no_support')):
                     continue
@@ -354,7 +354,7 @@ def recovery_trial_client(base, note):
                     raise RuntimeError('Missing placement summary for recall')
                 event['summary'] += '\n' + memory.rstrip()
                 event['play_recovery_shown'] = True
-                self.pending = False
+                self.recovery_pending = False
             return page
 
     return RecoveryTrialClient
@@ -832,14 +832,14 @@ def neighbor_note(cells, *, column=False):
 def neighbor_trial_client(base, show, *, column=False):
     """Observe two cells once. A descending pair of misses needs no task coordinates."""
     class NeighborTrialClient(base):
-        pending = True
+        neighbors_pending = True
         previous_miss = None
 
         async def events(self, after, wait_ms=0):
             page = await super().events(after, wait_ms)
             for event in page['events']:
                 p = event.get('placement') or {}
-                if not self.pending or event.get('kind') != 'action_done':
+                if not self.neighbors_pending or event.get('kind') != 'action_done':
                     continue
                 if column:
                     previous, self.previous_miss = self.previous_miss, None
@@ -867,7 +867,7 @@ def neighbor_trial_client(base, show, *, column=False):
                 event['neighbors_shown'] = show
                 if show:
                     event['summary'] += neighbor_note(cells, column=column)
-                self.pending = False
+                self.neighbors_pending = False
             return page
 
     return NeighborTrialClient
