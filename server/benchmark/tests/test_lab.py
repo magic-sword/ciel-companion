@@ -193,6 +193,35 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(high, dict(spare, id=high['id'], rise=2))
         self.assertEqual(spare['rise'], 1)
 
+    async def test_category_changes_only_the_support_in_the_shown_record(self):
+        import hashlib
+        from unittest.mock import patch
+        from server.benchmark import lab
+        tasks = {t['id']: t for t in load_tasks()}
+        for first in ('stone_bricks', 'birch_planks'):
+            base = tasks[f'lab_support_1_stock_1_{first}']
+            name = base['id'] + '_category'
+            self.assertEqual(tasks[name], dict(base, id=name, support_category=True))
+
+        async def check(predicate, args):
+            self.assertEqual(args, dict(item='oak_planks', count=1))
+            return 200, dict(result=False)
+
+        example = dict(item='oak_stairs', support='oak_planks')
+        miss = dict(item='stone_bricks', before='air', after='air', status='not_placed', reason='no_support')
+        original = lab.support_memories('oak_stairs', 'oak_planks')['relative']
+        for category in (False, True):
+            with patch.object(lab, '_workshop', return_value=([], dict(trace_sha256='test'))), patch.object(
+                    lab, 'support_examples', return_value=[example]):
+                lookup, evidence = lab.load_support_search(None, mode='transfer', category=category)
+            note = await lookup(miss, check)
+            self.assertEqual(note, original.replace('oak_planks', '板材') if category else original)
+            self.assertEqual(evidence['shown_sha256'], hashlib.sha256(note.encode()).hexdigest())
+            self.assertEqual(evidence['selected']['support'], 'oak_planks')
+            self.assertIsNone(await lookup(miss, check))
+        with self.assertRaises(ValueError):
+            lab.support_memories('oak_stairs', 'glass', category=True)
+
     async def test_birch_transfer_checks_once_in_both_arms_without_rewriting_memory(self):
         from unittest.mock import patch
         from server.benchmark import lab

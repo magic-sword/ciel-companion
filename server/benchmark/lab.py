@@ -141,10 +141,14 @@ def furnace_view_tasks():
             yield dict(heat_task, id='lab_heat_' + layout + suffix, diagnostics=views[suffix])
 
 
-def support_memories(target, support):
+def support_memories(target, support, *, category=False):
     """Hold the failed attempt fixed while varying the reason and subsequent repair."""
     if not all(re.fullmatch(r'[a-z0-9_]{1,64}', item) for item in (target, support)):
         raise ValueError('Unexpected block name')
+    if category:
+        if not support.endswith('_planks'):
+            raise ValueError('Expected a plank support for the category study')
+        support = '板材'
     miss = f'{target} は置けなかった。'
     reason = f'{target} は支え不足で置けなかった。'
     retry = f'その真下に {support} を置き、元の位置に {target} を置けた。'
@@ -247,7 +251,7 @@ async def match_support(examples, placement, check, *, fallback=False, checks=No
         return ranked[0]
 
 
-def load_support_search(live, *, mode="search"):
+def load_support_search(live, *, mode="search", category=False):
     recordings = [_workshop(SUPPORT_PLAY.parent / ('smoke-play-blocked-' + run), name, sha)
                   for run, name, sha in EARLIER_WORKSHOPS]
     recordings.append(_workshop(SUPPORT_PLAY, SUPPORT_SNAPSHOT, SUPPORT_TRACE_SHA, live))
@@ -264,7 +268,9 @@ def load_support_search(live, *, mode="search"):
         match = await match_support(examples, placement, check, fallback=mode == 'transfer', checks=checks)
         if match is not None:
             evidence['selected'] = match
-            return support_memories(match['item'], match['support'])['relative']
+            note = support_memories(match['item'], match['support'], category=category)['relative']
+            evidence['shown_sha256'] = hashlib.sha256(note.encode()).hexdigest()
+            return note
 
     return lookup, evidence
 
@@ -537,8 +543,11 @@ def study_tasks(tasks):
                                inventory=dict(alternate['inventory'], birch_planks=2)))
             for count in (1, 2):
                 for first in ('stone_bricks', 'birch_planks'):
-                    result.append(dict(alternate, id=f'lab_support_1_stock_{count}_{first}', play_recovery='transfer',
-                                       inventory=dict(alternate['inventory'], birch_planks=count), first_item=first))
+                    stock = dict(alternate, id=f'lab_support_1_stock_{count}_{first}', play_recovery='transfer',
+                                 inventory=dict(alternate['inventory'], birch_planks=count), first_item=first)
+                    result.append(stock)
+                    if count == 1:
+                        result.append(dict(stock, id=stock['id'] + '_category', support_category=True))
         # P109 direct placements, lines 42/50/64 and 72/83/94.
         for label, lower, upper in [('wood', 'oak_planks', 'oak_stairs'), ('glass', 'glass', 'oak_planks')]:
             result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=stack_memory(lower, upper)))
