@@ -1,6 +1,7 @@
 import * as mc from "../../utils/mcdata.js";
 import * as world from "./world.js";
 import { baseStation, atHome } from "./base.js";
+import { burningCapacity } from "./furnace.js";
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
@@ -252,7 +253,8 @@ export async function smeltItem(bot, itemName, num=1) {
     }
 
     // fuel the furnace
-    if (!furnace.fuelItem()) {
+    const burning = furnace.fuelItem() ? 0 : await burningCapacity(furnace, furnaceBlock);
+    if (!furnace.fuelItem() && burning < num) {
         let fuel = mc.getSmeltingFuel(bot);
         if (!fuel) {
             log(bot, `You have no fuel to smelt ${itemName}, you need coal, charcoal, or wood.`);
@@ -262,7 +264,7 @@ export async function smeltItem(bot, itemName, num=1) {
         }
         log(bot, `Using ${fuel.name} as fuel.`);
 
-        const put_fuel = Math.ceil(num / mc.getFuelSmeltOutput(fuel.name));
+        const put_fuel = Math.ceil((num - burning) / mc.getFuelSmeltOutput(fuel.name));
 
         if (fuel.count < put_fuel) {
             log(bot, `You don't have enough ${fuel.name} to smelt ${num} ${itemName}; you need ${put_fuel}.`);
