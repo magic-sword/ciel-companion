@@ -28,6 +28,24 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(counts["break_cells"], {"between_base_and_goal": 1})
         self.assertEqual(counts["actions"], dict(accepted_line=1, action_started_line=1, action_done_line=0))
 
+    def test_after_goal_placement_requires_unique_new_action_and_matching_target(self):
+        from server.benchmark.play_review import after_goal
+        path = self.root / "trace.jsonl"
+        choice = dict(kind="decision", do=dict(kind="act", action="placeBlockAt", args=["oak_planks", 3, 64, 0]))
+        def action(kind, number, x=3):
+            return dict(kind="world_event", event=dict(kind=kind, action_id=number, placement=dict(
+                target=[x, 64, 0], item="oak_planks", status="already_present")))
+        rows = [dict(kind="goal_condition_verified", elapsed=8),
+                choice, action("action_done", 1),
+                choice, action("action_accepted", 2), action("action_done", 2, x=4),
+                choice, action("action_accepted", 3), action("action_accepted", 4), action("action_done", 4),
+                choice, action("action_accepted", 5), action("action_done", 5)]
+        path.write_text("".join(json.dumps(dict(phase="execution", t=i, **r)) + "\n"
+                                for i, r in enumerate(rows)), encoding="utf8")
+        decisions = after_goal(path, dict(time_to_goal_seconds=8), 5)["after_goal"]["decisions"]
+        self.assertEqual([d.get("placement_action_id") for d in decisions], [None, None, None, 5])
+        self.assertEqual(decisions[-1]["placement_status"], "already_present")
+
     def test_after_goal_tracks_last_window_and_delayed_requests(self):
         from server.benchmark.play_review import after_goal, after_goal_counts
         path = self.root / "trace.jsonl"
@@ -589,6 +607,29 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(result["support_levels"], 2)
         self.assertEqual(result["support_placements"], [
             dict(line=6, item="birch_planks", level=1), dict(line=7, item="birch_planks", level=2)])
+
+    def test_repeated_placement_choice_tracks_last_matching_change_and_visible_stock(self):
+        from server.benchmark.play_review import support_response
+        trial = dict(task="lab_support_2_empty_hand", time_to_goal_seconds=8,
+                     fixture=dict(wall=dict(holes=[[3, 66, 0]])))
+        board = dict(kind="placement", item="oak_planks", target=[3, 64, 0], before="air",
+                     after="oak_planks", status="placed", action_id=2)
+        choice = dict(kind="decision", choice="placeBlockAt", target=board["target"],
+                      placement_item="oak_planks", action_summaries=[2, 3])
+        events = [board, dict(board, target=[3, 65, 0], action_id=3),
+                  dict(kind="goal_condition_verified", elapsed=8),
+                  dict(choice, inventory_before={}), dict(board, status="already_present", action_id=4),
+                  dict(choice, action_summaries=[4]), dict(choice, placement_item="stone_bricks"),
+                  dict(board, in_skill="build", action_id=5), choice]
+        rows = [dict(events=[dict(e, line=i) for i, e in enumerate(events, 1)])]
+        first, again, other, skill = support_response(rows, trial)["support_response"]["later_decisions"]
+        self.assertEqual(first["prior_placement_line"], 1)
+        self.assertTrue(first["prior_summary_visible"])
+        self.assertEqual(first["visible_count"], 0)
+        self.assertNotIn("visible_count", again)
+        self.assertFalse(again["prior_summary_visible"])
+        self.assertNotIn("prior_placement_line", other)
+        self.assertNotIn("prior_summary_visible", skill)
 
     def test_support_after_release_is_separate_from_intent_and_visible_result(self):
         from server.benchmark.play_review import review, support_response

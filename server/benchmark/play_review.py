@@ -937,6 +937,21 @@ def support_response(rounds, trial):
             coords = event.get("target")
             if coords is not None:
                 decision["cell"] = "goal" if coords == target else "below" if coords == below else "other"
+                item = event.get("placement_item")
+                if item:
+                    decision["placement_item"] = item
+                    if "inventory_before" in event:
+                        decision["visible_count"] = event["inventory_before"].get(item, 0)
+                    # A prior placement is evidence of a past change, not of current occupancy.
+                    prior = next((r for r in reversed(reports) if r["line"] < event["line"]
+                                  and r.get("target") == coords and r.get("item") == item
+                                  and r.get("status") == "placed" and r.get("before") == "air"
+                                  and r.get("after") == item), None)
+                    if prior:
+                        decision["prior_placement_line"] = prior["line"]
+                        if (prior.get("in_skill") is None and type(prior.get("action_id")) is int
+                                and "action_summaries" in decision):
+                            decision["prior_summary_visible"] = prior["action_id"] in decision["action_summaries"]
             if (len(placed) == 1 and placed[0].get("in_skill") is None
                     and type(placed[0].get("action_id")) is int and "action_summaries" in decision):
                 decision["goal_summary_visible"] = placed[0]["action_id"] in decision["action_summaries"]
@@ -1280,7 +1295,22 @@ def after_goal(path, trial, grace):
                 entry["_response_time"] = row["t"]
                 pending = None
 
+    # The goal-producing action may finish inside this window. Only credit a new
+    # placement accepted and completed between this decision and the next.
+    by_line = dict(window)
     for i, entry in enumerate(decisions):
+        if entry.get("action") == "placeBlockAt":
+            line = entry["line"]
+            end = decisions[i + 1]["line"] if i + 1 < len(decisions) else last_line + 1
+            accepted = [a for a in actions.values() if line < a["accepted_line"] < end]
+            if len(accepted) == 1 and accepted[0].get("action_done_line", end) < end:
+                action = accepted[0]
+                block = by_line[action["action_done_line"]]["event"].get("placement") or {}
+                args = by_line[line]["do"].get("args")
+                if (isinstance(args, list) and len(args) == 4 and block.get("item") == args[0]
+                        and block.get("target") == args[1:]):
+                    entry["placement_action_id"] = action["action_id"]
+                    entry["placement_status"] = block.get("status")
         if entry["choice"] != "check":
             continue
         next_line = decisions[i + 1]["line"] if i + 1 < len(decisions) else None
