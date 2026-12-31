@@ -989,6 +989,7 @@ class LoopDriver:
         self.loop = self.task = None
         self.pending = []
         self.turn_times = []
+        self.last_skill = self.log_probe = None
         self.commands = {}
         self.stop_asked = None
         self.outcome = None
@@ -1124,7 +1125,8 @@ class LoopDriver:
                 client = models.client_for(world_loop.ROLE, models.create_client(world_loop.ROLE))
                 self.loop.client = first_decision_client(client, self.trace, task['prompt'],
                                                          greedy=task.get('greedy_first', False), recall=self.recall_probe, wall=wall,
-                                                         current_turn=lambda: self.turn_times[-1])
+                                                         current_turn=lambda: self.turn_times[-1],
+                                                         capture=self._capture_wall if self.log_probe else None)
             self.loop.hear(task['prompt'])
             self.task = asyncio.create_task(self._run())
 
@@ -1272,6 +1274,9 @@ class LoopDriver:
 
     def failure_reason(self):
         return self.outcome if self.outcome in ('step_budget', 'placement_mismatch') else None
+
+    def _capture_wall(self, client, kwargs):
+        self.log_probe.capture(client, kwargs, self.last_skill, self.loop.schema)
 
     def record_cutoff(self):
         # Snapshot before cancellation. Do not flush events or change the grader's inputs.

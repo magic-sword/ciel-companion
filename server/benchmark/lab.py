@@ -400,7 +400,7 @@ class TimedWallStream:
         await self.stream.close()
 
 
-def first_decision_client(client, trace, prompt, *, greedy=False, recall=None, wall=False, current_turn=None):
+def first_decision_client(client, trace, prompt, *, greedy=False, recall=None, wall=False, current_turn=None, capture=None):
     """Bind only after prepare, before the first decision."""
     from types import SimpleNamespace
 
@@ -432,6 +432,8 @@ def first_decision_client(client, trace, prompt, *, greedy=False, recall=None, w
             messages = kwargs['messages']
             turn['inference'] = dict(request=fingerprint(kwargs), prefix=fingerprint(messages[:-1]),
                                      latest=fingerprint(messages[-1]), latest_chars=len(messages[-1]['content']))
+            if capture is not None:
+                capture(client, kwargs)
             turn['dispatch'] = time.time()
             stream = await client.chat.completions.create(**kwargs)
             turn['stream_open'] = time.time()
@@ -940,6 +942,10 @@ def scripted_lab_task(task):
 
 def validate_lab(args, tasks):
     lab = [task['id'].startswith('lab_') for task in tasks]
+    if getattr(args, 'wall_log_probe', False) and not (
+            args.mode == 'loop' and args.workspace_scope == 'game' and not args.save_workspace
+            and tasks and all(t['id'] in WALL_TASKS for t in tasks)):
+        raise ValueError('Wall log probe requires local wall loop trials without export')
     if getattr(args, 'wall_control', False) and not (
             args.mode == 'loop' and args.workspace == 'empty' and args.workspace_scope == 'game'
             and not args.save_workspace and tasks and all(t['id'] in WALL_TASKS for t in tasks)):

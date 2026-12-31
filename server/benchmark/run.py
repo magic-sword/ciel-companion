@@ -570,6 +570,9 @@ async def run(args, *, clock=time.monotonic):
                 'workspace':{'name':args.workspace,'scope':args.workspace_scope,'learn':args.mode == 'play'} if args.workspace else None,
                 'actions':{'set':args.actions,'excluded':ACTION_SETS[args.actions]},
                 **provenance()}
+    log_probe = getattr(args, 'wall_log_probe', False)
+    if log_probe:
+        manifest['wall_log_probe'] = True
     wall_control = getattr(args, 'wall_control', False)
     if wall_control:
         manifest['wall_control'] = 'pond'
@@ -681,6 +684,9 @@ async def run(args, *, clock=time.monotonic):
                                                  first_item=task.get('first_item'),
                                                  craft_items=args.actions in ITEM_ACTION_SETS or task.get('craft_items', False),
                                                  drop_terrain=task.get('drop_terrain') or task.get('beam_pickup'), hide_drops=task.get('hide_drops', False))
+                            if log_probe:
+                                from .wall_log_probe import WallLogProbe
+                                driver.log_probe = WallLogProbe()
                             await driver.open()
                             if task.get('play_recovery') is not None:
                                 knowledge = (LIVE / 'minecraft/KNOWLEDGE.md').read_text(encoding='utf8')
@@ -734,6 +740,11 @@ async def run(args, *, clock=time.monotonic):
                                                          remove=finish == 'remove')
                             except Exception as exc:
                                 result.update(status='infrastructure_error',reason='cleanup_'+type(exc).__name__)
+                    if log_probe and safe_release and result.get('status') == 'passed':
+                        try:
+                            result['wall_log_probe'] = await driver.log_probe.run(deadline - 20)
+                        except Exception as exc:
+                            result['wall_log_probe'] = dict(status='error', error=type(exc).__name__)
                     dummy_calls = [e['event'] for e in trace.execution() if e['kind'] == 'agent_event'
                                    and e['event'].get('kind') == 'benchmark_distractor_call']
                     result['distractor_calls'] = len(dummy_calls)
@@ -778,6 +789,7 @@ def parser():
     ap.add_argument('--list',action='store_true')
     ap.add_argument('--mode',choices=['body','conversation','world','loop','play'],default='body')
     ap.add_argument('--workspace',help='Saved workspace (data/workspaces/<name>) or "empty", copied fresh before each trial')
+    ap.add_argument('--wall-log-probe', action='store_true', help='Replay matching wall log variants after release without acting')
     ap.add_argument('--wall-control', action='store_true', help='Use a synthetic pond memo in an empty wall trial')
     ap.add_argument('--support-recall', choices=['shown', 'withheld', 'existing-shown', 'existing-withheld'],
                     help='loop: select placement memories from observed blocks and stock')

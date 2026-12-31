@@ -262,6 +262,7 @@ if __name__ == '__main__':
     ap.add_argument('action',choices=['inspect','stage','body','conversation','world','loop','play','logs','status','pull','recover','stop'])
     ap.add_argument('--immediate-dig',action='store_true',help='scripted world pickup trials only: omit direct drop synchronization')
     ap.add_argument('--workspace',help='loop/play: saved workspace name under benchmark/data/workspaces, or empty')
+    ap.add_argument('--wall-log-probe', action='store_true', help='Replay matching wall log variants after release without acting')
     ap.add_argument('--wall-control', action='store_true', help='Use a synthetic pond memo in an empty wall trial')
     ap.add_argument('--support-recall', choices=['shown', 'withheld', 'existing-shown', 'existing-withheld'],
                     help='loop: select placement memories from observed blocks and stock')
@@ -398,6 +399,10 @@ subprocess.run(['docker','compose','--env-file','.env.benchmark','-f','compose.b
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.save_workspace):
                 ap.error('Invalid trial snapshot name')
             extra += ['--save-workspace', args.save_workspace]
+        if args.wall_log_probe:
+            if args.action != 'loop':
+                ap.error('--wall-log-probe is for loop')
+            extra.append('--wall-log-probe')
         if args.wall_control:
             if args.action != 'loop':
                 ap.error('--wall-control is for loop')

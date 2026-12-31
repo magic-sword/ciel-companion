@@ -956,6 +956,39 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, 'Wall control'):
             validate_lab(SimpleNamespace(**args), tasks + [dict(id='lab_gate')])
 
+    async def test_wall_log_probe_pairs_without_replaying_actions_or_recording_text(self):
+        from server.benchmark.wall_log_probe import WallLogProbe
+        from server.benchmark.lab import fingerprint
+        from world_facts import skill_fact
+        from unittest.mock import patch
+        import sys
+        import time
+        event = dict(ok=True, logs=['private: echo'], log_view=['private'], skill='fill')
+        client, stream = Mock(), Mock(close=AsyncMock())
+
+        async def chunks():
+            text = '{"do":{"kind":"end","outcome":"done"},"say":"private response"}'
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text))])
+
+        stream.__aiter__ = Mock(side_effect=chunks)
+        client.chat.completions.create = AsyncMock(return_value=stream)
+        req = dict(messages=[dict(role='system', content='base'), dict(role='user', content=skill_fact(event))])
+        probe = WallLogProbe()
+        probe.capture(client, req, dict(event, log_view=None), {})
+        self.assertEqual((await probe.run(0))['status'], 'no_echo')
+        probe.capture(client, req, event, {})
+        model = SimpleNamespace(early_do=lambda *args: None, decode=lambda *args: dict(do=dict(kind='end', outcome='done')))
+        with patch.dict(sys.modules, world_loop=model):
+            result = await probe.run(time.monotonic() + 60)
+        self.assertNotIn('private', str(result))
+        self.assertEqual([r['view'] for r in result['rows']], ['full', 'short', 'short', 'full'])
+        self.assertTrue(all(r['done'] for r in result['rows']))
+        self.assertEqual(stream.close.await_count, 4)
+        self.assertEqual(result['rows'][1]['request'], fingerprint(req))
+        self.assertEqual(result['rows'][0]['request'], result['rows'][3]['request'])
+        self.assertNotEqual(result['rows'][0]['request'], fingerprint(req))
+        self.assertIsNone(probe.pair)
+
     async def test_wall_timing_preserves_chunks_and_distinguishes_open_and_completed_requests(self):
         from server.benchmark.lab import first_decision_client, fingerprint
         from server.benchmark.play_review import attach_loop_timing
