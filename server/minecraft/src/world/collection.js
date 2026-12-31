@@ -94,6 +94,20 @@ export function awaitBreakPickup(bot, before, target, output, signal, limitMs = 
   if (block) return awaitLastPickup(bot, before, { block, reported: 1 }, signal, limitMs);
 }
 
+// Spawn coordinates may still be visible after the drop has fallen, or the
+// destination can be the old spawn point while the entity is already below.
+function fallingPickup(drops, feet, x, y, z) {
+  const inColumn = (px, pz) => Math.floor(px) === Math.floor(x) && Math.floor(pz) === Math.floor(z);
+  const height = y - feet.y;
+  if (height < 0 || height > 3) return;
+  const candidates = drops.filter(({ position: [dx, dy, dz], distance }) => {
+    if (dy < feet.y || dy - feet.y > 3 || Math.hypot(dx - feet.x, dz - feet.z) > 1.5) return false;
+    return (dy - feet.y > 1.5 && inColumn(dx, dz)) ||
+      (height > 1.5 && inColumn(feet.x, feet.z) && distance <= 1.5);
+  });
+  if (candidates.length === 1) return candidates[0];
+}
+
 // An item at the requested destination can still be visible on the arrival tick.
 export function awaitArrivalPickup(bot, before, [x, y, z], signal) {
   const feet = bot.entity?.position;
@@ -101,8 +115,10 @@ export function awaitArrivalPickup(bot, before, [x, y, z], signal) {
   // GoalNear can finish on the first tick of a fall through a newly opened floor.
   const descending = bot.entity.onGround === false && bot.entity.velocity?.y < 0 &&
     feet.y > y && feet.y - y <= 2 && Math.hypot(feet.x - x, feet.z - z) <= 1;
-  const drop = nearbyDrops(bot).find(d => d.item && d.count > 0 && (d.distance <= 1.5 || descending) &&
+  const drops = nearbyDrops(bot).filter(d => d.item && d.count > 0);
+  let drop = drops.find(d => (d.distance <= 1.5 || descending) &&
     Math.hypot(d.position[0] - x, d.position[1] - y, d.position[2] - z) <= 0.1);
+  if (!drop && bot.entity.onGround) drop = fallingPickup(drops, feet, x, y, z);
   if (drop) return awaitInventoryGain(bot, drop.item, (before[drop.item] ?? 0) + 1, signal, descending ? 350 : 200, 1);
 }
 

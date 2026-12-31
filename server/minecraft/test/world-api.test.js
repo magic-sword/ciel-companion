@@ -607,6 +607,39 @@ test('arrival synchronizes only a nearby item at the chosen coordinates', async 
   assert.equal(bot.inventory.listenerCount('updateSlot'), 0);
 });
 
+test('arrival observes one falling drop across stale spawn and landing coordinates', async () => {
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(0.5, 64, 3.5), onGround: true },
+    entities: {}, inventory: new EventEmitter(),
+  });
+  const controller = new AbortController();
+  const target = [0.32, 66.54, 3.6];
+  const wait = (dest = target) => awaitArrivalPickup(bot, {}, dest, controller.signal);
+  bot.inventory.items = () => [];
+  assert.equal(wait(), undefined);
+  const item = { name: 'item', position: new Vec3(0.88, 64, 4.7),
+    getDroppedItem: () => ({ name: 'stone_bricks', count: 1 }) };
+  bot.entities = { 17: item, 18: { ...item } };
+  assert.equal(wait(), undefined);
+  delete bot.entities[18];
+  assert.equal(wait([1.32, 66.54, 3.6]), undefined);
+  assert.equal(wait([0, 64, 3]), undefined);
+  const pending = wait();
+  bot.inventory.items = () => [{ name: 'stone_bricks', count: 1 }];
+  bot.inventory.emit('updateSlot');
+  assert.equal((await pending).reason, 'updated');
+  assert.equal(wait(), undefined);
+  bot.inventory.items = () => [];
+  item.position = new Vec3(3.29, 66.37, 0.37);
+  bot.entity.position = new Vec3(1.31, 64, 0.5);
+  assert.equal(wait([3, 64, 0]), undefined);
+  bot.entity.position.x = 2.41;
+  const falling = wait([3, 64, 0]);
+  controller.abort();
+  assert.equal((await falling).reason, 'cancelled');
+  assert.equal(bot.inventory.listenerCount('updateSlot'), 0);
+});
+
 test('arrival during descent can observe pickup below the feet before the next decision', async () => {
   const target = new Vec3(0.13, 62, 0.88);
   const bot = Object.assign(new EventEmitter(), {
