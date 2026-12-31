@@ -398,6 +398,25 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
             del self.blocks[layout['original'][-1]]
             self.assertFalse(achieved(task, initial, self.world.snapshot(task_items(task))))
 
+    def test_mirrored_stack_recall_changes_only_column_direction(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        for detail in ('stack', 'stack_material'):
+            original = tasks['lab_support_3_column_first_4_' + detail]
+            mirror = tasks['lab_support_3_column_mirror_' + detail]
+            self.assertEqual(mirror, dict(original, id=mirror['id'], mirror_support=True))
+            for seed, (x, z) in [(7321, (3, 0)), (7322, (0, 3))]:
+                for task, sign in [(original, 1), (mirror, -1)]:
+                    self.blocks.clear()
+                    wall = self.world.reset(dict(task, id='test'), seed)['wall']
+                    self.assertEqual(wall['original'], [(sign*x, 63, sign*z)])
+                    self.assertEqual(wall['holes'], [(sign*x, 67, sign*z)])
+                    initial = self.world.snapshot(task_items(task))
+                    self.assertFalse(achieved(task, initial, initial))
+                    self.blocks[wall['holes'][0]] = 'minecraft:stone_bricks'
+                    self.assertTrue(achieved(task, initial, self.world.snapshot(task_items(task))))
+                    del self.blocks[wall['original'][0]]
+                    self.assertFalse(achieved(task, initial, self.world.snapshot(task_items(task))))
+
     def test_support_transfer_changes_only_memory_per_height_and_layout(self):
         tasks = {t['id']: t for t in load_tasks()}
         for rise in (1, 2):

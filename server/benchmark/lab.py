@@ -610,8 +610,11 @@ def study_tasks(tasks):
             result.append(dict(target, id='lab_support_3_column_first_4_bottom', own_recall=True,
                                show_neighbors=4, probe_column='first_bottom'))
             for detail in ('order', 'material', 'stack', 'stack_material'):
-                result.append(dict(target, id=f'lab_support_3_column_first_4_{detail}', own_recall=True,
-                                   show_neighbors=4, probe_column='first', recall_detail=detail))
+                variant = dict(target, id=f'lab_support_3_column_first_4_{detail}', own_recall=True,
+                               show_neighbors=4, probe_column='first', recall_detail=detail)
+                result.append(variant)
+                if detail in ('stack', 'stack_material'):
+                    result.append(dict(variant, id=f'lab_support_3_column_mirror_{detail}', mirror_support=True))
             result.append(dict(target, id='lab_support_3_column_first_4_withheld', own_recall=False,
                                show_neighbors=4, probe_column='first'))
             for label, refresh in [('once', False), ('refresh', True)]:

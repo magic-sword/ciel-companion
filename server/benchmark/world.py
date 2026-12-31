@@ -190,7 +190,8 @@ class World:
                                  holes=[(x, 64, 3) if seed % 2 else (3, 64, x) for x in (1, 2, 3)],
                                  passage=[])
             elif task.get('rise'):
-                x, z = (3, 0) if seed % 2 else (0, 3)
+                offset = -3 if task.get('mirror_support') else 3
+                x, z = (offset, 0) if seed % 2 else (0, offset)
                 self.wall = dict(original=[(x, 63, z)], holes=[(x, 64 + task['rise'], z)], passage=[])
             elif task.get('gate'):
                 self.wall = gate_layout(seed, existing_pillars=task.get('existing_pillars', False),
