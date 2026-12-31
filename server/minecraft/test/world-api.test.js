@@ -921,6 +921,33 @@ test('placement evidence uses the same target even if the player moves, and requ
   assert.equal(placementReport(bot, { ...start, item: 'torch' }).status, 'unknown');
 });
 
+test('verified placement keeps raw script and action results alongside the short trail', async () => {
+  const output = 'Action output:\nPlaced stone_bricks at (3, 65, 2).\n';
+  const placement = { item: 'stone_bricks', target: [3, 65, 2], before: 'air', after: 'stone_bricks', status: 'placed' };
+  const changed = { stone_bricks: -1 };
+  let count = 2;
+  const w = await setup({
+    observe: () => ({ inventory: { stone_bricks: count } }),
+    run: async () => {
+      count--;
+      return { ok: true, note: { placement, output } };
+    },
+  });
+  try {
+    await w.join();
+    const content = 'async function main() { log("wall"); return await act("placeBlockAt", "stone_bricks", 3, 65, 2); }';
+    await w.call('PUT', '/workspace/game/skills/build.js', { content, base_version: null });
+    await w.call('POST', '/run', { skill: 'build' });
+    const [done] = await events(w, 'skill_done');
+    const [event] = await events(w, 'action_done');
+    assert.equal(event.output, output);
+    assert.equal(done.result.output, output);
+    assert.deepEqual(done.logs, ['wall']);
+    assert.deepEqual(done.trail, [{ action: 'placeBlockAt', args: ['stone_bricks', 3, 65, 2],
+      ok: true, output: '設置確認（air → stone_bricks）', placement, changed }]);
+  } finally { w.close(); }
+});
+
 test('direct placement and a scripted placeHere distinguish support failure from command completion', async () => {
   const output = 'Action output:\nCannot place stone_bricks at (3, 65, 2): nothing to place on.';
   const w = await setup({ run: async c => {
