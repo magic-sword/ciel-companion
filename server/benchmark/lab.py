@@ -286,6 +286,18 @@ def load_support_search(live, *, mode='search', wording='id'):
     return support_lookup(recordings, mode=mode, wording=wording)
 
 
+def read_stack_evidence(trace):
+    """Bind each column to the latest verified use of its material as support in this play."""
+    from .play_review import read_columns, review
+    events = [e for row in review(trace, workshop=True) for e in row['events']]
+    return pair_columns(read_columns(trace), support_examples(events))
+
+
+def pair_columns(runs, examples):
+    repairs = {hit['support']: hit for hit in examples}
+    return [dict(run, repair=repairs.get(run['item'])) for run in runs]
+
+
 def column_note(example):
     return f"## play\n- [fact] {example['item']} を同じ列に下から順に{len(example['lines'])}段積めた。\n"
 
@@ -297,7 +309,8 @@ def column_examples(runs):
 
 
 def support_lookup(recordings, *, mode='search', wording='id', show=True, detail='relative'):
-    extract = column_examples if detail == 'stack' else support_examples
+    stacking = detail in ('stack', 'stack_material')
+    extract = column_examples if stacking else support_examples
     examples = [dict(hit, trace_sha256=source['trace_sha256'])
                 for events, source in recordings for hit in extract(events)]
     evidence = dict(recordings=[source for _, source in recordings], examples=examples)
@@ -314,8 +327,15 @@ def support_lookup(recordings, *, mode='search', wording='id', show=True, detail
                 evidence['withheld'] = match
                 return
             evidence['selected'] = match
-            note = (column_note(match) if detail == 'stack' else
-                    support_memories(match['item'], match['support'], wording=wording)[detail])
+            if stacking:
+                note = column_note(match)
+                repair = match.get('repair')
+                if detail == 'stack_material' and repair and repair['support'] == match['item']:
+                    extra = support_memories(repair['item'], repair['support'])['material']
+                    note += extra.removeprefix('## play\n')
+                    evidence['included_repair_lines'] = repair['lines']
+            else:
+                note = support_memories(match['item'], match['support'], wording=wording)[detail]
             evidence['shown_sha256'] = hashlib.sha256(note.encode()).hexdigest()
             return note
 
@@ -589,7 +609,7 @@ def study_tasks(tasks):
                                show_neighbors=4, probe_column='first_boundary'))
             result.append(dict(target, id='lab_support_3_column_first_4_bottom', own_recall=True,
                                show_neighbors=4, probe_column='first_bottom'))
-            for detail in ('order', 'material', 'stack'):
+            for detail in ('order', 'material', 'stack', 'stack_material'):
                 result.append(dict(target, id=f'lab_support_3_column_first_4_{detail}', own_recall=True,
                                    show_neighbors=4, probe_column='first', recall_detail=detail))
             result.append(dict(target, id='lab_support_3_column_first_4_withheld', own_recall=False,

@@ -663,6 +663,29 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(vertical_boundaries([cells[0], dict(cells[1], name='未確認')]), '')
         self.assertEqual(vertical_boundaries([cells[0], dict(cells[1], target=[2, 69, 2])]), '')
 
+    async def test_stack_material_uses_only_same_recording_and_item(self):
+        from server.benchmark import lab
+        tasks = {t['id']: t for t in load_tasks()}
+        stack = tasks['lab_support_3_column_first_4_stack']
+        pair = tasks[stack['id'] + '_material']
+        self.assertEqual(pair, dict(stack, id=pair['id'], recall_detail='stack_material'))
+        run = dict(item='oak_planks', lines=[11, 13, 15])
+        repair = dict(item='oak_stairs', support='oak_planks', lines=[2, 4, 6])
+        miss = dict(item='stone_bricks', status='not_placed', reason='no_support', before='air', after='air')
+        for candidate in (repair, None, dict(repair, support='birch_planks')):
+            runs = lab.pair_columns([run], [candidate] if candidate else [])
+            for detail in ('stack', 'stack_material'):
+                lookup, evidence = lab.support_lookup([(runs, dict(trace_sha256='test'))], mode='once', detail=detail)
+                check = AsyncMock(return_value=(200, dict(result=True)))
+                note = await lookup(miss, check)
+                included = candidate == repair and detail == 'stack_material'
+                self.assertEqual(note.count('## play'), 1)
+                self.assertTrue(note.startswith(lab.column_note(run)))
+                self.assertEqual('oak_planks を支えに使うと oak_stairs を置けた。' in note, included)
+                self.assertEqual(evidence.get('included_repair_lines'), repair['lines'] if included else None)
+                self.assertIsNone(await lookup(miss, check))
+                self.assertEqual(check.await_count, 1)
+
     async def test_column_recall_preserves_one_continuous_run_only_in_retained_arena(self):
         from server.benchmark import lab
         from server.benchmark.play_review import column_runs
