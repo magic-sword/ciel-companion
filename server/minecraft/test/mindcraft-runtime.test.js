@@ -335,6 +335,7 @@ test('collection prefers a visible reachable candidate over its floor without by
   const bot = {
     entity: { position: new Vec3(0.5, 64, 0.5) },
     canSeeBlock: b => b.position.x !== 2, canDigBlock: () => true,
+    world: { raycast: () => ({ position: floor }) },
     findBlocks({ matching, count }) {
       assert.ok(matching({ name: 'stone' }));
       return blocks.filter(matching).slice(0, count).map(b => b.position);
@@ -345,6 +346,15 @@ test('collection prefers a visible reachable candidate over its floor without by
   const query = { count: 1, maxDistance: 64, matching: b => b.position?.x !== 1 };
   assert.deepEqual(bot.findBlocks(query), [exposed]);
   assert.equal(action.exposedChoices, 1);
+  bot.canSeeBlock = () => false;
+  bot.world.raycast = (eye, direction, reach) => {
+    assert.equal(reach, 4.5);
+    const hit = eye.plus(direction.scaled((64 - eye.y) / direction.y));
+    return { position: Math.abs(hit.x - 3.5) < 0.01 ? exposed : floor };
+  };
+  assert.deepEqual(bot.findBlocks(query), [exposed]);
+  bot.world.raycast = () => null;
+  assert.deepEqual(bot.findBlocks(query), [floor]);
   assert.deepEqual(bot.findBlocks({ ...query, count: 2 }), [floor, blocks[2].position]);
   assert.deepEqual(bot.findBlocks({ ...query, point: floor }), [floor]);
   action = null;

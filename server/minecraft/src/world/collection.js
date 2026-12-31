@@ -1,6 +1,15 @@
 import { awaitInventoryGain } from './inventory-sync.js';
 import { nearbyDrops } from './drops.js';
 
+// The centre of a flush floor block is often hidden by the nearer floor.
+function visibleInReach(bot, eye, block) {
+  if (bot.canSeeBlock(block)) return true;
+  const top = block.position.offset(0.5, 1, 0.5);
+  if (eye.y <= top.y) return false;
+  const hit = bot.world.raycast(eye, top.minus(eye).normalize(), 4.5);
+  return hit?.position.equals(block.position);
+}
+
 // Mindcraft asks for one nearest candidate on each collection step. If that
 // would undermine the bot, try the same safety/reservation filter in reach.
 export function preferExposedBlocks(bot, current) {
@@ -24,7 +33,7 @@ export function preferExposedBlocks(bot, current) {
         const pos = block.position;
         if (!pos) return options.matching(block);
         return !below(pos) && eye.distanceTo(pos.offset(0.5, 0.5, 0.5)) <= 4.5 &&
-          options.matching(block) && bot.canDigBlock(block) && bot.canSeeBlock(block);
+          options.matching(block) && bot.canDigBlock(block) && visibleInReach(bot, eye, block);
       }
     });
     if (!alternative.length) return nearest;
