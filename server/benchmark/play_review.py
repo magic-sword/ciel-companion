@@ -205,6 +205,9 @@ def review(trace: Path, *, workshop=False):
                         kind = "break_block"
                 else:
                     continue
+            elif kind == "goal_condition_verified":
+                if not isinstance(e.get("elapsed"), (float, int)):
+                    continue
             elif kind == "world_check":
                 result = e.get("result")
                 if not isinstance(result, dict) or result.get("predicate") != "block_at":
@@ -231,7 +234,9 @@ def review(trace: Path, *, workshop=False):
                     request_line = None
             if isinstance(result.get("at"), (float, int)):
                 event["body_seconds"] = round(result["at"] - start, 3)
-            if kind == "world_check":
+            if kind == "goal_condition_verified":
+                event["elapsed"] = e["elapsed"]
+            elif kind == "world_check":
                 event["predicate"] = "block_at"
                 args = result.get("args")
                 if isinstance(args, dict) and all(type(args.get(k)) is int for k in "xyz"):
@@ -715,6 +720,19 @@ def support_response(rounds, trial):
               "target_lines": [reports[i]["line"] for i in attempts],
               "base_intact": (trial.get("final") or {}).get("wall_intact")}
     result["recall_lines"] = [e["line"] for e in reports if e.get("play_recovery_shown")]
+    # The server may observe the target before its corresponding action_done arrives.
+    # A target subsequently lost and rebuilt starts a new reporting window.
+    elapsed = trial.get("time_to_goal_seconds")
+    if elapsed is not None:
+        events = [e for row in rounds for e in row["events"]]
+        verified = next((e for e in reversed(events) if e["kind"] == "goal_condition_verified"
+                         and e.get("elapsed") == elapsed), None)
+        if verified:
+            result["verified_line"] = verified["line"]
+            result["later_decisions"] = [
+                dict(line=e["line"], choice=e["choice"], **({"outcome": e["outcome"]} if "outcome" in e else {}))
+                for e in events if e["kind"] == "decision" and e["line"] > verified["line"]]
+            result["completion_observed"] = trial.get("completion_observed")
     if failed is not None:
         result["failure_line"] = reports[failed]["line"]
         retry = next((i for i in attempts if i > failed), None)

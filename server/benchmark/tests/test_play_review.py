@@ -404,6 +404,26 @@ class ReviewTests(unittest.TestCase):
         rows.append(dict(kind="gate_sample", line=4))
         self.assertIsNone(gate_recovery(rounds, wall))
 
+    def test_support_reporting_window_starts_at_last_verified_goal(self):
+        from server.benchmark.play_review import review, support_response
+        path = self.root / "trace.jsonl"
+        rows = [dict(kind="goal_condition_verified", elapsed=1.25, state="private"),
+                dict(kind="decision", do=dict(kind="act", action="placeHere")),
+                dict(kind="goal_condition_verified", elapsed=5.0, state="private"),
+                dict(kind="decision", do=dict(kind="check", predicate="block_at")),
+                dict(kind="decision", do=dict(kind="end", outcome="done"))]
+        path.write_text("\n".join(json.dumps(dict(t=i, **r)) for i, r in enumerate(rows)), encoding="utf8")
+        rounds = review(path)
+        trial = dict(task="lab_support_1_recall", fixture=dict(wall=dict(holes=[[3, 65, 0]])))
+        self.assertNotIn("verified_line", support_response(rounds, trial)["support_response"])
+        trial.update(time_to_goal_seconds=5.0, completion_observed=True)
+        result = support_response(rounds, trial)["support_response"]
+        self.assertEqual(result["verified_line"], 3)
+        self.assertEqual(result["later_decisions"], [dict(line=4, choice="check"),
+                         dict(line=5, choice="end", outcome="done")])
+        self.assertTrue(result["completion_observed"])
+        self.assertNotIn("private", str(rounds))
+
     def test_support_response_separates_attempts_from_results_and_retries(self):
         from server.benchmark.play_review import support_response
         trial = dict(task="lab_support_2", fixture=dict(wall=dict(holes=[[3, 66, 0]])),
