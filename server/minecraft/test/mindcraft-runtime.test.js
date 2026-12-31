@@ -402,6 +402,39 @@ test('collection excludes the actual support of a surviving upright torch once',
   assert.equal(built.reserve('cobblestone'), undefined);
 });
 
+test('collection protects an existing post and one footing only while its placed cap survives', () => {
+  const cells = new Map();
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(0, 64, 0) },
+    blockAt: p => ({ position: p, name: cells.get(p.toString()) ?? (p.y < 64 ? 'stone' : 'air') })
+  });
+  const built = new PlacedBlocks(bot);
+  const cap = new Vec3(-1, 66, 3);
+  const brick = 'stone_bricks';
+  for (let dy = 0; dy >= -4; dy--) cells.set(cap.offset(0, dy, 0).toString(), brick);
+  cells.set(new Vec3(-4, 64, 0).toString(), brick);
+  built.record({ status: 'placed', target: [-1, 66, 3], item: brick });
+  const reservation = built.reserve(brick);
+  assert.deepEqual(bot.reserved.map(box => box.min), [66, 65, 64, 63].map(y => [-1, y, 3]));
+  reservation.release();
+  assert.equal(bot.reserved, undefined);
+  cells.set(cap.offset(0, -2, 0).toString(), 'air');
+  const floating = built.reserve(brick);
+  assert.equal(floating.count, 2);
+  floating.release();
+  cells.set(cap.offset(0, -1, 0).toString(), 'oak_planks');
+  const different = built.reserve(brick);
+  assert.equal(different.count, 1);
+  different.release();
+  cells.set(cap.offset(0, -1, 0).toString(), brick);
+  for (const [x, z] of [[1, 0], [0, 1]]) cells.set(cap.offset(x, -1, z).toString(), brick);
+  const floor = built.reserve(brick);
+  assert.equal(floor.count, 1);
+  floor.release();
+  bot.emit('blockUpdate', null, { name: 'air', position: cap });
+  assert.equal(built.reserve(brick), undefined);
+});
+
 test('only confirmed self-placements are reserved during collection', async () => {
   const existing = [{ min: [9, 64, 0], max: [9, 64, 0] }];
   const position = new Vec3(2, 64, 1);

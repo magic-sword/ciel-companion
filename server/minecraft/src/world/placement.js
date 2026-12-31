@@ -97,6 +97,25 @@ export function protectBuildingRoutes(bot, current) {
   };
 }
 
+// A placed cap can sit on a pre-existing post. Follow its material through
+// exposed cells, including one embedded footing, without reserving a whole floor.
+function reservePost(bot, cap, item, excluded) {
+  let exposed = false;
+  for (let p = cap.offset(0, -1, 0); p.distanceTo(bot.entity.position) <= 64; p = p.offset(0, -1, 0)) {
+    const cell = [p.x, p.y, p.z];
+    const key = cell.join(',');
+    if (excluded.has(key)) break;
+    const block = bot.blockAt(p);
+    if (block?.name !== item || !block.position?.equals(p)) break;
+    const open = (dx, dz) => bot.blockAt(p.offset(dx, 0, dz))?.name === 'air';
+    const standing = (open(-1, 0) && open(1, 0)) || (open(0, -1) && open(0, 1));
+    if (!standing && !exposed) break;
+    excluded.set(key, cell);
+    if (!standing) break;
+    exposed = true;
+  }
+}
+
 // Track only confirmed placements on the current connection. Mindcraft checks
 // reserved boxes when choosing collection targets, not for explicit edits.
 export class PlacedBlocks {
@@ -131,7 +150,10 @@ export class PlacedBlocks {
         this.cells.delete(key);
         continue;
       }
-      if (sources.includes(item)) excluded.set(key, target);
+      if (sources.includes(item)) {
+        excluded.set(key, target);
+        if (item !== 'torch') reservePost(bot, pos, item, excluded);
+      }
       // Mining the block below a standing torch also breaks the torch.
       if (item === 'torch') {
         const below = pos.offset(0, -1, 0);
