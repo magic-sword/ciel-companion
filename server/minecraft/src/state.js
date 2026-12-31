@@ -1,6 +1,7 @@
 // 体の様子を、会話サーバーへ送る形にまとめる（2 秒ごと、と頼まれたとき）。docs/games/minecraft/minecraft-design-ja.md の 4.2。
 // ブロックと敵は、シエルの目から見えるものだけを入れる（sight.js。地中の鉱石を話して不自然だった。2026-11-06）
 import { Vec3 } from 'vec3';
+import { inventory as playerInventory } from './world/inventory-sync.js';
 import { FLOWER_NAMES } from './names.js';
 import { canSee, known, notices, remember } from './sight.js';
 import { base as readBase } from './vendor/mindcraft/src/agent/library/base.js';
@@ -114,8 +115,7 @@ export function summarize(bot, doing, blocks = {}) {
     .filter((e) => e !== bot.entity && e.position && e.position.distanceTo(me) <= NEAR)
     .map((e) => ({ e, distance: round(e.position.distanceTo(me)) }))
     .sort((a, b) => a.distance - b.distance);
-  const inventory = {};
-  for (const item of bot.inventory.items()) inventory[item.name] = (inventory[item.name] ?? 0) + item.count;
+  const inventory = playerInventory(bot);
   const top = Object.entries(inventory).sort((a, b) => b[1] - a[1]);
   return {
     connected: true,

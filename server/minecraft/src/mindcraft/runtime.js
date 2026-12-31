@@ -1,5 +1,6 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
+import { inventory } from '../world/inventory-sync.js';
 import { Vec3 } from 'vec3';
 import { doorToggle, beginPlacement, placementReport, placementObstacle, PlacedBlocks, protectBuildingRoutes } from '../world/placement.js';
 import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
@@ -35,11 +36,6 @@ export async function closeActionWindow(bot, previous, command) {
   }
 }
 
-const inventory = bot => {
-  const counts = {};
-  for (const item of bot?.inventory?.items() ?? []) counts[item.name] = (counts[item.name] ?? 0) + item.count;
-  return counts;
-};
 // The words of a reply without its commands (upstream's command form: !name or !name(args)).
 export const spoken = text => String(text ?? '').replace(/!\w+(?:\((?:[^)"]|"[^"]*")*\))?/g, '').replace(/[ \t]+\n/g, '\n').trim();
 // A reply that ends asking something leaves the work to the owner's answer.

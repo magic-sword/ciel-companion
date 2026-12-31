@@ -1,5 +1,6 @@
 // Opt-in measurement. No polling, movement or extra calls to the model.
 import { droppedItem, nearbyDrops, position } from './drops.js';
+import { inventory as playerInventory } from './inventory-sync.js';
 
 export class PickupProbe {
   constructor(bot, events) {
@@ -63,8 +64,7 @@ export class PickupProbe {
       this.events.push('pickup_sample', { action_id: active.id, phase, inventory: null, nearby: null });
       return;
     }
-    const inventory = {};
-    for (const item of bot.inventory.items()) inventory[item.name] = (inventory[item.name] ?? 0) + item.count;
+    const inventory = playerInventory(bot);
     const nearby = nearbyDrops(bot);
     this.events.push('pickup_sample', { action_id: active.id, phase, inventory, nearby, position: position(bot.entity),
       grounded: bot.entity.onGround, held: bot.heldItem?.name ?? null,

@@ -1,8 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vec3 } from 'vec3';
+import windows from 'prismarine-windows';
 
 import { facing, footing, isNight, summarize } from '../src/state.js';
+
+test('observe uses the loaded player slots, excluding furnace input, fuel and output', () => {
+  const window = windows('1.21.11').createWindow(1, 'minecraft:furnace', '');
+  const bot = {
+    entity: { position: new Vec3(0, 64, 0) }, entities: {}, currentWindow: window,
+    inventory: { items: () => [{ name: 'coal', count: 1 }] },
+    blockAt: () => ({ name: 'grass_block', boundingBox: 'block' })
+  };
+  assert.deepEqual(summarize(bot).inventory, { coal: 1 });
+  window.slots[0] = { name: 'cobblestone', count: 2 };
+  window.slots[1] = { name: 'coal', count: 1 };
+  window.slots[2] = { name: 'stone', count: 1 };
+  window.close = () => {};
+  assert.deepEqual(summarize(bot).inventory, {});
+  window.slots[window.inventoryStart] = { name: 'glass', count: 1 };
+  window.slots[window.inventoryEnd - 1] = { name: 'glass', count: 2 };
+  assert.deepEqual(summarize(bot).inventory, { glass: 3 });
+  bot.currentWindow = null;
+  bot.inventory.items = () => [{ name: 'stone', count: 2 }];
+  assert.deepEqual(summarize(bot).inventory, { stone: 2 });
+});
 
 test('夜の範囲', () => {
   assert.equal(isNight(6000), false);

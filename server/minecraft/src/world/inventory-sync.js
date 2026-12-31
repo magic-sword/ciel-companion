@@ -1,3 +1,15 @@
+// Mineflayer attaches close() after the initial slot packet. Until the window
+// closes its player slots are live and bot.inventory still holds the old copy.
+// Window.items() excludes the container, including fuel and unfinished output.
+export function inventory(bot) {
+  const window = bot?.currentWindow;
+  const source = typeof window?.close === 'function' && typeof window.items === 'function'
+    ? window : bot?.inventory;
+  const counts = {};
+  for (const item of source?.items() ?? []) counts[item.name] = (counts[item.name] ?? 0) + item.count;
+  return counts;
+}
+
 // Observe the actual inventory. A timeout never implies delivery.
 export function awaitInventoryGain(bot, item, target, signal, limitMs, maxMissing = Infinity) {
   if (signal.aborted) return;
