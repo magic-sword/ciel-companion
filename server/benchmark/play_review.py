@@ -1066,6 +1066,49 @@ def beam_response(rounds, trial):
                                   passage_clear=final.get("passage_clear"), intact=final.get("wall_intact"))}
 
 
+def beam_retention(path, trial):
+    """Preserve temporary completions even when the final success clock was cleared."""
+    if not trial["task"].startswith("lab_beam_") or "after_release" not in trial or not path.is_file():
+        return {}
+    holes = trial["fixture"]["wall"]["holes"]
+    verified, changes, breaks = [], [], []
+    last, placements = None, {}
+    with path.open(encoding="utf8") as stream:
+        for line, raw in enumerate(stream, 1):
+            row = json.loads(raw)
+            if row.get("phase") != "execution":
+                continue
+            kind = row["kind"]
+            if kind == "world_event":
+                event = row["event"]
+                block = event.get("placement") or {}
+                if (event.get("kind") == "action_done" and block.get("target") in holes
+                        and block.get("status") == "placed"):
+                    placements[tuple(block["target"])] = event
+            elif kind in ("goal_condition_verified", "observation"):
+                if kind == "goal_condition_verified":
+                    verified.append(dict(line=line, elapsed=row["elapsed"]))
+                if not verified:
+                    continue
+                state = {k: row["state"][k] for k in ("goal_blocks", "passage_clear", "wall_intact")}
+                if state != last:
+                    changes.append(dict(line=line, elapsed=row["elapsed"], **state))
+                    last = state
+            elif verified and kind == "decision":
+                choice = row.get("do") or {}
+                target = choice.get("args")
+                if choice.get("action") != "breakBlockAt" or target not in holes:
+                    continue
+                prior = placements.get(tuple(target), {})
+                visible = None
+                if (prior.get("in_skill") is None and type(prior.get("action_id")) is int
+                        and isinstance(row.get("action_summaries"), list)):
+                    visible = prior["action_id"] in row["action_summaries"]
+                breaks.append(dict(line=line, target=target, placement_visible=visible))
+    return {"beam_retention": dict(verified=verified, observations=changes, break_choices=breaks,
+                                   after_release=trial["after_release"])}
+
+
 def gate_recovery(rounds, wall):
     """Locate beam-level actions after the fixed setup, independently of final scoring."""
     if not rounds or not wall or not wall.get("holes"):
@@ -1432,7 +1475,7 @@ def export(root: Path):
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
                                     "placements": wall_placements(rounds, wall),
                                     **support_response(rounds, trial), **beam_response(rounds, trial),
-                                    **column_activity(path, trial),
+                                    **beam_retention(path, trial), **column_activity(path, trial),
                                     **cursor_evidence(path, trial),
                                     **(after_goal(path, trial, (m.get("limits") or {}).get("report_grace"))
                                        if m["mode"] == "loop" else {}),

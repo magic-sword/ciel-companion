@@ -32,6 +32,27 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse(result["passage_clear"])
         self.assertEqual(beam_response(rows, dict(trial, task="lab_support_2")), {})
 
+    def test_beam_review_retains_a_lost_goal_and_distinguishes_release(self):
+        from server.benchmark.play_review import beam_retention
+        path = self.root / "trace.jsonl"
+        holes = [[x, 66, 3] for x in (-1, 0, 1)]
+        full = dict(goal_blocks=[True]*3, passage_clear=True, wall_intact=True)
+        broken = dict(full, goal_blocks=[True, False, True])
+        trial = dict(task="lab_beam_retain_pickaxe", fixture=dict(wall=dict(holes=holes)),
+                     time_to_goal_seconds=None, after_release=broken)
+        decision = dict(kind="decision", do=dict(kind="act", action="breakBlockAt", args=holes[1]))
+        rows = [decision, dict(kind="goal_condition_verified", state=full, elapsed=10),
+                dict(kind="world_event", event=dict(kind="action_done", action_id=3,
+                     placement=dict(status="placed", target=holes[1]))),
+                dict(kind="observation", state=full, elapsed=11), dict(decision, action_summaries=[3]),
+                dict(kind="observation", state=broken, elapsed=13)]
+        path.write_text("".join(json.dumps(dict(phase="execution", **r)) + "\n" for r in rows), encoding="utf8")
+        audit = beam_retention(path, trial)["beam_retention"]
+        self.assertEqual(audit["verified"], [dict(line=2, elapsed=10)])
+        self.assertEqual([e["line"] for e in audit["observations"]], [2, 6])
+        self.assertEqual(audit["break_choices"], [dict(line=5, target=holes[1], placement_visible=True)])
+        self.assertEqual(audit["after_release"], broken)
+
     def test_after_goal_does_not_count_previous_action_finishing(self):
         from server.benchmark.play_review import after_goal, after_goal_counts
         path = self.root / "trace.jsonl"
