@@ -299,6 +299,8 @@ class World:
                     raise RuntimeError('Fixture workbench placement failed')
         self.station_probe = task.get('station_probe') if study else None
         if self.station_probe == 'torch_support':
+            # Keep the idle torch mode from spending the test supply before the first action.
+            self._write('setblock 0 64 3 minecraft:torch')
             self._write('setblock 1 63 0 minecraft:stone')
             self._write('setblock 3 63 0 minecraft:stone')
             if not all(self._matches((x, 63, 0), 'stone') for x in (1, 3)):

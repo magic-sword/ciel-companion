@@ -75,7 +75,7 @@ def study_tasks(tasks):
                        play_tables=True, item='oak_planks', count=32, budget={'seconds': 60}, prompt=''))
     for case, inv in [('torch_support', {'torch': 1, 'wooden_pickaxe': 1}), ('detour', {'cobblestone': 8})]:
         result.append(dict(id='lab_station_' + case, modes=['world'], station_probe=case,
-                           forest='none', inventory=inv, milestones=list(dict(inv, cobblestone=1)),
+                           play_tables=True, forest='none', inventory=inv, milestones=list(dict(inv, cobblestone=1)),
                            item='cobblestone', count=1, budget={'seconds': 60}, prompt=''))
     result.append(dict(id='lab_station_reasons', modes=['world'], station_probe='reasons',
                        play_tables=True, forest='none', inventory={'oak_stairs': 1, 'oak_planks': 1},
