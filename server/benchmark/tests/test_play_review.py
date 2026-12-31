@@ -404,6 +404,29 @@ class ReviewTests(unittest.TestCase):
         rows.append(dict(kind="gate_sample", line=4))
         self.assertIsNone(gate_recovery(rounds, wall))
 
+    def test_support_response_separates_attempts_from_results_and_retries(self):
+        from server.benchmark.play_review import support_response
+        trial = dict(task="lab_support_2", fixture=dict(wall=dict(holes=[[3, 66, 0]])),
+                     final=dict(wall_intact=True))
+        miss = dict(kind="placement", target=[3, 66, 0], item="stone_bricks",
+                    status="not_placed", reason="no_support", line=8)
+        events = [miss, dict(kind="decision", line=9)]
+        def response():
+            return support_response([dict(events=events)], trial)["support_response"]
+        self.assertNotIn("next_line", response())
+        events.append(dict(miss, line=20, item="oak_planks", target=[3, 65, 0]))
+        self.assertTrue(response()["next_below"])
+        self.assertTrue(response()["next_planks"])
+        self.assertEqual(response()["next_status"], "not_placed")
+        self.assertNotIn("retry_line", response())
+        events.extend([dict(miss, line=25, item="oak_planks"), dict(miss, line=30)])
+        self.assertEqual(response()["retry_line"], 30)
+        self.assertEqual(response()["target_lines"], [8, 30])
+        self.assertTrue(response()["base_intact"])
+        events[0] = dict(miss, status="placed", reason=None)
+        self.assertEqual(response()["failure_line"], 30)
+        self.assertNotIn("next_line", response())
+
     def test_gate_target_labels_do_not_count_already_present_as_new_construction(self):
         from server.benchmark.play_review import wall_placements
         wall = dict(holes=[[3, 66, 1]], passage=[[3, 64, 0]], original=[[3, 63, 1]])

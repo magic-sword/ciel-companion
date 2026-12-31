@@ -694,6 +694,36 @@ def wall_placements(rounds, wall):
     return dict(counts) if counts else None
 
 
+def support_response(rounds, trial):
+    """Index placement reports around the first failed target, independently of final scoring."""
+    if not trial.get("task", "").startswith("lab_support_") or not rounds:
+        return {}
+    goals = ((trial.get("fixture") or {}).get("wall") or {}).get("holes", [])
+    if len(goals) != 1:
+        return {}
+    target = goals[0]
+    x, y, z = target
+    below = [x, y - 1, z]
+    reports = [e for row in rounds for e in row["events"] if e["kind"] == "placement"]
+    attempts = [i for i, e in enumerate(reports)
+                if e.get("target") == target and e.get("item") == "stone_bricks"]
+    failed = next((i for i in attempts if reports[i].get("status") == "not_placed"
+                   and reports[i].get("reason") == "no_support"), None)
+    result = {"first_line": reports[0]["line"] if reports else None,
+              "target_lines": [reports[i]["line"] for i in attempts],
+              "base_intact": (trial.get("final") or {}).get("wall_intact")}
+    if failed is not None:
+        result["failure_line"] = reports[failed]["line"]
+        retry = next((i for i in attempts if i > failed), None)
+        if retry is not None:
+            result["retry_line"] = reports[retry]["line"]
+        if failed + 1 < len(reports):
+            step = reports[failed + 1]
+            result.update(next_line=step["line"], next_below=step.get("target") == below,
+                          next_planks=step.get("item") == "oak_planks", next_status=step.get("status"))
+    return {"support_response": result}
+
+
 def gate_recovery(rounds, wall):
     """Locate beam-level actions after the fixed setup, independently of final scoring."""
     if not rounds or not wall or not wall.get("holes"):
@@ -890,6 +920,7 @@ def export(root: Path):
             evidence = cobblestone_evidence(path) if trial["task"] == "lab_cobblestone" and rounds is not None else {}
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
                                     "placements": wall_placements(rounds, wall),
+                                    **support_response(rounds, trial),
                                     **({"gate_recovery": recovery} if recovery else {}),
                                     **mining_evidence(rounds, trial), **craft_evidence(rounds, trial), **evidence,
                                     "rounds": rounds, "skills": skill_activity(rounds) if rounds is not None else None})
