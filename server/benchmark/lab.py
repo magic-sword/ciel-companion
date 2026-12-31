@@ -145,6 +145,12 @@ def study_tasks(tasks):
     for label, notes in [('house', house), ('stone', stone), ('house_furnace', house + furnace),
                          ('stone_furnace', stone + furnace)]:
         result.append(dict(bricks, id=bricks['id'] + '_' + label, study_knowledge=_P69_HEADER + notes))
+    # Leave enough cobblestone to repeat the old smelt even after building a furnace.
+    glass = dict(bricks, id='lab_transfer_glass', inventory=dict(bricks['inventory'], sand=4),
+                 item='glass', prompt='ガラスを4個作ってください。')
+    result.append(glass)
+    for label, notes in [('stone', stone), ('furnace', furnace), ('stone_furnace', stone + furnace)]:
+        result.append(dict(glass, id=glass['id'] + '_' + label, study_knowledge=_P69_HEADER + notes))
     result.append(dict(id='lab_cobblestone', modes=['loop'], forest='near',
                        ores={'coal_ore': 1, 'iron_ore': 1}, inventory={'stone_pickaxe': 1},
                        item='cobblestone', count=3, milestones=['coal', 'raw_iron'],

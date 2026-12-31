@@ -83,6 +83,18 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             current = dict(inventory=dict(stone=4, furnace=1, stone_bricks=n))
             self.assertEqual(achieved(task, initial, current), n == 4)
 
+    def test_glass_transfer_keeps_both_inputs_and_reuses_original_notes(self):
+        from server.benchmark.world import achieved
+        tasks = {t['id']: t for t in load_tasks()}
+        for suffix in ('', '_stone', '_furnace', '_stone_furnace'):
+            bricks = tasks['lab_transfer_bricks' + suffix]
+            task = tasks['lab_transfer_glass' + suffix]
+            self.assertEqual(task, dict(bricks, id=task['id'], item='glass', prompt='ガラスを4個作ってください。',
+                                        inventory=dict(bricks['inventory'], sand=4)))
+            for n in (0, 3, 4):
+                current = dict(inventory=dict(stone=4, furnace=1, glass=n))
+                self.assertEqual(achieved(task, dict(inventory=task['inventory']), current), n == 4)
+
     def test_cobblestone_probe_leaves_knowledge_to_the_selected_workspace(self):
         task = next(t for t in load_tasks() if t['id'] == 'lab_cobblestone')
         self.assertNotIn('study_knowledge', task)
