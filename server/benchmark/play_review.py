@@ -121,6 +121,8 @@ def review(trace: Path, *, workshop=False):
     do_seconds = None
     previous_result = None
     retained = None
+    arena = 0
+    request_line = None
     skill_operations = defaultdict(list)
     skill_sources = {}
     with trace.open(encoding="utf-8") as stream:
@@ -136,6 +138,10 @@ def review(trace: Path, *, workshop=False):
             do_seconds = e.get("seconds") if kind == "model_do" else None
             if kind == "model_request" and e.get("purpose") != "reflect" and rounds:
                 rounds[-1]["requests"] += 1
+                request_line = line
+            if kind == "fixture":
+                arena += 1
+                request_line = None
             if workshop and kind == "arena_retained":
                 retained = (e.get("state") or {}).get("inventory")
             if kind in ("fixture", "world_joined", "world_left"):
@@ -171,6 +177,11 @@ def review(trace: Path, *, workshop=False):
                 rounds.append({"opening": [], "choices": Counter(), "events": [], "requests": 0})
             row = rounds[-1]
             event = {"line": line, "seconds": round(e["t"] - start, 3), "kind": kind}
+            if workshop and kind in ("placement", "play_memo_choice", "skill_written"):
+                event["arena"] = arena
+                if kind == "play_memo_choice" and request_line is not None:
+                    event["request_line"] = request_line
+                    request_line = None
             if isinstance(result.get("at"), (float, int)):
                 event["body_seconds"] = round(result["at"] - start, 3)
             if kind in SYNC_FIELDS:
@@ -209,7 +220,7 @@ def review(trace: Path, *, workshop=False):
             elif kind in ("collection", "craft", "placement"):
                 fields = ("status", "reason") + {
                     "placement": ("item", "target", "before", "after", "opened_window", "blocked_above", "required_item"),
-                    "collection": ("requested", "reported", "block", "tool", "protected_cells"),
+                    "collection": ("requested", "reported", "block", "tool", "protected_cells", "exposed_choices"),
                     "craft": ("requested", "reported", "item", "limiting", "quantity", "per_run"),
                 }[kind]
                 report = result[kind]
@@ -352,6 +363,39 @@ def play_choices(rounds):
     }
 
 
+def support_recoveries(events):
+    """Match a support below a failed target and its next retry, allowing work elsewhere."""
+    placements = [e for e in events if e["kind"] == "placement"]
+    found = []
+    for i, miss in enumerate(placements):
+        if miss.get("status") != "not_placed" or miss.get("reason") != "no_support":
+            continue
+        target = miss.get("target")
+        if not isinstance(target, list) or len(target) != 3 or not all(type(n) is int for n in target):
+            continue
+        x, y, z = target
+        arena = miss.get("arena")
+        below = [x, y - 1, z]
+        related = (e for e in placements[i + 1:] if e.get("target") in (below, target))
+        support, retry = next(related, {}), next(related, {})
+        if (arena is None or support.get("arena") != arena or retry.get("arena") != arena
+                or support.get("status") != "placed" or support.get("target") != below
+                or retry.get("status") != "placed" or retry.get("target") != target
+                or not miss.get("item") or retry.get("item") != miss["item"]):
+            continue
+        # A memo emitted after the action may come from an inference started before it finished.
+        later = [e for e in events if e.get("arena") == arena and e["line"] > retry["line"]]
+        memos = [e for e in later if e["kind"] == "play_memo_choice"
+                 and e.get("request_line", 0) > retry["line"] and "written" in e]
+        found.append({
+            "lines": [miss["line"], support["line"], retry["line"]],
+            "later_memo_choices": len(memos),
+            "later_memo_writes": sum(e["written"] for e in memos) if memos else None,
+            "later_skill_writes": sum(e["kind"] == "skill_written" and e.get("ok") is True for e in later),
+        })
+    return found
+
+
 def workshop_summary(rounds, play):
     """Separate reported actions across play from cells checked in the last arena."""
     events = [event for row in rounds for event in row["events"]]
@@ -377,6 +421,7 @@ def workshop_summary(rounds, play):
         "boundaries_different": sum(bool(e.get("boundary_differences")) for e in choices),
         "station_conflicts": sum(e.get("reason") == "occupied_station" for e in reports),
         "placement_reasons": dict(Counter(e["reason"] for e in reports if e.get("reason"))),
+        "support_recoveries": support_recoveries(events),
         "routes_observed": sum("route_change_count" in e for e in reports),
         "routes_with_changes": sum(bool(e.get("route_change_count")) for e in reports),
         "collections_with_exclusions": sum(e["kind"] == "collection" and bool(e.get("protected_cells"))

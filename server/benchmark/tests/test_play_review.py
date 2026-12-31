@@ -156,6 +156,31 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual((result["wall_views"], result["floor_views"]), (2, 0))
         self.assertEqual((result["followups"], result["repeated_targets"]), (1, 1))
 
+    def test_support_recovery_tracks_later_requests_across_retained_rounds_only(self):
+        from server.benchmark.play_review import review, workshop_summary
+        def place(item, y, status="placed", **extra):
+            report = dict(item=item, target=[2, y, 0], status=status, **extra)
+            return dict(kind="world_event", event=dict(kind="action_done", action_id=y, placement=report))
+        miss = place("oak_stairs", 68, "not_placed", reason="no_support")
+        support = place("oak_planks", 67)
+        retry = place("oak_stairs", 68)
+        request = dict(kind="model_request")
+        memo = dict(kind="play_memo_choice", written=True, queued=True, text="private")
+        def recover(rows):
+            trace = self.root / "trace.jsonl"
+            trace.write_text("\n".join(json.dumps(dict(e, t=i)) for i, e in enumerate(rows)))
+            rounds = review(trace, workshop=True)
+            self.assertNotIn("private", str(rounds))
+            return workshop_summary(rounds, {})["support_recoveries"]
+        rows = [dict(kind="play"), miss, support, place("glass", 66), request, retry, memo]
+        self.assertIsNone(recover(rows)[0]["later_memo_writes"])
+        later = [dict(kind="arena_retained"), dict(kind="play"), request, dict(memo, written=False),
+                 request, memo, dict(kind="skill_written", ok=True), dict(kind="fixture"), request, memo]
+        self.assertEqual(recover(rows + later), [dict(lines=[2, 3, 6], later_memo_choices=2,
+                         later_memo_writes=1, later_skill_writes=1)])
+        for event in [dict(kind="fixture"), place("glass", 68), place("glass", 67), miss]:
+            self.assertFalse(recover([miss, support, event, retry]))
+
     def test_failed_placement_followups_compare_geometry_without_inferring_intent(self):
         from server.benchmark.play_review import placement_followup, workshop_summary
         report = dict(kind="placement", item="glass", target=[-1, 68, 0], line=3,
