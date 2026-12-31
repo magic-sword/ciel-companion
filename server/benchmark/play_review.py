@@ -439,6 +439,25 @@ def play_choices(rounds):
     }
 
 
+def direct_stacks(events):
+    """Three consecutive new placements, ascending in one column without replacing blocks."""
+    placements = [e for e in events if e['kind'] == 'placement']
+    for a, b, c in zip(placements, placements[1:], placements[2:]):
+        if a.get('arena') is None or any(
+                e.get('arena') != a['arena'] or e.get('in_skill') is not None or e.get('status') != 'placed'
+                or e.get('before') != 'air' or not e.get('item') or e.get('after') != e['item']
+                for e in (a, b, c)):
+            continue
+        if a['item'] != b['item'] or a['item'] == c['item']:
+            continue
+        xyz = a.get('target')
+        if not isinstance(xyz, list) or len(xyz) != 3 or not all(type(v) is int for v in xyz):
+            continue
+        x, y, z = xyz
+        if b.get('target') == [x, y + 1, z] and c.get('target') == [x, y + 2, z]:
+            yield dict(lines=[a['line'], b['line'], c['line']], lower=a['item'], upper=c['item'])
+
+
 def support_recoveries(events):
     """Match a support below a failed target and its next retry, allowing work elsewhere."""
     placements = [e for e in events if e["kind"] == "placement"]
@@ -506,6 +525,7 @@ def workshop_summary(rounds, play):
         "station_conflicts": sum(e.get("reason") == "occupied_station" for e in reports),
         "placement_reasons": dict(Counter(e["reason"] for e in reports if e.get("reason"))),
         "support_recoveries": support_recoveries(events),
+        "direct_stacks": list(direct_stacks(events)),
         "routes_observed": sum("route_change_count" in e for e in reports),
         "routes_with_changes": sum(bool(e.get("route_change_count")) for e in reports),
         "collections_with_exclusions": sum(e["kind"] == "collection" and bool(e.get("protected_cells"))
