@@ -70,7 +70,7 @@ class WorldVoiceTests(unittest.IsolatedAsyncioTestCase):
                                            play_note='好きに遊ぶ。', play=(True, 0.01, 1))
             self.assertTrue(await voice.start())
         self.addAsyncCleanup(voice.close)
-        await asyncio.sleep(0.2)
+        self.assertEqual(await asyncio.wait_for(voice._runner, 5), 'idle')
         self.assertEqual(len(self.model.seen), 1)          # 1日の上限1回で止まる
         self.assertIn('好きに遊ぶ。', self.model.seen[0])
         self.assertEqual(self.mouth.said, [('game', '花を見つけた')])
