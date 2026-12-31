@@ -1,11 +1,11 @@
 """Compare only the log view using a fixed, abbreviated history from a saved wall trial.
 Run via the dedicated benchmark-runner. Never execute saved code or model decisions.
 """
+import argparse
 import asyncio
 import json
 import os
 from pathlib import Path
-import sys
 import time
 
 from benchmark.run import ACTION_SETS, bind_fixture, inference_server_info, load_tasks
@@ -40,7 +40,7 @@ def history(path, task, skill):
             answer(1), dict(role='user', content='SYSTEM: ' + skill_fact(skill))]
 
 
-async def main(roots):
+async def main(roots, short_first):
     import models
     import world_loop
     import world_workspace
@@ -91,9 +91,13 @@ async def main(roots):
                                      temperature=0.2, stream=True, stream_options={'include_usage': True})
             probe = WallLogProbe()
             probe.capture(client, request, skill, schema)
-            result = await probe.run(deadline)
+            result = await probe.run(deadline, short_first=short_first)
             print(json.dumps(dict(run=root.name, seed=trial['seed'], version=skill['version'], **result)), flush=True)
 
 
 if __name__ == '__main__':
-    asyncio.run(main([Path(p) for p in sys.argv[1:]]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--short-first', action='store_true')
+    parser.add_argument('roots', type=Path, nargs='+')
+    args = parser.parse_args()
+    asyncio.run(main(args.roots, args.short_first))

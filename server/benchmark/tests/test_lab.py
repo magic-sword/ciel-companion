@@ -988,6 +988,11 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['rows'][0]['request'], result['rows'][3]['request'])
         self.assertNotEqual(result['rows'][0]['request'], fingerprint(req))
         self.assertIsNone(probe.pair)
+        probe.capture(client, req, event, {})
+        with patch.dict(sys.modules, world_loop=model):
+            reverse = await probe.run(time.monotonic() + 60, short_first=True)
+        self.assertEqual([r['view'] for r in reverse['rows']], ['short', 'full', 'full', 'short'])
+        self.assertEqual(reverse['rows'][0]['request'], result['rows'][1]['request'])
 
     async def test_wall_timing_preserves_chunks_and_distinguishes_open_and_completed_requests(self):
         from server.benchmark.lab import first_decision_client, fingerprint

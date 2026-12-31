@@ -24,13 +24,16 @@ class WallLogProbe:
         raw = dict(last, content=text.replace(short, full, 1))
         self.pair = (client, schema, request, dict(request, messages=[*messages[:-1], raw]))
 
-    async def run(self, deadline):
+    async def run(self, deadline, *, short_first=False):
         if not self.pair:
             return dict(status='no_echo')
         client, schema, short, full = self.pair
         self.pair = None
         rows = []
-        for label, request in [('full', full), ('short', short), ('short', short), ('full', full)]:
+        variants = [('full', full), ('short', short)]
+        if short_first:
+            variants.reverse()
+        for label, request in variants + variants[::-1]:
             if deadline - time.monotonic() < 10:
                 return dict(status='budget', rows=rows)
             row = dict(view=label, request=fingerprint(request), chars=len(request['messages'][-1]['content']))
