@@ -592,6 +592,12 @@ Pop-Location
 
 `manifest.support_recall` は提示条件、試行の `recovery_source` は参照元・判定理由・空きの深さ・所持照会・選択した行番号と候補文ハッシュを記録する。操作結果の `play_recovery_shown` と次の判断の `action_summaries` も照合する。
 
+### 既設のブロックの上に置いた経験
+
+`loop --task lab_gate_beam --task lab_gate_beam_planks --seed 7319 --workspace spontaneous-workshop-109-stocked109 --workspace-scope game --actions assisted-items --blocked-action '!obtainItem' --support-recall existing-shown --failure-streak 6 --run-seconds 600` で既設の柱に梁を渡す。通常は石レンガ3個、planks はオークの板材2枚も支給する。梁の3マス、柱と土台を維持したか、通路6マスが空気かをサーバーで確認する。
+
+`existing-shown` と `existing-withheld` は最初の直接設置で `already_present` が返ったときに上下1マスを照会する。指定した材料が設置前後ともあり、真上は空気で、手持ちにその材料が1個以上ある場合に、遊びで既設の材料の真上に同じ材料を置けた例を探す。保存した操作は同じ列で連続する2件の直接設置に限る。操作ID・命令と対象の一致、後者が空気から材料へ変化したことを確認し、区画の初期化をまたがない。現在の材料と同じ例を優先し、同順位なら最後の例を使う。別の材料の例は元の材料名を残す。非提示でも観測・照会・選択を行い、経験の文だけを伏せる。判定に梁の正解位置や通路の情報は使わない。支え不足を対象とする `shown` と `withheld` とは別々に実行する。
+
 ### 積み上げの経験を指定する比較
 
 3段の `lab_support_3_column_mirror_stack` と `lab_support_3_column_mirror_stack_material` は、対応する `first_4` の配置を開始地点の反対側に移す。奇数 seed の列は (x,z) = (-3,0)、偶数は (0,-3)。土台は高さ63、目標は67。経験の抽出・表示と達成条件は各元課題と共通。`column_observations.next_choice.placement_item` は照会後の最初の判断で指定した設置材料。材料が読み取れない場合や移動などでは省略する。実際の設置は操作の結果で確認する。
