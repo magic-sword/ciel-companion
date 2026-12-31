@@ -660,6 +660,37 @@ def mining_evidence(rounds, trial):
             "ore_tool_shortage_lines": shortages, "completion_observed": trial.get("completion_observed")}
 
 
+def craft_evidence(rounds, trial):
+    """Index the first four-item craft gain, independent of final possession or delivery."""
+    if not rounds:
+        return {}
+    if trial["task"].startswith("lab_transfer_bricks"):
+        item = "stone_bricks"
+    elif trial["task"].startswith("lab_sticks_"):
+        item = "stick"
+    else:
+        return {}
+    events = [e for row in rounds for e in row["events"]]
+    gain = next((i for i, e in enumerate(events) if e["kind"] == "craft" and e.get("item") == item
+                 and (e.get("changed") or {}).get(item, 0) >= 4), None)
+    before = events[:gain]
+    evidence = {
+        "item": item,
+        "material_shortage_lines": [e["line"] for e in before if e["kind"] == "craft"
+                                    and e.get("item") == item and e.get("reason") == "missing_materials"],
+        "furnace_shortage_lines": [e["line"] for e in before if e["kind"] == "smelt"
+                                   and e.get("reason") == "missing_furnace"],
+        "no_recipe_lines": [e["line"] for e in before if e["kind"] == "craft" and e.get("reason") == "no_recipe"],
+        "plan_query_lines": [e["line"] for e in before if e.get("choice") == "getCraftingPlan"],
+        "gain_line": events[gain]["line"] if gain is not None else None,
+    }
+    if gain is not None:
+        evidence["decisions_to_gain"] = sum(e["kind"] == "decision" for e in before)
+        evidence["after_gain"] = [{"line": e["line"], "choice": e["choice"]}
+                                  for e in events[gain + 1:] if e["kind"] == "decision"]
+    return {"craft_evidence": evidence}
+
+
 def cobblestone_evidence(path):
     """Keep body reports and independent inventory samples on separate timelines."""
     coordinate = r"(-?\d+)(?:\.0+)?"
@@ -762,7 +793,7 @@ def export(root: Path):
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
                                     "placements": wall_placements(rounds, wall),
                                     **({"gate_recovery": recovery} if recovery else {}),
-                                    **mining_evidence(rounds, trial), **evidence,
+                                    **mining_evidence(rounds, trial), **craft_evidence(rounds, trial), **evidence,
                                     "rounds": rounds, "skills": skill_activity(rounds) if rounds is not None else None})
     return index
 

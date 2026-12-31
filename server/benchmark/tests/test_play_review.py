@@ -12,6 +12,34 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_craft_evidence_splits_shortages_and_followups_at_measured_gain(self):
+        from server.benchmark.play_review import craft_evidence
+        trial = {"task": "lab_transfer_bricks_stone_furnace"}
+        events = [dict(kind="decision", line=1, choice="craftItems:stone_bricks"),
+                  dict(kind="craft", line=2, reason="missing_materials", item="stone_bricks"),
+                  dict(kind="smelt", line=3, reason="missing_furnace"),
+                  dict(kind="craft", line=4, item="stone_bricks", status="complete", reported=1),
+                  dict(kind="craft", line=5, item="stone", changed={"stone": 4})]
+        def index():
+            return craft_evidence([{"events": events}], trial)["craft_evidence"]
+        self.assertIsNone(index()["gain_line"])
+        self.assertNotIn("after_gain", index())
+        events.extend([dict(kind="decision", line=6, choice="craftItems:stone_bricks"),
+                       dict(kind="craft", line=7, item="stone_bricks", changed={"stone_bricks": 4}),
+                       dict(kind="decision", line=8, choice="goToPlayer"),
+                       dict(kind="decision", line=9, choice="givePlayer"),
+                       dict(events[1], line=10)])
+        self.assertEqual(index(), dict(item="stone_bricks", material_shortage_lines=[2],
+                         furnace_shortage_lines=[3], no_recipe_lines=[], plan_query_lines=[],
+                         gain_line=7, decisions_to_gain=2,
+                         after_gain=[dict(line=8, choice="goToPlayer"), dict(line=9, choice="givePlayer")]))
+        events[:] = [dict(kind="decision", line=1, choice="getCraftingPlan"),
+                     dict(kind="craft", line=2, reason="no_recipe", item="stone")]
+        self.assertEqual(index()["plan_query_lines"], [1])
+        self.assertEqual(index()["no_recipe_lines"], [2])
+        self.assertEqual(craft_evidence(None, trial), {})
+        self.assertEqual(craft_evidence([{"events": events}], {"task": "lab_workshop"}), {})
+
     def test_smelt_reports_distinguish_missing_station_from_reported_yield(self):
         from server.benchmark.play_review import review
         path = self.root / "trace.jsonl"
