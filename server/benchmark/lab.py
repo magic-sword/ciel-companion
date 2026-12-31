@@ -73,7 +73,7 @@ def study_tasks(tasks):
                        inventory=stocked['inventory'], milestones=tracked, forest=stocked['forest'],
                        ores=stocked['ores'], mobs=stocked['mobs'],
                        play_tables=True, item='oak_planks', count=32, budget={'seconds': 60}, prompt=''))
-    for case, inv in [('torch_support', {'torch': 1, 'wooden_pickaxe': 1}), ('detour', {'cobblestone': 8})]:
+    for case, inv in [('torch_support', {'coal': 1, 'stick': 1, 'wooden_pickaxe': 1}), ('detour', {'cobblestone': 8})]:
         result.append(dict(id='lab_station_' + case, modes=['world'], station_probe=case,
                            play_tables=True, forest='none', inventory=inv, milestones=list(dict(inv, cobblestone=1)),
                            item='cobblestone', count=1, budget={'seconds': 60}, prompt=''))

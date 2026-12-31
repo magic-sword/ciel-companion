@@ -475,6 +475,8 @@ class WorldDriver:
         case = task['station_probe']
         if case in ('torch_support', 'detour'):
             if case == 'torch_support':
+                # Supply ingredients while the bot is still above the arena, outside torch range.
+                await self.act('!craftItems("torch", 1)')
                 placed = await self.act('!placeBlockAt("torch", 1, 64, 0)')
                 if placed.get('placement', {}).get('status') != 'placed':
                     raise RuntimeError('Missing fresh torch before collection')
