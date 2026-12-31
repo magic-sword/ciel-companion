@@ -172,6 +172,24 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse(checks[1]["meets_requirement"])
         self.assertFalse(checks[2]["meets_requirement"])
 
+    def test_cursor_counts_require_fixed_samples_until_last_probe(self):
+        from server.benchmark.play_review import cursor_evidence
+        path = self.root / "trace.jsonl"
+        trial = dict(task='lab_view_north_center', initial=dict(position=[3.5, 64, -2.5]))
+        sample = dict(kind='observation', state=trial['initial'])
+        moved = dict(kind='observation', state=dict(position=[6, 64, -7]))
+        probe = dict(kind='cursor_probe', matches=False, hit_expected=True)
+
+        def check(rows):
+            path.write_text(''.join(json.dumps(e) + '\n' for e in rows), encoding='utf8')
+            return cursor_evidence(path, trial)['cursor_view']
+
+        self.assertEqual(check([sample, probe] * 4 + [moved])['expected_hits'], 4)
+        for first in ([probe], [sample, moved, sample, probe], []):
+            result = check(first + [sample, probe] * 3)
+            self.assertFalse(result['fixed'])
+            self.assertIsNone(result['expected_hits'])
+
     def test_smelt_decision_and_internal_station_use_are_independent(self):
         from server.benchmark.play_review import review
         path = self.root / "trace.jsonl"

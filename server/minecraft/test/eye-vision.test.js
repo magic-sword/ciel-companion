@@ -11,7 +11,7 @@ function agentSeeing(seen, look) {
   const vision = { sendVisionRequest: async (messages, prompt, image) => { seen.push(image); return 'grass and a tree'; } };
   return {
     name: 'Ciel',
-    bot: { lookAt: async p => look.push(p), blockAtCursor: () => ({ name: 'oak_log', position: new Vec3(1, 64, 2) }) },
+    bot: { modes: { pause() {}, unpause() {} }, lookAt: async p => look.push(p), blockAtCursor: () => ({ name: 'oak_log', position: new Vec3(1, 64, 2) }) },
     history: { getHistory: () => [] },
     prompter: { vision_model: new SessionModel(() => ({ model: vision, token: null })),
       promptVision: async (messages, image) => vision.sendVisionRequest(messages, 'describe', image) },
@@ -41,6 +41,18 @@ test('block-view centers the requested cell but still reports the actual foregro
   assert.deepEqual(seen, [jpeg, jpeg]);
   const disabled = await createVision(agentSeeing([], []), null, () => true);
   assert.match(await disabled.lookAtPosition(0, 64, 0), /Vision is disabled/);
+});
+
+test('world looks suspend only unstuck and restore it even on camera failure', async () => {
+  for (const centered of [true, false, undefined]) {
+    const calls = [];
+    const agent = agentSeeing([], []);
+    agent.bot.modes = { pause: name => calls.push(['pause', name]), unpause: name => calls.push(['resume', name]) };
+    const eye = { look: async () => { calls.push('capture'); throw new Error('camera offline'); } };
+    const vision = await createVision(agent, eye, () => centered);
+    await assert.rejects(vision.lookAtPosition(3, 65, 1), /camera offline/);
+    assert.deepEqual(calls, centered === undefined ? ['capture'] : [['pause', 'unstuck'], 'capture', ['resume', 'unstuck']]);
+  }
 });
 
 test('without an eye the view cannot be taken and the command says so', async () => {

@@ -222,7 +222,7 @@ export function createWorldApi(deps) {
     if (inSkill) s.skillActs.set(id, inSkill);
     const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, inSkill,
       collection: cmd.collection, breakAt: cmd.breakAt, useAt: cmd.useAt, destination: cmd.destination, useOnDrop: cmd.useOnDrop,
-      centerBlock: s.centerBlock && cmd.name === '!lookAtPosition',
+      centerBlock: cmd.name === '!lookAtPosition' ? Boolean(s.centerBlock) : undefined,
       placement: cmd.placement, craft: cmd.craft,
       craftItems: cmd.craftItems, smelt: cmd.smelt, digDown: cmd.digDown, checkShaft: cmd.checkShaft, scope: s.bodyScope });
     if (inSkill) {

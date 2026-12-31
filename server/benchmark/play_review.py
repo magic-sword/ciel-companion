@@ -1301,6 +1301,26 @@ def after_goal_counts(trials):
                             next_decision=sum(bool(d.get("next_decision_line")) for d in checks)))
 
 
+def cursor_evidence(path, trial):
+    if not trial['task'].startswith('lab_view_') or not path.is_file():
+        return {}
+    origin = (trial.get('initial') or {}).get('position')
+    samples, probes = [], []
+    with path.open(encoding='utf8') as stream:
+        for line, raw in enumerate(stream, 1):
+            event = json.loads(raw)
+            if event['kind'] == 'observation':
+                samples.append(event['state'].get('position'))
+            elif event['kind'] == 'cursor_probe':
+                probes.append(dict(line=line, samples=len(samples), matches=event['matches'],
+                                   hit_expected=event.get('hit_expected', event['matches']),
+                                   moved=any(pos != origin for pos in samples)))
+                samples.clear()
+    fixed = bool(origin) and len(probes) == 4 and all(p['samples'] and not p['moved'] for p in probes)
+    return {'cursor_view': dict(fixed=fixed, probes=probes,
+                                expected_hits=sum(p['hit_expected'] for p in probes) if fixed else None)}
+
+
 def export(root: Path):
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     m = report["manifest"]
@@ -1338,6 +1358,7 @@ def export(root: Path):
                                     "placements": wall_placements(rounds, wall),
                                     **support_response(rounds, trial),
                                     **column_activity(path, trial),
+                                    **cursor_evidence(path, trial),
                                     **(after_goal(path, trial, (m.get("limits") or {}).get("report_grace"))
                                        if m["mode"] == "loop" else {}),
                                     **({"gate_recovery": recovery} if recovery else {}),

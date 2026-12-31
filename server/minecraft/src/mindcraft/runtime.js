@@ -86,8 +86,20 @@ export async function createVision(agent, eye, centerBlock) {
   const { VisionInterpreter } = await import('../vendor/mindcraft/src/agent/vision/vision_interpreter.js');
   class BodyVision extends VisionInterpreter {
     async lookAtPosition(x, y, z) {
-      if (!centerBlock() || !this.allow_vision || !agent.prompter.vision_model.sendVisionRequest)
+      const centered = centerBlock();
+      if (centered === undefined || !this.allow_vision || !agent.prompter.vision_model.sendVisionRequest)
         return super.lookAtPosition(x, y, z);
+      // Standing still to look is intentional. Do not let the movement watchdog relocate us.
+      const modes = agent.bot.modes;
+      modes.pause('unstuck');
+      try {
+        return await (centered ? this.lookAtCell(x, y, z) : super.lookAtPosition(x, y, z));
+      } finally {
+        modes.unpause('unstuck');
+      }
+    }
+
+    async lookAtCell(x, y, z) {
       await agent.bot.lookAt(new Vec3(x + 0.5, y + 0.5, z + 0.5));
       const image = await this.camera.capture();
       return `Looking at coordinate ${x}, ${y}, ${z}\nImage analysis: "${await this.analyzeImage(image)}"`;
