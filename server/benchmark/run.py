@@ -587,10 +587,12 @@ async def run(args, *, clock=time.monotonic):
                                 args.workspace, args.workspace_scope, study_knowledge=task.get('study_knowledge'),
                                 study_edit=edit)
                             if 'own_recall' in task and not task.get('door_clearance'):
-                                recording = workspace_recording(LIVE, args.workspace)
+                                from .play_review import read_columns
+                                detail = task.get('recall_detail', 'relative')
+                                recording = workspace_recording(
+                                    LIVE, args.workspace, reader=read_columns if detail == 'stack' else None)
                                 recall_note, result['recovery_source'] = support_lookup(
-                                    [recording], mode='once', show=task['own_recall'],
-                                    detail=task.get('recall_detail', 'relative'))
+                                    [recording], mode='once', show=task['own_recall'], detail=detail)
                             elif task.get('play_recovery') == 'trigger':
                                 recall_note, result['recovery_source'] = load_play_recovery(LIVE)
                             elif task.get('play_recovery') in ('search', 'once', 'transfer'):

@@ -476,6 +476,62 @@ def play_choices(rounds):
     }
 
 
+def column_runs(rows):
+    """Yield maximal runs of direct, verified placements, crossing only retained rounds."""
+    lines = []
+    previous = None
+    command = None
+    stopped = retained = False
+    for line, row in enumerate(rows, 1):
+        kind = row.get("kind")
+        if kind == "round_stop":
+            stopped, retained = True, False
+            continue
+        if kind == "arena_retained":
+            retained = stopped
+            continue
+        if kind == "play" and retained:
+            stopped = retained = False
+            continue
+        if kind == "world_act" and not stopped and command is None:
+            command = row
+            continue
+        event = row.get("event") or {}
+        done = kind == "world_event" and event.get("kind") == "action_done"
+        if not done and kind not in ("world_act", "skill", "fixture", "play", "world_left", "world_joined"):
+            continue
+        placement = event.get("placement") or {}
+        item, xyz = placement.get("item"), placement.get("target")
+        action = event.get("action_id")
+        current = None
+        if (done and not stopped and command and type(action) is int and command.get("action_id") == action
+                and event.get("ok") is True and event.get("in_skill") is None
+                and placement.get("status") == "placed" and placement.get("before") == "air"
+                and isinstance(item, str) and re.fullmatch(r"[a-z0-9_]{1,64}", item)
+                and placement.get("after") == item and isinstance(xyz, list) and len(xyz) == 3
+                and all(type(n) is int for n in xyz)):
+            x, y, z = xyz
+            if command.get("command") == f'placeBlockAt("{item}", {x}, {y}, {z})':
+                current = (item, x, y, z, action)
+        if previous and current != (previous[0], previous[1], previous[2]+1, previous[3], previous[4]+1):
+            if len(lines) >= 3:
+                yield dict(item=previous[0], lines=lines)
+            lines = []
+        if current:
+            lines.append(line)
+        previous = current
+        command = row if kind == "world_act" else None
+        if kind in ("fixture", "play", "world_left", "world_joined"):
+            stopped = retained = False
+    if len(lines) >= 3:
+        yield dict(item=previous[0], lines=lines)
+
+
+def read_columns(path):
+    with path.open(encoding="utf8") as stream:
+        return list(column_runs(map(json.loads, stream)))
+
+
 def direct_stacks(events):
     """Three consecutive new placements, ascending in one column without replacing blocks."""
     placements = [e for e in events if e['kind'] == 'placement']

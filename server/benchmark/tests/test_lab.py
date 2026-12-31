@@ -663,6 +663,47 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(vertical_boundaries([cells[0], dict(cells[1], name='未確認')]), '')
         self.assertEqual(vertical_boundaries([cells[0], dict(cells[1], target=[2, 69, 2])]), '')
 
+    async def test_column_recall_preserves_one_continuous_run_only_in_retained_arena(self):
+        from server.benchmark import lab
+        from server.benchmark.play_review import column_runs
+
+        def steps(start, end):
+            rows = []
+            for i in range(start, end):
+                y = 64 + i
+                placement = dict(item='oak_planks', target=[-3, y, 7], before='air', after='oak_planks',
+                                 status='placed')
+                rows.extend([dict(kind='world_act', command=f'placeBlockAt("oak_planks", -3, {y}, 7)', action_id=i),
+                             dict(kind='world_event', event=dict(kind='action_done', action_id=i, ok=True,
+                                                                placement=placement))])
+            return rows
+
+        boundary = [dict(kind='round_stop'), dict(kind='arena_retained'), dict(kind='play')]
+        runs = list(column_runs(steps(1, 5) + boundary + steps(5, 8)))
+        self.assertEqual(runs, [dict(item='oak_planks', lines=[2, 4, 6, 8, 13, 15, 17])])
+        for gap in ([dict(kind='fixture')], [boundary[0], boundary[2]], [dict(kind='skill')]):
+            split = list(column_runs(steps(1, 5) + gap + steps(5, 8)))
+            self.assertEqual([len(r['lines']) for r in split], [4, 3])
+        self.assertFalse(list(column_runs(steps(1, 3) + steps(4, 6))))
+        for changes in (dict(in_skill=1), dict(ok=False), dict(action_id=42)):
+            rows = steps(1, 4)
+            rows[3]['event'].update(changes)
+            self.assertFalse(list(column_runs(rows)))
+        rows = steps(1, 4)
+        rows[3]['event']['placement']['before'] = 'stone'
+        self.assertFalse(list(column_runs(rows)))
+        tasks = {t['id']: t for t in load_tasks()}
+        task = tasks['lab_support_3_column_first_4_stack']
+        self.assertEqual(task, dict(tasks['lab_support_3_column_first_4'], id=task['id'], recall_detail='stack'))
+        lookup, evidence = lab.support_lookup([(runs, dict(trace_sha256='test'))], mode='once', detail='stack')
+        check = AsyncMock(return_value=(200, dict(result=True)))
+        miss = dict(item='stone_bricks', before='air', after='air', status='not_placed', reason='no_support')
+        note = await lookup(miss, check)
+        self.assertEqual(note, '## play\n- [fact] oak_planks を同じ列に下から順に7段積めた。\n')
+        self.assertEqual(evidence['selected']['lines'], runs[0]['lines'])
+        self.assertIsNone(await lookup(miss, check))
+        self.assertEqual(check.await_count, 1)
+
     async def test_first_miss_probes_same_four_cells_and_only_displays_selected_depth(self):
         from server.benchmark.lab import neighbor_trial_client, recovery_trial_client
         tasks = {t['id']: t for t in load_tasks()}

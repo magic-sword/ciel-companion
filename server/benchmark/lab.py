@@ -286,9 +286,20 @@ def load_support_search(live, *, mode='search', wording='id'):
     return support_lookup(recordings, mode=mode, wording=wording)
 
 
+def column_note(example):
+    return f"## play\n- [fact] {example['item']} を同じ列に下から順に{len(example['lines'])}段積めた。\n"
+
+
+def column_examples(runs):
+    # match_support prefers the last eligible example. Prefer longer runs, then more recent ones.
+    for run in sorted(runs, key=lambda r: len(r['lines'])):
+        yield dict(run, support=run['item'], note_sha256=hashlib.sha256(column_note(run).encode()).hexdigest())
+
+
 def support_lookup(recordings, *, mode='search', wording='id', show=True, detail='relative'):
+    extract = column_examples if detail == 'stack' else support_examples
     examples = [dict(hit, trace_sha256=source['trace_sha256'])
-                for events, source in recordings for hit in support_examples(events)]
+                for events, source in recordings for hit in extract(events)]
     evidence = dict(recordings=[source for _, source in recordings], examples=examples)
 
     # In the paired transfer study both arms check stock on the first eligible failure only.
@@ -303,7 +314,8 @@ def support_lookup(recordings, *, mode='search', wording='id', show=True, detail
                 evidence['withheld'] = match
                 return
             evidence['selected'] = match
-            note = support_memories(match['item'], match['support'], wording=wording)[detail]
+            note = (column_note(match) if detail == 'stack' else
+                    support_memories(match['item'], match['support'], wording=wording)[detail])
             evidence['shown_sha256'] = hashlib.sha256(note.encode()).hexdigest()
             return note
 
@@ -577,7 +589,7 @@ def study_tasks(tasks):
                                show_neighbors=4, probe_column='first_boundary'))
             result.append(dict(target, id='lab_support_3_column_first_4_bottom', own_recall=True,
                                show_neighbors=4, probe_column='first_bottom'))
-            for detail in ('order', 'material'):
+            for detail in ('order', 'material', 'stack'):
                 result.append(dict(target, id=f'lab_support_3_column_first_4_{detail}', own_recall=True,
                                    show_neighbors=4, probe_column='first', recall_detail=detail))
             result.append(dict(target, id='lab_support_3_column_first_4_withheld', own_recall=False,
