@@ -762,6 +762,24 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(index["activity"]["skills"], {"failed": 1, "restored": 1, "restore_failed": 1})
         self.assertNotIn("private", json.dumps(index))
 
+    def test_movement_keeps_destination_feet_and_next_visible_position_separate(self):
+        from server.benchmark.play_review import review
+        path = self.root / "trace.jsonl"
+        for sync in ({}, dict(arrival_sync=dict(ms=50))):
+            rows = [dict(t=1, kind="decision", do=dict(kind="act", action="goToCoordinates", args=[0, 64, -3, 1])),
+                    dict(t=2, kind="world_event", event=dict(kind="action_done", action_id=1, output="private",
+                         movement=dict(destination=[0, 64, -3], feet=[0, 64, -2], extra="private"), **sync)),
+                    dict(t=3, kind="decision", do=dict(kind="act", action="placeHere", args=["oak_planks"]),
+                         position_before=[0.5, 64, -1.4], action_summaries=[1])]
+            path.write_text("\n".join(map(json.dumps, rows)), encoding="utf8")
+            move, done, place = review(path)[0]["events"]
+            self.assertEqual((move["closeness"], move["target"]), (1, done["destination"]))
+            self.assertEqual(done["feet"], [0, 64, -2])
+            self.assertEqual(done.get("ms"), 50 if sync else None)
+            self.assertEqual(place["position_before"], [0.5, 64, -1.4])
+            self.assertNotIn("position_before", move)
+            self.assertNotIn("private", json.dumps(done))
+
     def test_pickup_waits_are_not_choices_and_keep_body_clock(self):
         (self.root / "report.json").write_text(json.dumps({"manifest": {"mode": "play"}}))
         rows = [dict(t=1, kind="decision", do=dict(kind="act", action="goToCoordinates", args=[0.5, 62, 1.5, 1]))]

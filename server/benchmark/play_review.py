@@ -206,7 +206,7 @@ def review(trace: Path, *, workshop=False):
                     kind = result["kind"]
                 elif result.get("kind") == "action_done":
                     previous_result = None
-                    kind = next((key for key in ("collection", "craft", "placement", *SYNC_FIELDS)
+                    kind = next((key for key in ("collection", "craft", "placement", *SYNC_FIELDS, "movement")
                                  if isinstance(result.get(key), dict)), None)
                     if not kind and (smelt := smelt_report(result.get("output"))):
                         kind = "smelt"
@@ -259,10 +259,17 @@ def review(trace: Path, *, workshop=False):
                         event[field] = name
                 value = result.get("result")
                 event["matches"] = value if type(value) is bool else "unknown"
-            elif kind in SYNC_FIELDS:
+            elif kind in SYNC_FIELDS or kind == "movement":
                 event["action_id"] = result["action_id"]
-                sync = result[kind]
-                event.update({k: sync[k] for k in SYNC_FIELDS[kind] if k in sync})
+                if kind in SYNC_FIELDS:
+                    sync = result[kind]
+                    event.update({k: sync[k] for k in SYNC_FIELDS[kind] if k in sync})
+                # Pickup synchronization and the movement result can share one action_done.
+                if isinstance(result.get("movement"), dict):
+                    for key in ("destination", "feet"):
+                        coords = result["movement"].get(key)
+                        if isinstance(coords, list) and len(coords) == 3 and all(type(n) in (int, float) for n in coords):
+                            event[key] = coords
                 if "in_skill" in result:
                     event["in_skill"] = result["in_skill"]
             elif kind == "smelt":
@@ -373,6 +380,9 @@ def review(trace: Path, *, workshop=False):
                                 and args[:3] == previous_result["known_table"])
                     previous_result = None
                 event["choice"] = label
+                position = e.get("position_before")
+                if isinstance(position, list) and len(position) == 3 and all(type(n) in (float, int) for n in position):
+                    event["position_before"] = position
                 ids = e.get("action_summaries")
                 if isinstance(ids, list) and all(type(i) is int for i in ids):
                     event["action_summaries"] = ids
@@ -405,6 +415,8 @@ def review(trace: Path, *, workshop=False):
                 if (label == "goToCoordinates" and isinstance(args, list) and len(args) >= 3
                         and all(type(n) in (float, int) for n in args[:3])):
                     event["target"] = args[:3]
+                    if len(args) == 4 and type(args[3]) in (float, int):
+                        event["closeness"] = args[3]
                 if label == "breakBlockAt" and isinstance(args, list) and len(args) == 3 and all(type(n) is int for n in args):
                     event["target"] = args
                 if isinstance(e.get("inventory_before"), dict):
