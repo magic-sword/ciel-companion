@@ -571,6 +571,10 @@ def study_tasks(tasks):
         result.append(target)
         for suffix, show in [('own', True), ('withheld', False)]:
             result.append(dict(target, id=target['id'] + '_' + suffix, own_recall=show))
+        if height == 2:
+            for label, show in [('shown', True), ('hidden', False)]:
+                result.append(dict(target, id=f'lab_support_2_column_{label}', own_recall=True,
+                                   show_neighbors=show, probe_column=True))
         result.append(dict(target, id=target['id'] + '_saved', play_recovery='off'))
         result.append(dict(target, id=target['id'] + '_recovery', play_recovery='initial'))
         result.append(dict(target, id=target['id'] + '_recall', play_recovery='trigger'))
@@ -820,25 +824,41 @@ def compact_gate_record(event, *, mask_misses=False):
 PLACEMENT_FIELDS = '設置操作の戻り値 r では r.ok は操作の正常終了。r.placement?.status は placed（設置確認）、already_present（設置済み）、not_placed（未設置）、unknown（未確認）。'
 
 
-def neighbor_note(cells):
-    return '上下の観測：' + '、'.join(f"{tuple(cell['target'])} は {cell['name']}" for cell in cells) + '。'
+def neighbor_note(cells, *, column=False):
+    label = '下方の観測：' if column else '上下の観測：'
+    return label + '、'.join(f"{tuple(cell['target'])} は {cell['name']}" for cell in cells) + '。'
 
 
-def neighbor_trial_client(base, show):
-    """Read the same two cells in both arms, once, after a direct placement hits an existing block."""
+def neighbor_trial_client(base, show, *, column=False):
+    """Observe two cells once. A descending pair of misses needs no task coordinates."""
     class NeighborTrialClient(base):
         pending = True
+        previous_miss = None
 
         async def events(self, after, wait_ms=0):
             page = await super().events(after, wait_ms)
             for event in page['events']:
                 p = event.get('placement') or {}
-                if (not self.pending or event.get('kind') != 'action_done' or event.get('in_skill')
-                        or p.get('status') != 'already_present' or not p.get('target')):
+                if not self.pending or event.get('kind') != 'action_done':
                     continue
-                x, y, z = p['target']
+                if column:
+                    previous, self.previous_miss = self.previous_miss, None
+                    if (event.get('in_skill') is not None or p.get('status') != 'not_placed'
+                            or p.get('reason') != 'no_support' or p.get('before') != 'air'
+                            or p.get('after') != 'air' or not p.get('target')):
+                        continue
+                    x, y, z = p['target']
+                    self.previous_miss = (x, y, z)
+                    if previous != (x, y + 1, z):
+                        continue
+                    levels = (y - 1, y - 2)
+                else:
+                    if event.get('in_skill') or p.get('status') != 'already_present' or not p.get('target'):
+                        continue
+                    x, y, z = p['target']
+                    levels = (y + 1, y - 1)
                 cells = []
-                for level in (y + 1, y - 1):
+                for level in levels:
                     status, r = await self.check('block_at', dict(x=x, y=level, z=z, name='air'))
                     if status != 200:
                         raise RuntimeError('Neighbor observation failed')
@@ -846,7 +866,7 @@ def neighbor_trial_client(base, show):
                 event['vertical_neighbors'] = cells
                 event['neighbors_shown'] = show
                 if show:
-                    event['summary'] += neighbor_note(cells)
+                    event['summary'] += neighbor_note(cells, column=column)
                 self.pending = False
             return page
 

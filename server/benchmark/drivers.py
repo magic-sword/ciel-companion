@@ -833,9 +833,10 @@ class LoopDriver:
 
     def __init__(self, world_url, trace, exclude=(), diagnostics=None, drop_terrain=None, hide_drops=False,
                  craft_items=False, partial_edits=False, gate_view=None, show_neighbors=None, recall_note=None,
-                 first_item=None, **_):
+                 first_item=None, probe_column=False, **_):
         self.gate_view = gate_view
         self.show_neighbors = show_neighbors
+        self.probe_column = probe_column
         from .play import ActionSummaries
         self.action_summaries = ActionSummaries()
         self.request_summaries = None
@@ -920,7 +921,7 @@ class LoopDriver:
             from .lab import inventory_order_client
             client_type = inventory_order_client(client_type, self.first_item, self.trace)
         if self.show_neighbors is not None:
-            client_type = neighbor_trial_client(client_type, self.show_neighbors)
+            client_type = neighbor_trial_client(client_type, self.show_neighbors, column=self.probe_column)
         if self.gate_view in ('hidden', *COMPACT_VIEWS):
             client_type = gate_trial_client(client_type, self.gate_view)
         client = client_type(self.url, diagnostics=self.diagnostics, craft_items=self.craft_items)

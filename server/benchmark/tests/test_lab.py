@@ -637,6 +637,39 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(placement_alignment([cell(3, 64, 1)] * 2), "")
         self.assertEqual(placement_alignment([cell(3, 64, 1), cell(1, 64, 3)]), "")
 
+    async def test_descending_support_pair_observes_two_cells_once_without_task_coordinates(self):
+        from server.benchmark.lab import neighbor_trial_client
+        tasks = {t['id']: t for t in load_tasks()}
+
+        def miss(x, y, **kw):
+            return dict(kind='action_done', summary='未設置。', placement=dict(
+                status='not_placed', reason='no_support', target=[x, y, -2], before='air', after='air'), **kw)
+
+        for show, label in [(True, 'shown'), (False, 'hidden')]:
+            task = tasks['lab_support_2_column_' + label]
+            self.assertEqual(task, dict(tasks['lab_support_2_own'], id=task['id'],
+                                        show_neighbors=show, probe_column=True))
+            class Client:
+                async def events(self, after, wait_ms):
+                    return dict(events=[
+                        [miss(1, 80), miss(2, 79), miss(2, 78, in_skill=1), miss(2, 77)],
+                        [miss(2, 76), miss(2, 75)],
+                    ][after])
+
+            client = neighbor_trial_client(Client, show, column=True)()
+            client.check = AsyncMock(side_effect=[(200, dict(observed=dict(name=name)))
+                                                  for name in ('air', 'dirt')])
+            await client.events(0)
+            client.check.assert_not_awaited()
+            pair, later = (await client.events(1))['events']
+            self.assertEqual(pair['vertical_neighbors'], [dict(target=[2, 75, -2], name='air'),
+                                                         dict(target=[2, 74, -2], name='dirt')])
+            self.assertEqual(pair['neighbors_shown'], show)
+            self.assertEqual(pair['summary'], '未設置。' + (
+                '下方の観測：(2, 75, -2) は air、(2, 74, -2) は dirt。' if show else ''))
+            self.assertNotIn('vertical_neighbors', later)
+            self.assertEqual(client.check.await_count, 2)
+
     async def test_vertical_observations_only_change_first_direct_existing_placement_summary(self):
         from server.benchmark.lab import neighbor_trial_client
         tasks = {t['id']: t for t in load_tasks()}
