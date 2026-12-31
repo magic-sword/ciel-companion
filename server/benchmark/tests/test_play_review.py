@@ -12,6 +12,26 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_smelt_reports_distinguish_missing_station_from_reported_yield(self):
+        from server.benchmark.play_review import review
+        path = self.root / "trace.jsonl"
+        missing = "There is no furnace nearby and you have no furnace."
+        yield_line = "Successfully smelted cobblestone, got 4 stone."
+        rows = []
+        for i, output in enumerate([missing, yield_line, missing + "\n" + yield_line, "private", None]):
+            rows.append(dict(t=i, kind="decision", do=dict(kind="act", action="smeltItem"),
+                             block_names_before=["furnace"] if i else []))
+            rows.append(dict(t=i, kind="world_event", event=dict(kind="action_done", action_id=i,
+                             ok=True, output="private\n" + output if output else None)))
+        path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        events = review(path)[0]["events"]
+        self.assertFalse(events[0]["furnace_listed"])
+        self.assertTrue(events[2]["furnace_listed"])
+        shortage, made = [e for e in events if e["kind"] == "smelt"]
+        self.assertEqual((shortage["reason"], shortage["line"]), ("missing_furnace", 2))
+        self.assertEqual((made["source"], made["reported"], made["item"]), ("cobblestone", 4, "stone"))
+        self.assertNotIn("private", str(events))
+
     def test_stone_break_report_does_not_imply_pickup(self):
         from server.benchmark.play_review import cobblestone_evidence
         path = self.root / "trace.jsonl"

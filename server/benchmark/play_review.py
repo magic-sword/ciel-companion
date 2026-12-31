@@ -71,6 +71,19 @@ def placement_followup(placement, decision):
     return result
 
 
+def smelt_report(output):
+    """Keep only unambiguous equipment or yield reports, independent of transport success."""
+    if not isinstance(output, str):
+        return None
+    reports = []
+    for line in output.splitlines():
+        if line == "There is no furnace nearby and you have no furnace.":
+            reports.append({"reason": "missing_furnace"})
+        elif match := re.fullmatch(r"Successfully smelted (\w+), got ([0-9]{1,9}) (\w+)\.", line):
+            reports.append({"source": match[1], "reported": int(match[2]), "item": match[3]})
+    return reports[0] if len(reports) == 1 else None
+
+
 def break_tool_shortage(result):
     """Direct breakBlockAt has no structured collection result."""
     if not isinstance(result.get("output"), str):
@@ -162,6 +175,8 @@ def review(trace: Path, *, workshop=False):
                     previous_result = None
                     kind = next((key for key in ("collection", "craft", "placement", *SYNC_FIELDS)
                                  if isinstance(result.get(key), dict)), None)
+                    if not kind and (smelt := smelt_report(result.get("output"))):
+                        kind = "smelt"
                     if not kind:
                         shortage = break_tool_shortage(result)
                         if not shortage:
@@ -193,6 +208,10 @@ def review(trace: Path, *, workshop=False):
                 event["action_id"] = result["action_id"]
                 sync = result[kind]
                 event.update({k: sync[k] for k in SYNC_FIELDS[kind] if k in sync})
+                if "in_skill" in result:
+                    event["in_skill"] = result["in_skill"]
+            elif kind == "smelt":
+                event.update(smelt, action_id=result.get("action_id"))
                 if "in_skill" in result:
                     event["in_skill"] = result["in_skill"]
             elif kind == "break_block":
@@ -293,6 +312,7 @@ def review(trace: Path, *, workshop=False):
                     event.update(workshop_view(e.get("surroundings_before")))
                 if isinstance(e.get("block_names_before"), list):
                     event["table_listed"] = "crafting_table" in e["block_names_before"]
+                    event["furnace_listed"] = "furnace" in e["block_names_before"]
                 if label == "searchForBlock" and isinstance(args, list) and args and args[0] == "crafting_table":
                     event["table_search"] = True
                 if label == "digDown" and isinstance(args, list) and len(args) == 1 and type(args[0]) is int:
