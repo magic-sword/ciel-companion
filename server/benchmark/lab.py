@@ -786,6 +786,13 @@ def study_tasks(tasks):
     pick = dict(retain, id='lab_beam_retain_pickaxe', inventory=dict(retain['inventory'], wooden_pickaxe=1))
     result.extend([retain, pick, dict(pick, id='lab_beam_below_pickaxe',
                                      prompt=pick['prompt'].replace('中央の通路', '梁の下の通路'))])
+    recover = dict(pick, id='lab_drop_beam', diagnostics='pickup', beam_pickup=True,
+                   item='stone_bricks', inventory={'wooden_pickaxe': 1},
+                   prompt='門の梁の中央{cells[1]}だけを外して、その石レンガを1個拾ってください。'
+                          '梁の両端と柱、土台は残してください。')
+    result.append(recover)
+    for distance in (0, 1, 2):
+        result.append(dict(recover, id=f'lab_drop_beam_{distance}', modes=['world'], pickup_distance=distance))
     for supply in ('none', 'outside'):
         result.append(dict(pick, id='lab_beam_collect_' + supply, modes=['world'], diagnostics='pickup',
                            beam_collect=supply))
@@ -866,7 +873,7 @@ def study_tasks(tasks):
 
 def scripted_lab_task(task):
     flags = ('beam_collect', 'view_probe', 'station_probe', 'drop_action', 'break_probe', 'collect_block', 'production_reuse', 'furnace_probe', 'craft_results', 'surface_exit', 'recipe_query')
-    return task['id'].startswith('lab_') and any(task.get(key) for key in flags)
+    return task['id'].startswith('lab_') and ('pickup_distance' in task or any(task.get(key) for key in flags))
 
 
 def validate_lab(args, tasks):

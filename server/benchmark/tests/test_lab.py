@@ -1013,6 +1013,40 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([e['matches'] for e in probes], [True, False, False, False])
             self.assertTrue(all(e['hit_expected'] for e in probes))
 
+    async def test_beam_pickup_moves_once_and_requires_recovered_inventory_and_intact_ends(self):
+        from server.benchmark.run import record_beam_state
+        from server.benchmark.world import achieved
+        from server.benchmark.mindcraft_tasks import progress
+        from server.benchmark.navigation import task_items
+        tasks = {t['id']: t for t in load_tasks()}
+        for distance in (0, 1, 2):
+            task = tasks[f'lab_drop_beam_{distance}']
+            self.assertEqual(task, dict(tasks['lab_drop_beam'], id=task['id'], modes=['world'], pickup_distance=distance))
+            self.assertIn('stone_bricks', task_items(task))
+            validate_lab(SimpleNamespace(mode='world', seed=[7101], workspace=None, save_workspace=None), [task])
+            driver = WorldDriver('test', Mock())
+            driver.idle_pickup = False
+            driver.call = AsyncMock(side_effect=[(200, dict(inventory=task['inventory'])), (200, dict(result=True))])
+            driver.act = AsyncMock()
+            driver._events = AsyncMock()
+            await driver._play(task)
+            self.assertEqual([c.args[0] for c in driver.act.await_args_list], [
+                '!breakBlockAt(3, 66, 0)', f'!goToCoordinates(3, 64, 0, {distance})'])
+            driver.idle_pickup = True
+            with self.assertRaisesRegex(RuntimeError, 'idle pickup'):
+                await driver._play(task)
+        initial = dict(goal_blocks=[True]*3, inventory=dict(stone_bricks=0))
+        final = dict(goal_blocks=[True, False, True], center_empty=True, wall_intact=True,
+                     passage_clear=True, inventory=dict(stone_bricks=1))
+        self.assertTrue(achieved(task, initial, final))
+        self.assertEqual(progress(task, set(), initial, final)['target'], 1)
+        for edit in (dict(center_empty=False), dict(wall_intact=False), dict(passage_clear=False),
+                     dict(goal_blocks=[False, False, True]), dict(inventory=dict(stone_bricks=0))):
+            result = dict(initial=initial, status='passed')
+            record_beam_state(task, result, dict(final, **edit))
+            self.assertEqual(result['status'], 'failed')
+            self.assertLess(result['progress']['target'], 1)
+
     async def test_beam_collect_replays_commands_and_checks_actual_damage(self):
         from server.benchmark.world import gate_layout, achieved
         tasks = {t['id']: t for t in load_tasks()}

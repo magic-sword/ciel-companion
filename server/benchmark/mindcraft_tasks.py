@@ -68,6 +68,12 @@ def progress(task, observed, initial, final):
     if task.get('repair_wall'):
         repaired = sum(final['goal_blocks'])
         fraction = repaired / task.get('holes', 2)
+        if task.get('beam_pickup'):
+            return dict(target=round((int(final['center_empty']) + int(final['inventory']['stone_bricks'] == 1)
+                                      + int(final['wall_intact'] and final['passage_clear']
+                                            and final['goal_blocks'][::2] == [True, True])) / 3, 3),
+                        wall_intact=final['wall_intact'], passage_clear=final['passage_clear'],
+                        milestones=None, milestones_reached=0, milestones_total=0)
         if task.get('beam_collect'):
             fraction = (int(final['goal_blocks'] == [True, False, True] and final['center_empty'])
                         + int(final['wall_intact'] and final['passage_clear']) + int(final['outside_empty'])) / 3

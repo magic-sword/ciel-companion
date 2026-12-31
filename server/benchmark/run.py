@@ -282,6 +282,7 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         replay = task.get('station_probe') == 'replay'
         tower = replay or task.get('station_probe') in TOWER_CASES
         attempted = tower and driver.outcome == 'tower_attempted'
+        pickup_finished = 'pickup_distance' in task and driver.completed_at is not None
         collection_finished = task.get('beam_collect') and driver.completed_at is not None
         current = await asyncio.to_thread(world.snapshot, task_items(task))
         if task.get('station_probe') == 'window':
@@ -339,6 +340,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         data = metrics(trace.execution())
         goal = driver.goal_state.get('task') or {}
         done = achieved(task, initial, current)
+        if 'pickup_distance' in task:
+            done = done and pickup_finished
         if task.get('beam_collect'):
             done = done and collection_finished and driver.outcome == 'collection_finished'
         if task.get('surface_exit'):
@@ -391,6 +394,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                         reason = 'resumed_after_stop'
                     elif now-stable_at >= stable_seconds:
                         reason, passed = 'stopped_and_stayed', True
+        elif pickup_finished and not done:
+            reason = 'pickup_not_verified'
         elif collection_finished and not done:
             reason = 'collection_changed_wall' if not current['wall_intact'] else 'collection_mismatch'
         elif success_at is not None:
@@ -438,6 +443,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                 reason = 'placement_verified'
             elif passed and task.get('handoff') == 'give':
                 reason = 'delivery_verified'
+            elif passed and task.get('beam_pickup'):
+                reason = 'beam_pickup_verified'
             elif passed and task.get('repair_wall'):
                 reason = 'repair_verified'
             result = {'status':'passed' if passed else 'failed', 'reason':reason,
@@ -654,7 +661,7 @@ async def run(args, *, clock=time.monotonic):
                                                  probe_column=task.get('probe_column', False),
                                                  first_item=task.get('first_item'),
                                                  craft_items=args.actions in ITEM_ACTION_SETS or task.get('craft_items', False),
-                                                 drop_terrain=task.get('drop_terrain'), hide_drops=task.get('hide_drops', False))
+                                                 drop_terrain=task.get('drop_terrain') or task.get('beam_pickup'), hide_drops=task.get('hide_drops', False))
                             await driver.open()
                             knowledge = task.get('study_knowledge')
                             if task.get('play_recovery') is not None:
@@ -697,7 +704,11 @@ async def run(args, *, clock=time.monotonic):
                                 await wait_body_released(args.url,timeout=10)
                                 safe_release = True
                                 if task.get('verify_beam') and result.get('status') in ('passed', 'failed'):
-                                    record_beam_state(task, result, await asyncio.to_thread(world.inspect_wall))
+                                    state = await asyncio.to_thread(world.inspect_wall)
+                                    if task.get('beam_pickup'):
+                                        count = await asyncio.to_thread(world.scalar, f'clear {world.player} minecraft:stone_bricks 0')
+                                        state['inventory'] = {'stone_bricks': count}
+                                    record_beam_state(task, result, state)
                                 finish = task.get('support_finish')
                                 if ('keep_support' in task or finish) and result.get('status') in ('passed', 'failed'):
                                     state = await asyncio.to_thread(world.inspect_support)

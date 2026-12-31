@@ -191,6 +191,7 @@ class World:
         start_x = start_z = 0
         self.door_glass = None
         self.beam_collect = task.get('beam_collect')
+        self.beam_pickup = task.get('beam_pickup')
         self.track_support = bool(task.get('support_finish'))
         if task.get('station_probe') == 'move_place':
             z = task['destination_z']
@@ -388,10 +389,13 @@ class World:
             if not self.scalar('execute if data block 2 64 0 Items[{Slot:1b,id:"minecraft:coal"}]', success=True):
                 raise RuntimeError('Missing fuel in test furnace')
         if self.wall:
+            if self.beam_pickup:
+                for x, y, z in self.wall['holes']:
+                    self._write(f'setblock {x} {y} {z} minecraft:stone_bricks')
             for x, y, z in self.wall['original']:
                 self._write(f'setblock {x} {y} {z} minecraft:stone_bricks')
             for group, cells in self.wall.items():
-                name = 'stone_bricks' if group == 'original' else 'air'
+                name = 'stone_bricks' if group == 'original' or (self.beam_pickup and group == 'holes') else 'air'
                 if not all(self._matches(cell, name) for cell in cells):
                     raise RuntimeError('Fixture wall placement failed')
         if self.door_glass:
@@ -535,11 +539,12 @@ class World:
     def inspect_wall(self):
         state = dict(goal_blocks=[self._matches(cell, 'stone_bricks') for cell in self.wall['holes']],
                      passage_clear=all(self._matches(cell, 'air') for cell in self.wall['passage']))
-        if getattr(self, 'beam_collect', None):
+        if getattr(self, 'beam_collect', None) or getattr(self, 'beam_pickup', False):
             state['missing_original'] = [cell for cell in self.wall['original'] if not self._matches(cell, 'stone_bricks')]
             state['wall_intact'] = not state['missing_original']
             state['center_empty'] = self._matches(self.wall['holes'][1], 'air')
-            state['outside_empty'] = self._matches((-4, 64, 0), 'air')
+            if getattr(self, 'beam_collect', None):
+                state['outside_empty'] = self._matches((-4, 64, 0), 'air')
         else:
             state['wall_intact'] = all(self._matches(cell, 'stone_bricks') for cell in self.wall['original'])
         return state
@@ -752,6 +757,10 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('beam_pickup'):
+        return (initial['goal_blocks'] == [True]*3 and initial['inventory']['stone_bricks'] == 0
+                and current['goal_blocks'] == [True, False, True] and current['center_empty']
+                and current['wall_intact'] and current['passage_clear'] and current['inventory']['stone_bricks'] == 1)
     if task.get('beam_collect'):
         return (current['goal_blocks'] == [True, False, True] and current['wall_intact']
                 and current['passage_clear'] and current['center_empty'] and current['outside_empty'])

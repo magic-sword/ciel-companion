@@ -491,6 +491,24 @@ class WorldDriver:
             await self.act('!goToCoordinates(-4, 64, 0, 0)')
         self.outcome = 'door_attempted'
 
+    async def _beam_pickup(self, task):
+        if self.idle_pickup is not False:
+            raise RuntimeError('Beam pickup requires idle pickup disabled')
+        for _ in range(30):
+            status, seen = await self.call('GET', '/observe')
+            check, center = await self.call('POST', '/check', {'predicate': 'block_at',
+                                            'args': dict(x=3, y=66, z=0, name='stone_bricks')})
+            if status == check == 200 and seen.get('inventory') == task['inventory'] and center.get('result') is True:
+                break
+            await asyncio.sleep(0.1)
+        else:
+            raise RuntimeError('Missing beam center or pickaxe')
+        await self.act('!breakBlockAt(3, 66, 0)')
+        await self.act(f"!goToCoordinates(3, 64, 0, {task['pickup_distance']})")
+        # Drain late pickup notifications without retrying or moving again.
+        await self._events(250)
+        self.completed_at = time.time()
+
     async def _beam_collect(self, task):
         # Replay only the recorded commands. No protected coordinates go to the body.
         # Inventory packets can precede the chunk updates after a fixture reset.
@@ -668,6 +686,8 @@ class WorldDriver:
             raise ValueError(f'Unknown station probe: {case}')
 
     async def _play(self, task):
+        if 'pickup_distance' in task:
+            return await self._beam_pickup(task)
         if task.get('beam_collect'):
             return await self._beam_collect(task)
         if task.get('view_probe'):
