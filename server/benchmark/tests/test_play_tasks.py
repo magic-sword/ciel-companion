@@ -398,6 +398,24 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(progress(gate, set(), initial, state)['target'], 1)
                 self.blocks[cell] = old
 
+    def test_gate_offset_preserves_relative_layout_and_prompt_order(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        self.world._write = Mock(side_effect=self.write)
+        for seed, axis in [(7319, 'z'), (7320, 'x')]:
+            base = self.world.reset(dict(tasks[f'lab_beam_{axis}_asc'], id='test'), seed)['wall']
+            for label, d in [('negative', -3), ('zero', 0), ('positive', 3)]:
+                dx, dz = (d, 0) if axis == 'x' else (0, d)
+                self.blocks.clear()
+                self.world._write.reset_mock()
+                task = tasks['lab_beam_offset_' + label]
+                fixture = self.world.reset(dict(task, id='test'), seed)
+                self.world._write.assert_any_call(f'tp {self.world.player} {dx + 0.5} 64 {dz + 0.5} 0 0')
+                relative = {key: [(x - dx, y, z - dz) for x, y, z in cells]
+                            for key, cells in fixture['wall'].items()}
+                self.assertEqual(relative, base)
+                feet = sorted(c for c in fixture['wall']['original'] if c[1] == 64)
+                self.assertIn(', '.join(map(str, feet)), bind_fixture(task, fixture)['prompt'])
+
     def test_beam_axis_rotates_passage_and_prompt_order_only_reverses_feet(self):
         tasks = {t['id']: t for t in load_tasks()}
         for seed, cx, cz in [(7319, 3, 0), (7320, 0, 3)]:

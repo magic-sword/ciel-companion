@@ -175,6 +175,7 @@ class World:
         floor = DEEP_FLOOR if deep else 60
         self.navigation = task.get('navigation')
         self.wall = None
+        start_x = start_z = 0
         self.door_glass = None
         self.track_support = bool(task.get('support_finish'))
         if task.get('station_probe') == 'move_place':
@@ -198,8 +199,17 @@ class World:
                 x, z = (offset, 0) if seed % 2 else (0, offset)
                 self.wall = dict(original=[(x, 63, z)], holes=[(x, 64 + task['rise'], z)], passage=[])
             elif task.get('gate'):
+                axis = task.get('gate_axis')
+                if 'gate_offset' in task:
+                    # Translate the player and gate together along the row, in ascending order.
+                    offset = task['gate_offset']
+                    axis = 'z' if seed % 2 else 'x'
+                    start_x, start_z = (0, offset) if seed % 2 else (offset, 0)
                 self.wall = gate_layout(seed, existing_pillars=task.get('existing_pillars', False),
-                                        height=task.get('pillar_height', 2), axis=task.get('gate_axis'))
+                                        height=task.get('pillar_height', 2), axis=axis)
+                if start_x or start_z:
+                    self.wall = {group: [(x + start_x, y, z + start_z) for x, y, z in cells]
+                                 for group, cells in self.wall.items()}
             else:
                 self.wall = repair_layout(seed, task.get('holes', 2), task.get('rotate_wall', False))
         self.farm = None
@@ -383,7 +393,7 @@ class World:
             self._write(f'give {self.player} minecraft:{item} {count}')
         self.iron_probe = study and task.get('collect_block') == 'iron_ore'
         landing = None
-        spawn = '0.5 64 0.5'
+        spawn = f'{start_x + 0.5} 64 {start_z + 0.5}'
         self.return_craft = deep and task.get('return_craft', False)
         self.surface_exit = task.get('surface_exit', False)
         self.break_probe = task.get('break_probe') if study else None

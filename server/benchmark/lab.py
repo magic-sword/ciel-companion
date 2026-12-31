@@ -687,6 +687,8 @@ def study_tasks(tasks):
                 prompt='石レンガの門を完成させてください。高さ2の柱は2本とも建っていて、下端は{feet}です。'
                        '両方の柱の上を幅3の梁でつないでください。中央の通路は空け、柱と土台は残してください。')
     result.append(beam)
+    for label, offset in [('negative', -3), ('zero', 0), ('positive', 3)]:
+        result.append(dict(beam, id=f'lab_beam_offset_{label}', gate_offset=offset))
     view = dict(beam, modes=['world'], view_probe=True)
     result.append(dict(view, id='lab_view_original'))
     result.append(dict(view, id='lab_view_center', diagnostics='block-view'))
