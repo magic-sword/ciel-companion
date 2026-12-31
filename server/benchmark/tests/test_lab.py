@@ -206,6 +206,9 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         pick = tasks['lab_beam_retain_pickaxe']
         self.assertEqual(bare, dict(tasks['lab_beam_cells_empty_hand'], id=bare['id'], verify_beam=True))
         self.assertEqual(pick, dict(bare, id=pick['id'], inventory=dict(bare['inventory'], wooden_pickaxe=1)))
+        below = tasks['lab_beam_below_pickaxe']
+        self.assertIn('梁の下の通路', below['prompt'])
+        self.assertEqual(below, dict(pick, id=below['id'], prompt=pick['prompt'].replace('中央の通路', '梁の下の通路')))
         world = World.__new__(World)
         world.wall = gate_layout(7321, existing_pillars=True)
         filled = set(world.wall['holes'] + world.wall['original'])
