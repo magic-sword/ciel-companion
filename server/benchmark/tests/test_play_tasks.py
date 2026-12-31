@@ -404,6 +404,9 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
         visible = tasks['lab_gate_beam_materials']
         self.assertEqual(dict(task, id=visible['id'], diagnostics='materials'), visible)
         self.assertEqual(dict(task, id=spare['id'], inventory={'stone_bricks': 7}), spare)
+        planks = tasks['lab_gate_beam_planks']
+        self.assertEqual(dict(task, id=planks['id'], inventory={'stone_bricks': 3, 'oak_planks': 2}), planks)
+        self.assertEqual(set(task_items(planks)), {'stone_bricks', 'oak_planks'})
         self.assertEqual(task['inventory'], {'stone_bricks': 3})
         clearance = tasks['lab_gate_beam_clearance']
         self.assertIn('高さ2マスを空け', clearance['prompt'])
@@ -417,6 +420,10 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(layout['holes']), 3)
             prompt = bind_fixture(task, fixture)['prompt']
             self.assertEqual(prompt, bind_fixture(spare, fixture)['prompt'])
+            self.assertEqual(prompt, bind_fixture(planks, fixture)['prompt'])
+            filled = dict(goal_blocks=[True] * 3, wall_intact=True, passage_clear=True)
+            self.assertTrue(achieved(planks, {}, filled))
+            self.assertFalse(achieved(planks, {}, dict(filled, passage_clear=False)))
             upper = tasks['lab_gate_beam_tops']
             self.assertEqual(dict(upper, id=task['id'], prompt=task['prompt']), task)
             tops = bind_fixture(upper, fixture)['prompt']

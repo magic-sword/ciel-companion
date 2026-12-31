@@ -697,6 +697,7 @@ def study_tasks(tasks):
     for label, show in [('hidden', False), ('shown', True)]:
         result.append(dict(beam, id='lab_beam_neighbors_' + label, show_neighbors=show))
     result.append(dict(beam, id='lab_gate_beam_spare', inventory={'stone_bricks': 7}))
+    result.append(dict(beam, id='lab_gate_beam_planks', inventory={'stone_bricks': 3, 'oak_planks': 2}))
     position = '## ブロックの位置\n- [fact] 座標はブロック1個分のマスを表す。'
     compass = (position + '東西の位置を表す x の値は東へ進むと増え、'
                '南北の位置を表す z の値は南へ進むと増える。\n')
