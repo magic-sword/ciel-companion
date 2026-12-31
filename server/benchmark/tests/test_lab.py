@@ -154,6 +154,16 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await client.events(2))['events'][0]['summary'], 'failed')
         self.assertEqual(client.checks, 2)
 
+    def test_spare_birch_isolates_stock_then_height(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        low = tasks['lab_support_1_birch_transfer']
+        spare = tasks['lab_support_1_birch_spare_transfer']
+        high = tasks['lab_support_2_birch_transfer']
+        self.assertEqual(low['inventory'], dict(stone_bricks=1, birch_planks=1))
+        self.assertEqual(spare, dict(low, id=spare['id'], inventory=dict(stone_bricks=1, birch_planks=2)))
+        self.assertEqual(high, dict(spare, id=high['id'], rise=2))
+        self.assertEqual(spare['rise'], 1)
+
     async def test_birch_transfer_checks_once_in_both_arms_without_rewriting_memory(self):
         from unittest.mock import patch
         from server.benchmark import lab

@@ -514,6 +514,9 @@ def study_tasks(tasks):
         for suffix, mode in [('birch', 'off'), ('birch_search', 'search'),
                              ('birch_once', 'once'), ('birch_transfer', 'transfer')]:
             result.append(dict(alternate, id=target['id'] + '_' + suffix, play_recovery=mode))
+        if height == 1:
+            result.append(dict(alternate, id='lab_support_1_birch_spare_transfer', play_recovery='transfer',
+                               inventory=dict(alternate['inventory'], birch_planks=2)))
         # P109 direct placements, lines 42/50/64 and 72/83/94.
         for label, lower, upper in [('wood', 'oak_planks', 'oak_stairs'), ('glass', 'glass', 'oak_planks')]:
             result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=stack_memory(lower, upper)))
