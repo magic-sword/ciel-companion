@@ -55,6 +55,24 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 extract_support_memory(events[:2] + [dict(events[2], **change)], mode='relative')
 
+    async def test_recovery_only_once_after_direct_support_failure(self):
+        from server.benchmark.lab import recovery_trial_client
+        note = '## play\n- [fact] previous\n'
+        def report(reason='no_support', **fields):
+            return dict(kind='action_done', summary='result',
+                        placement=dict(status='not_placed', reason=reason), **fields)
+        class Client:
+            async def events(self, after, wait_ms):
+                return dict(events=[report(in_skill=2), report('missing_item'), report(), report()], next=4)
+        for _ in range(2):
+            client = recovery_trial_client(Client, note)()
+            first = await client.events(0)
+            self.assertEqual(first['next'], 4)
+            self.assertEqual([e['summary'] for e in first['events']],
+                             ['result', 'result', 'result\n' + note.rstrip(), 'result'])
+            self.assertTrue(first['events'][2]['play_recovery_shown'])
+            self.assertFalse(any('play_recovery_shown' in e for e in (await client.events(4))['events']))
+
     def test_play_recovery_preserves_original_and_rejects_mismatched_sources(self):
         import hashlib
         import json
@@ -65,7 +83,7 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         from server.benchmark.play import digest, place_workspace
         tasks = {t['id']: t for t in load_tasks()}
         args = SimpleNamespace(mode='loop', workspace=lab.SUPPORT_SNAPSHOT, workspace_scope='game', save_workspace=None)
-        for name, enabled in [('saved', False), ('recovery', True)]:
+        for name, enabled in [('saved', 'off'), ('recovery', 'initial'), ('recall', 'trigger')]:
             task = tasks['lab_support_1_' + name]
             self.assertEqual(task, dict(tasks['lab_support_1'], id=task['id'], play_recovery=enabled))
             validate_lab(args, [task])

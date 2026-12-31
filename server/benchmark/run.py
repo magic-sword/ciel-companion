@@ -24,10 +24,10 @@ from .navigation import evaluate_navigation, validate_navigation, task_items, pr
 from .distractors import configuration as distractor_configuration
 from .mindcraft_tasks import expand as expand_mindcraft, progress as inventory_progress
 from . import play_variants
-from .lab import validate_lab, study_tasks, describe_beam_copy, add_play_recovery
+from .lab import validate_lab, study_tasks, describe_beam_copy, add_play_recovery, load_play_recovery
 from .farm import validate as validate_farm
 from .house import validate as validate_house
-from .play import ACTION_SETS, ITEM_ACTION_SETS, place_workspace, run_play, save_workspace
+from .play import LIVE, ACTION_SETS, ITEM_ACTION_SETS, place_workspace, run_play, save_workspace
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = Path(__file__).with_name('tasks.json')
@@ -535,15 +535,18 @@ async def run(args, *, clock=time.monotonic):
                               **({'upstream':task['upstream']} if task.get('upstream') else {})}
                     try:
                         safe_release = False
+                        recall_note = None
                         if args.workspace:
                             # Every trial starts from the same copy: trials do not learn from each other.
                             description = task.get('describe_beam')
                             edit = partial(describe_beam_copy, mode=description) if description else None
-                            if task.get('play_recovery'):
+                            if task.get('play_recovery') == 'initial':
                                 edit = add_play_recovery
                             result['workspace'] = place_workspace(
                                 args.workspace, args.workspace_scope, study_knowledge=task.get('study_knowledge'),
                                 study_edit=edit)
+                            if task.get('play_recovery') == 'trigger':
+                                recall_note, result['recovery_source'] = load_play_recovery(LIVE)
                         async with asyncio.timeout(min(args.setup_seconds,available)):
                             fixture = await asyncio.to_thread(world.reset, task, seed)
                             trial_task = bind_fixture(task, fixture)
@@ -559,13 +562,12 @@ async def run(args, *, clock=time.monotonic):
                                                  diagnostics=task.get('diagnostics'), exclude=ACTION_SETS[args.actions],
                                                  partial_edits=task.get('partial_edits', False),
                                                  gate_view=task.get('gate_view'),
-                                                 show_neighbors=task.get('show_neighbors'),
+                                                 show_neighbors=task.get('show_neighbors'), recall_note=recall_note,
                                                  craft_items=args.actions in ITEM_ACTION_SETS or task.get('craft_items', False),
                                                  drop_terrain=task.get('drop_terrain'), hide_drops=task.get('hide_drops', False))
                             await driver.open()
                             knowledge = task.get('study_knowledge')
                             if task.get('play_recovery') is not None:
-                                from .play import LIVE
                                 knowledge = (LIVE / 'minecraft/KNOWLEDGE.md').read_text(encoding='utf8')
                             if knowledge:
                                 import world_workspace as ws

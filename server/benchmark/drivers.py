@@ -832,9 +832,10 @@ class LoopDriver:
     navigation_skill = 'command'
 
     def __init__(self, world_url, trace, exclude=(), diagnostics=None, drop_terrain=None, hide_drops=False,
-                 craft_items=False, partial_edits=False, gate_view=None, show_neighbors=None, **_):
+                 craft_items=False, partial_edits=False, gate_view=None, show_neighbors=None, recall_note=None, **_):
         self.gate_view = gate_view
         self.show_neighbors = show_neighbors
+        self.recall_note = recall_note
         self.partial_edits = partial_edits
         self.craft_items = craft_items
         self.drop_terrain = drop_terrain
@@ -899,6 +900,9 @@ class LoopDriver:
         # Skills it writes during a trial stay in that trial's copy.
         from .lab import COMPACT_VIEWS, drop_trial_client, gate_trial_client, neighbor_trial_client
         client_type = drop_trial_client(world_loop.WorldClient, self.hide_drops) if self.drop_terrain else world_loop.WorldClient
+        if self.recall_note:
+            from .lab import recovery_trial_client
+            client_type = recovery_trial_client(client_type, self.recall_note)
         if self.show_neighbors is not None:
             client_type = neighbor_trial_client(client_type, self.show_neighbors)
         if self.gate_view in ('hidden', *COMPACT_VIEWS):

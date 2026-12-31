@@ -409,11 +409,13 @@ class ReviewTests(unittest.TestCase):
         trial = dict(task="lab_support_2", fixture=dict(wall=dict(holes=[[3, 66, 0]])),
                      final=dict(wall_intact=True))
         miss = dict(kind="placement", target=[3, 66, 0], item="stone_bricks",
-                    status="not_placed", reason="no_support", line=8)
+                    status="not_placed", reason="no_support", line=8, play_recovery_shown=True)
         events = [miss, dict(kind="decision", line=9)]
         def response():
             return support_response([dict(events=events)], trial)["support_response"]
         self.assertNotIn("next_line", response())
+        self.assertEqual(response()["recall_lines"], [8])
+        miss.pop("play_recovery_shown")
         events.append(dict(miss, line=20, item="oak_planks", target=[3, 65, 0]))
         self.assertTrue(response()["next_below"])
         self.assertTrue(response()["next_planks"])

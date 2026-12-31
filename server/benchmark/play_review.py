@@ -295,6 +295,8 @@ def review(trace: Path, *, workshop=False):
                         event["known_table"] = table
                 event.update({key: report[key] for key in fields if key in report})
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
+                if kind == "placement" and result.get("play_recovery_shown") is True:
+                    event["play_recovery_shown"] = True
                 if workshop and kind == "placement":
                     event["workshop_cell"] = workshop_cell(event.get("target"))
                     if isinstance(report.get("route_changes"), list):
@@ -712,6 +714,7 @@ def support_response(rounds, trial):
     result = {"first_line": reports[0]["line"] if reports else None,
               "target_lines": [reports[i]["line"] for i in attempts],
               "base_intact": (trial.get("final") or {}).get("wall_intact")}
+    result["recall_lines"] = [e["line"] for e in reports if e.get("play_recovery_shown")]
     if failed is not None:
         result["failure_line"] = reports[failed]["line"]
         retry = next((i for i in attempts if i > failed), None)

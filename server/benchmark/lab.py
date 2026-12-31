@@ -176,8 +176,8 @@ SUPPORT_PLAY = SNAPSHOTS.parent / 'results/smoke-play-blocked-179867358234303630
 SUPPORT_TRACE_SHA = '39a6354aa01e5efc8bf0c479ecc9a9315492a8d03fbf110c786eb9f15d5b74f8'
 
 
-def add_play_recovery(live):
-    """Append only on the trial copy made from the same recorded play session."""
+def load_play_recovery(live):
+    """Bind the observed episode to a fresh copy of the original workspace."""
     from .play_review import review
     manifest = json.loads((SUPPORT_PLAY / 'report.json').read_text(encoding='utf8'))['manifest']
     saved = manifest['workspace']['saved']
@@ -189,11 +189,37 @@ def add_play_recovery(live):
         raise ValueError('Unexpected play trace')
     events = [e for r in review(path, workshop=True) for e in r['events']]
     note, lines = _support_record(events, 'relative')
+    return note, dict(source=saved['game_sha256'], trace_sha256=SUPPORT_TRACE_SHA,
+                      lines=lines, note_sha256=hashlib.sha256(note.encode()).hexdigest())
+
+
+def add_play_recovery(live):
+    note, evidence = load_play_recovery(live)
     knowledge = live / 'minecraft/KNOWLEDGE.md'
-    original = knowledge.read_bytes()
-    knowledge.write_bytes(original + b'\n' + note.encode())
-    return dict(source=saved['game_sha256'], trace_sha256=SUPPORT_TRACE_SHA,
-                lines=lines, note_sha256=hashlib.sha256(note.encode()).hexdigest())
+    knowledge.write_bytes(knowledge.read_bytes() + b'\n' + note.encode())
+    return evidence
+
+
+def recovery_trial_client(base, note):
+    """Expose the same past observation only at the first direct support failure."""
+    class RecoveryTrialClient(base):
+        pending = True
+
+        async def events(self, after, wait_ms=0):
+            page = await super().events(after, wait_ms)
+            for event in page['events']:
+                placement = event.get('placement') or {}
+                if (not self.pending or event.get('kind') != 'action_done' or event.get('in_skill') is not None
+                        or placement.get('status') != 'not_placed' or placement.get('reason') != 'no_support'):
+                    continue
+                if not event.get('summary'):
+                    raise RuntimeError('Missing placement summary for recall')
+                event['summary'] += '\n' + note.rstrip()
+                event['play_recovery_shown'] = True
+                self.pending = False
+            return page
+
+    return RecoveryTrialClient
 
 
 def stack_memory(base, top):
@@ -401,8 +427,9 @@ def study_tasks(tasks):
                       holes=1, inventory={'stone_bricks': 1, 'oak_planks': height},
                       prompt='石レンガを指定の位置 {holes} に1個置いてください。石レンガの土台は残してください。')
         result.append(target)
-        result.append(dict(target, id=target['id'] + '_saved', play_recovery=False))
-        result.append(dict(target, id=target['id'] + '_recovery', play_recovery=True))
+        result.append(dict(target, id=target['id'] + '_saved', play_recovery='off'))
+        result.append(dict(target, id=target['id'] + '_recovery', play_recovery='initial'))
+        result.append(dict(target, id=target['id'] + '_recall', play_recovery='trigger'))
         # P109 direct placements, lines 42/50/64 and 72/83/94.
         for label, lower, upper in [('wood', 'oak_planks', 'oak_stairs'), ('glass', 'glass', 'oak_planks')]:
             result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=stack_memory(lower, upper)))
