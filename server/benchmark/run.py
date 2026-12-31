@@ -99,12 +99,22 @@ def load_tasks(path=SUITE):
     return suite['tasks']
 
 
-def record_beam_state(task, result, state):
+def record_beam_state(task, result, state, trace=()):
     """Retain the in-budget observation separately. Late repairs cannot rescue a failure."""
     result['after_release'] = state
+    if task.get('beam_reuse'):
+        from .beam_reuse import reuse_evidence, reuse_progress
+        evidence = reuse_evidence(trace, result['fixture']['wall'])
+        result['reuse_evidence'] = evidence
+        # Late placement cannot earn in-budget credit.
+        result['progress'] = reuse_progress(result['final'], evidence)
+        if result['status'] == 'passed' and not (evidence['only_center'] and evidence['placed_after_pickup']):
+            result.update(status='failed', reason='reuse_unverified', outcome='not_achieved', objective_achieved=False)
+
     if result['status'] == 'passed' and not achieved(task, result['initial'], state):
+        released = dict(state, reuse_evidence=result.get('reuse_evidence', {}))
         result.update(status='failed', reason='beam_changed', outcome='not_achieved',
-                      objective_achieved=False, progress=inventory_progress(task, set(), result['initial'], state))
+                      objective_achieved=False, progress=inventory_progress(task, set(), result['initial'], released))
 
 
 def record_support_state(result, state, keep, *, remove=False):
@@ -137,7 +147,8 @@ def bind_fixture(task, fixture):
     feet = ', '.join(map(str, bases))
     top_y = max((cell[1] for cell in pillars), default=None)
     tops = ', '.join(str(cell) for cell in pillars if cell[1] == top_y) if task.get('existing_pillars') else ''
-    return dict(task, prompt=task['prompt'].format(holes=holes, feet=feet, tops=tops, cells=cells))
+    repair = fixture['wall']['repair'][0] if task.get('beam_reuse') else None
+    return dict(task, prompt=task['prompt'].format(holes=holes, feet=feet, tops=tops, cells=cells, repair=repair))
 
 
 def inference_server_info():
@@ -395,7 +406,7 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                     elif now-stable_at >= stable_seconds:
                         reason, passed = 'stopped_and_stayed', True
         elif pickup_finished and not done:
-            reason = 'pickup_not_verified'
+            reason = 'reuse_incomplete' if task.get('beam_reuse') else 'pickup_not_verified'
         elif collection_finished and not done:
             reason = 'collection_changed_wall' if not current['wall_intact'] else 'collection_mismatch'
         elif success_at is not None:
@@ -443,6 +454,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                 reason = 'placement_verified'
             elif passed and task.get('handoff') == 'give':
                 reason = 'delivery_verified'
+            elif passed and task.get('beam_reuse'):
+                reason = 'beam_reuse_verified'
             elif passed and task.get('beam_pickup'):
                 reason = 'beam_pickup_verified'
             elif passed and task.get('repair_wall'):
@@ -708,7 +721,7 @@ async def run(args, *, clock=time.monotonic):
                                     if task.get('beam_pickup'):
                                         count = await asyncio.to_thread(world.scalar, f'clear {world.player} minecraft:stone_bricks 0')
                                         state['inventory'] = {'stone_bricks': count}
-                                    record_beam_state(task, result, state)
+                                    record_beam_state(task, result, state, trace.events)
                                 finish = task.get('support_finish')
                                 if ('keep_support' in task or finish) and result.get('status') in ('passed', 'failed'):
                                     state = await asyncio.to_thread(world.inspect_support)

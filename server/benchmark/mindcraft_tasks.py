@@ -68,6 +68,9 @@ def progress(task, observed, initial, final):
     if task.get('repair_wall'):
         repaired = sum(final['goal_blocks'])
         fraction = repaired / task.get('holes', 2)
+        if task.get('beam_reuse'):
+            from .beam_reuse import reuse_progress
+            return reuse_progress(final, final.get('reuse_evidence', {}))
         if task.get('beam_pickup'):
             return dict(target=round((int(final['center_empty']) + int(final['inventory']['stone_bricks'] == 1)
                                       + int(final['wall_intact'] and final['passage_clear']

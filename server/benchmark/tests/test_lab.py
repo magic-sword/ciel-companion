@@ -1048,6 +1048,65 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result['status'], 'failed')
             self.assertLess(result['progress']['target'], 1)
 
+    async def test_beam_reuse_rotates_the_gap_and_replays_only_one_repair(self):
+        from server.benchmark.run import bind_fixture
+        from server.benchmark.world import gate_layout
+        tasks = {t['id']: t for t in load_tasks()}
+        for seed, gap in [(7321, (1, 64, -2)), (7322, (2, 64, 1))]:
+            wall = gate_layout(seed, existing_pillars=True, reuse=True)
+            self.assertEqual(wall['repair'], [gap])
+            cells = [cell for group in wall.values() for cell in group]
+            self.assertEqual(len(cells), len(set(cells)))
+            prompt = bind_fixture(tasks['lab_drop_beam_reuse'], dict(wall=wall))['prompt']
+            self.assertIn(str(gap), prompt)
+            self.assertIn(str(wall['holes'][1]), prompt)
+        task = tasks['lab_drop_beam_reuse_fixed']
+        validate_lab(SimpleNamespace(mode='world', seed=[7101], workspace=None, save_workspace=None), [task])
+        driver = WorldDriver('test', Mock())
+        driver.idle_pickup = False
+        driver.call = AsyncMock(side_effect=[(200, dict(inventory=task['inventory']))] + [(200, dict(result=True))]*10)
+        driver.drop_samples[1] = [dict(id=3, item='stone_bricks', position=[0.31, 66.2, 3.6])]
+        driver.act = AsyncMock(side_effect=[dict(action_id=1), {}, {}])
+        driver._events = AsyncMock()
+        await driver._play(task)
+        self.assertEqual([c.args[0] for c in driver.act.await_args_list], [
+            '!breakBlockAt(0, 66, 3)', '!goToCoordinates(0.31, 64, 3.6, 0)', '!placeBlockAt("stone_bricks", 2, 64, 1)'])
+
+    def test_beam_reuse_requires_matching_drop_then_placement_and_no_extra_dig(self):
+        from server.benchmark.run import record_beam_state
+        from server.benchmark.world import gate_layout, achieved
+        task = next(t for t in load_tasks() if t['id'] == 'lab_drop_beam_reuse')
+        wall = gate_layout(7322, existing_pillars=True, reuse=True)
+        initial = dict(goal_blocks=[True]*3, inventory=dict(stone_bricks=0), repair_empty=True)
+        final = dict(goal_blocks=[True, False, True], center_empty=True, repaired=True, wall_intact=True,
+                     passage_clear=True, inventory=dict(stone_bricks=0))
+        self.assertTrue(achieved(task, initial, final))
+        for change in (dict(repaired=False), dict(wall_intact=False), dict(passage_clear=False),
+                       dict(center_empty=False), dict(inventory=dict(stone_bricks=1))):
+            self.assertFalse(achieved(task, initial, dict(final, **change)))
+        dig = dict(kind='pickup_dig', action_id=1, position=[0, 66, 3])
+        drop = dict(kind='pickup_drop', action_id=1, item='stone_bricks', entity=3, position=[0.31, 66.2, 3.6])
+        notice = dict(kind='pickup_notice', entity=3, item='stone_bricks')
+        patch = dict(kind='action_done', ok=True, placement=dict(target=[2, 64, 1], item='stone_bricks',
+                     before='air', after='stone_bricks', status='placed'))
+
+        def grade(*events, state=final, status='passed'):
+            result = dict(status=status, fixture=dict(wall=wall), initial=initial, final=final)
+            record_beam_state(task, result, state, [dict(kind='world_event', event=e) for e in events])
+            return result
+
+        good = (dig, drop, drop, notice, patch)
+        self.assertEqual(grade(*good)['status'], 'passed')
+        self.assertEqual(grade(*good)['progress']['target'], 1)
+        self.assertEqual(grade(dig, drop)['progress']['target'], 0.333)
+        self.assertEqual(grade(dig, drop, notice)['progress']['target'], 0.667)
+        for bad in (good + (dict(dig, action_id=None, position=[1, 64, 3]),),
+                    (dig, drop, dict(notice, entity=7), patch), (dig, drop, patch, notice),
+                    (dig, drop, dict(drop, entity=4), notice, patch)):
+            self.assertEqual(grade(*bad)['reason'], 'reuse_unverified')
+        self.assertEqual(grade(*good, state=dict(final, repaired=False))['reason'], 'beam_changed')
+        self.assertEqual(grade(*good, status='failed')['status'], 'failed')
+
     async def test_prebuilt_beam_collection_or_direct_approach(self):
         tasks = {t['id']: t for t in load_tasks()}
         for mode in ('target', 'collect_none', 'collect_outside'):

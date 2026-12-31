@@ -791,6 +791,11 @@ def study_tasks(tasks):
                    prompt='門の梁の中央{cells[1]}だけを外して、その石レンガを1個拾ってください。'
                           '梁の両端と柱、土台は残してください。')
     result.append(recover)
+    reuse = dict(recover, id='lab_drop_beam_reuse', beam_reuse=True,
+                 prompt='門の梁の中央{cells[1]}だけを外し、その石レンガを拾って低い壁の穴{repair}を補修してください。'
+                        'ほかのブロックは掘らず、梁の両端、柱、土台、壁の両端と門の通路はそのまま残してください。')
+    result.extend([reuse, dict(reuse, id='lab_drop_beam_reuse_fixed', modes=['world'],
+                               prebuilt=True, pickup_distance=0)])
     result.append(dict(recover, id='lab_drop_beam_high', modes=['world'], pickup_distance=1, pickup_height=66))
     for distance in (0, 1, 2):
         result.append(dict(recover, id=f'lab_drop_beam_{distance}', modes=['world'], pickup_distance=distance))

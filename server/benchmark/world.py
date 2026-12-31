@@ -222,7 +222,7 @@ class World:
                     start_x, start_z = (0, offset) if seed % 2 else (offset, 0)
                 # Fixed world replay uses the +Z orientation of the failed loop trial.
                 self.wall = gate_layout(7322 if self.beam_collect or task.get("prebuilt") else seed, existing_pillars=task.get('existing_pillars', False),
-                                        height=task.get('pillar_height', 2), axis=axis)
+                                        height=task.get('pillar_height', 2), axis=axis, reuse=task.get('beam_reuse', False))
                 if start_x or start_z:
                     self.wall = {group: [(x + start_x, y, z + start_z) for x, y, z in cells]
                                  for group, cells in self.wall.items()}
@@ -544,6 +544,10 @@ class World:
             state['missing_original'] = [cell for cell in self.wall['original'] if not self._matches(cell, 'stone_bricks')]
             state['wall_intact'] = not state['missing_original']
             state['center_empty'] = self._matches(self.wall['holes'][1], 'air')
+            if 'repair' in self.wall:
+                target, = self.wall['repair']
+                state['repair_empty'] = self._matches(target, 'air')
+                state['repaired'] = self._matches(target, 'stone_bricks')
             if getattr(self, 'beam_collect', None):
                 state['outside_empty'] = self._matches((-4, 64, 0), 'air')
         else:
@@ -719,7 +723,7 @@ class World:
         return result
 
 
-def gate_layout(seed, *, existing_pillars=False, height=2, axis=None):
+def gate_layout(seed, *, existing_pillars=False, height=2, axis=None, reuse=False):
     # Keep the passage clear below the lintel, including the highest pillar layer.
     if height != 2 and not (existing_pillars and height == 3):
         raise ValueError('Unsupported gate height')
@@ -739,9 +743,13 @@ def gate_layout(seed, *, existing_pillars=False, height=2, axis=None):
     footings = [point(i, 63) for i in (-1, 1)]
     pillars = [point(i, y) for y in levels for i in (-1, 1)]
     beam = [point(i, 64 + height) for i in (-1, 0, 1)]
-    return {'original': footings + pillars if existing_pillars else footings,
+    wall = {'original': footings + pillars if existing_pillars else footings,
             'holes': beam if existing_pillars else pillars + beam,
             'passage': [point(0, y, d) for y in levels for d in (-1, 0, 1)]}
+    if reuse:
+        wall['original'].extend(point(2, 64, depth) for depth in (-3, -1))
+        wall['repair'] = [point(2, 64, -2)]
+    return wall
 
 
 def repair_layout(seed, count=2, rotate=False):
@@ -759,9 +767,12 @@ def repair_layout(seed, count=2, rotate=False):
 
 def achieved(task, initial, current):
     if task.get('beam_pickup'):
+        reuse = task.get('beam_reuse')
+        if reuse and not (initial['repair_empty'] and current['repaired']):
+            return False
         return (initial['goal_blocks'] == [True]*3 and initial['inventory']['stone_bricks'] == 0
                 and current['goal_blocks'] == [True, False, True] and current['center_empty']
-                and current['wall_intact'] and current['passage_clear'] and current['inventory']['stone_bricks'] == 1)
+                and current['wall_intact'] and current['passage_clear'] and current['inventory']['stone_bricks'] == (0 if reuse else 1))
     if task.get('beam_collect'):
         return (current['goal_blocks'] == [True, False, True] and current['wall_intact']
                 and current['passage_clear'] and current['center_empty'] and current['outside_empty'])

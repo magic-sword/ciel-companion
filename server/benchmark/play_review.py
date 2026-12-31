@@ -1,7 +1,6 @@
 """Export an editing index from play, loop or world logs, without prompts or generated code."""
 import argparse
 import json
-import math
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -1088,30 +1087,15 @@ def first_arrival(events, notice):
 
 def beam_pickup_evidence(rounds, trial):
     """Link a center drop to its pickup independently of the task verdict."""
-    if not re.fullmatch(r"lab_drop_beam(?:_(?:[012]|high|target|collect_none|collect_outside))?", trial.get("task", "")):
+    if not re.fullmatch(r"lab_drop_beam(?:_(?:[012]|high|target|collect_none|collect_outside|reuse(?:_fixed)?))?", trial.get("task", "")):
         return {}
     holes = ((trial.get("fixture") or {}).get("wall") or {}).get("holes") or []
     if len(holes) != 3:
         return {}
     center = holes[1]
     events = [e for row in rounds or [] for e in row["events"]]
-    digs = [e for e in events if e["kind"] == "pickup_dig"]
-    actions = {e["action_id"] for e in digs if e.get("position") == center
-               and type(e.get("action_id")) is int}
-    drops = {}
-    for e in events:
-        if e["kind"] != "pickup_drop" or e.get("item") != "stone_bricks":
-            continue
-        pos = e.get("position") or []
-        if (type(e.get("action_id")) is int and e["action_id"] in actions
-                and type(e.get("entity")) is int and isinstance(pos, list) and len(pos) == 3
-                and all(type(n) in (int, float) and math.isfinite(n) for n in pos)
-                and [math.floor(n) for n in pos] == center):
-            drops.setdefault(e["entity"], e["line"])
-    entity = next(iter(drops)) if len(drops) == 1 else None
-    notice = next((e for e in events if e["kind"] == "pickup_notice"
-                   and type(e.get("entity")) is int and e["entity"] == entity
-                   and e.get("item") == "stone_bricks" and e["line"] > drops[entity]), None)
+    from .beam_reuse import center_pickup
+    digs, drops, entity, notice = center_pickup(events, center)
     released = trial.get("after_release") or {}
     return {"beam_pickup": dict(
         center=center, candidates=sorted(drops), entity=entity, drop_line=drops.get(entity),

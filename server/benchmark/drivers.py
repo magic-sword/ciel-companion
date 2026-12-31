@@ -521,6 +521,8 @@ class WorldDriver:
             raise RuntimeError('Prebuilt beam requires idle pickup disabled')
         required.extend((x, 66, 3, 'stone_bricks' if prebuilt else 'air') for x in (-1, 0, 1))
         required.append((-4, 64, 0, 'stone_bricks' if task.get('beam_collect') == 'outside' else 'air'))
+        if task.get('beam_reuse'):
+            required.extend([(2, 64, 0, 'stone_bricks'), (2, 64, 1, 'air'), (2, 64, 2, 'stone_bricks')])
         for _ in range(30):
             status, seen = await self.call('GET', '/observe')
             if status == 200 and seen.get('inventory') == task['inventory']:
@@ -553,6 +555,8 @@ class WorldDriver:
             x, _, z = drops[0]['position']
             self.trace('pickup_target', entity=drops[0]['id'], position=drops[0]['position'])
             await self.act(f"!goToCoordinates({x}, 64, {z}, {task['pickup_distance']})")
+            if task.get('beam_reuse'):
+                await self.act('!placeBlockAt("stone_bricks", 2, 64, 1)')
             await self._events(250)
             self.completed_at = time.time()
             return

@@ -291,6 +291,7 @@ test('material view only shows visible cells on an opted-in session', async () =
 test('pickup diagnostics separate consecutive direct digs and sample before movement', async () => {
   const w = await setup({ run: async c => {
     if (c.breakAt) w.bot.emit('diggingCompleted', { position: new Vec3(...c.breakAt) });
+    else w.bot.emit('diggingCompleted', { position: new Vec3(1, 62, 1) });
     return { ok: true };
   } });
   try {
@@ -301,8 +302,8 @@ test('pickup diagnostics separate consecutive direct digs and sample before move
     const a = await act('breakBlockAt', [0, 62, 0]);
     const b = await act('breakBlockAt', [0, 62, 1]);
     await w.call('GET', '/observe');
-    await act('goToCoordinates', [0.5, 62, 1.5, 1]);
-    assert.deepEqual((await events(w, 'pickup_dig')).map(e => e.action_id), [a.json.action_id, b.json.action_id]);
+    const move = await act('goToCoordinates', [0.5, 62, 1.5, 1]);
+    assert.deepEqual((await events(w, 'pickup_dig')).map(e => e.action_id), [a.json.action_id, b.json.action_id, move.json.action_id]);
     const samples = await events(w, 'pickup_sample');
     const phases = id => samples.filter(e => e.action_id === id).map(e => e.phase);
     assert.deepEqual(phases(a.json.action_id), ['start', 'finish', 'before_action']);

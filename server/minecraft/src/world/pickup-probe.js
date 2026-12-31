@@ -37,8 +37,9 @@ export class PickupProbe {
     };
     bot.on('blockUpdate', this.placed);
     this.dug = block => {
-      if (!this.active || this.active.done) return;
-      this.events.push('pickup_dig', { action_id: this.active.id, position: position(block),
+      // Include pathfinding digs outside direct break/collection windows.
+      const action = this.active?.done ? this.active.nextId : this.active?.id;
+      this.events.push('pickup_dig', { action_id: action ?? null, position: position(block),
         plugin: bot.collectBlock?.targets ? !bot.collectBlock.targets.empty : null,
         held: bot.heldItem?.name ?? null, bot_position: position(bot.entity) });
     };
