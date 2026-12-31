@@ -198,6 +198,34 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         del seen['inventory']['birch_planks']
         self.assertIs(await client.observe(), seen)
 
+    def test_beam_release_requires_all_cells_and_does_not_rescue_late_repairs(self):
+        from server.benchmark.run import record_beam_state
+        from server.benchmark.world import gate_layout
+        tasks = {t['id']: t for t in load_tasks()}
+        bare = tasks['lab_beam_retain_bare']
+        pick = tasks['lab_beam_retain_pickaxe']
+        self.assertEqual(bare, dict(tasks['lab_beam_cells_empty_hand'], id=bare['id'], verify_beam=True))
+        self.assertEqual(pick, dict(bare, id=pick['id'], inventory=dict(bare['inventory'], wooden_pickaxe=1)))
+        world = World.__new__(World)
+        world.wall = gate_layout(7321, existing_pillars=True)
+        filled = set(world.wall['holes'] + world.wall['original'])
+        world._matches = lambda cell, name: name == ('stone_bricks' if cell in filled else 'air')
+        intact = world.inspect_wall()
+        late = dict(status='failed', reason='no_progress')
+        record_beam_state(bare, late, intact)
+        self.assertEqual(late['reason'], 'no_progress')
+        for cell in [None, world.wall['holes'][1], world.wall['original'][0], world.wall['passage'][0]]:
+            if cell:
+                filled.symmetric_difference_update([cell])
+            result = dict(status='passed', initial={}, final=intact, objective_achieved=True)
+            record_beam_state(pick, result, world.inspect_wall())
+            self.assertEqual(result['objective_achieved'], cell is None)
+            self.assertTrue(all(result['final']['goal_blocks']))
+            if cell:
+                self.assertEqual(result['reason'], 'beam_changed')
+                self.assertEqual(result['progress']['holes_filled'], sum(result['after_release']['goal_blocks']))
+                filled.symmetric_difference_update([cell])
+
     def test_support_retention_is_checked_after_release_without_rescuing_a_timeout(self):
         from server.benchmark.run import record_support_state
         tasks = {t['id']: t for t in load_tasks()}

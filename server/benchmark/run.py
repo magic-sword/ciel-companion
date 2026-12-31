@@ -99,6 +99,14 @@ def load_tasks(path=SUITE):
     return suite['tasks']
 
 
+def record_beam_state(task, result, state):
+    """Retain the in-budget observation separately. Late repairs cannot rescue a failure."""
+    result['after_release'] = state
+    if result['status'] == 'passed' and not achieved(task, result['initial'], state):
+        result.update(status='failed', reason='beam_changed', outcome='not_achieved',
+                      objective_achieved=False, progress=inventory_progress(task, set(), result['initial'], state))
+
+
 def record_support_state(result, state, keep, *, remove=False):
     """Post-release evidence can invalidate an achievement, never extend its deadline."""
     result['after_release'] = state
@@ -683,6 +691,8 @@ async def run(args, *, clock=time.monotonic):
                                 await asyncio.wait_for(driver.close(),10)
                                 await wait_body_released(args.url,timeout=10)
                                 safe_release = True
+                                if task.get('verify_beam') and result.get('status') in ('passed', 'failed'):
+                                    record_beam_state(task, result, await asyncio.to_thread(world.inspect_wall))
                                 finish = task.get('support_finish')
                                 if ('keep_support' in task or finish) and result.get('status') in ('passed', 'failed'):
                                     state = await asyncio.to_thread(world.inspect_support)

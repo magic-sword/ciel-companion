@@ -526,6 +526,11 @@ class World:
         x, y, z = cell
         return bool(self.scalar(f'execute if block {x} {y} {z} minecraft:{name}', success=True))
 
+    def inspect_wall(self):
+        return dict(goal_blocks=[self._matches(cell, 'stone_bricks') for cell in self.wall['holes']],
+                    passage_clear=all(self._matches(cell, 'air') for cell in self.wall['passage']),
+                    wall_intact=all(self._matches(cell, 'stone_bricks') for cell in self.wall['original']))
+
     def support_material(self):
         [target] = self.wall['holes']
         [base] = self.wall['original']
@@ -599,11 +604,9 @@ class World:
         if getattr(self, 'mobs', None):
             result['mobs'] = {name: self.scalar(f'execute if entity @e[type=minecraft:{name}]') for name in sorted(self.mobs)}
         if getattr(self, 'wall', None):
-            result['goal_blocks'] = [self._matches(cell, 'stone_bricks') for cell in self.wall['holes']]
+            result.update(self.inspect_wall())
             if getattr(self, 'station_probe', None) == 'move_place':
                 result['placement_cells'] = [list(cell) for cell in self.wall['holes']]
-            result['passage_clear'] = all(self._matches(cell, 'air') for cell in self.wall['passage'])
-            result['wall_intact'] = all(self._matches(cell, 'stone_bricks') for cell in self.wall['original'])
             if getattr(self, 'door_glass', None):
                 upper, window = self.door_glass
                 result['window_intact'] = self._matches(window, 'glass')
