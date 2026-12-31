@@ -61,6 +61,23 @@ class SupportPairs(unittest.TestCase):
             print(json.dumps(view), file=stream)
         self.assertIsNone(views()['recall'])
 
+    def test_untriggered_lookup_keeps_first_input_but_is_not_a_recall_pair(self):
+        for root, reason in ((self.a, 'not_triggered'), (self.b, 'insufficient_stock')):
+            path = root / 'report.json'
+            report = json.loads(path.read_text(encoding='utf8'))
+            report['trials'][0]['recovery_source'] = dict(reason=reason)
+            path.write_text(json.dumps(report), encoding='utf8')
+            trace = next(root.glob('*/trace.jsonl'))
+            first = trace.read_text(encoding='utf8').splitlines()[0] + '\n'
+            trace.write_text(first, encoding='utf8')
+        [pair] = compare([self.a, self.b])
+        self.assertTrue(pair['first_request_equal'])
+        self.assertEqual(pair['differences'], ['missing_evidence'])
+        self.assertEqual(pair['shown']['lookup'], 'not_triggered')
+        self.assertEqual(pair['withheld']['lookup'], 'insufficient_stock')
+        trace.write_text(first * 2, encoding='utf8')
+        self.assertIsNone(compare([self.a, self.b])[0]['first_request_equal'])
+
     def test_outcome_changes_are_not_input_differences(self):
         self.save('withheld', item='stone_bricks')
         [pair] = compare([self.a, self.b])

@@ -15,7 +15,7 @@ def digest(value):
 def view_comparison(arms, stage):
     views = []
     for mode in ('shown', 'withheld'):
-        matches = [r for r in arms[mode][2] if r.get('stage') == stage] if mode in arms else []
+        matches = [r for r in arms[mode]['views'] if r.get('stage') == stage] if mode in arms else []
         if len(matches) != 1 or not digest(matches[0].get('rendered')):
             return None
         views.append(matches[0])
@@ -86,21 +86,28 @@ def compare(roots):
             data, result = evidence(rows, mode == 'shown')
             views = [r for r in rows if r['kind'] == 'support_view']
             source = dict(trial.get('recovery_source') or {})
-            if (source.pop('reason', None) != mode or not digest(source.get('candidate_sha256'))
+            lookup = source.pop('reason', None)
+            if (lookup != mode or not digest(source.get('candidate_sha256'))
                     or trial.get('status') not in ('passed', 'failed')):
                 data = None
             if data is not None:
                 data.update(condition=condition(m), source=source,
                             **{k: trial[k] for k in ('workspace', 'fixture_sha256', 'fixture', 'initial', 'budget')})
-            arms[mode] = data, dict(result, reason=trial['reason'], seconds=trial.get('time_to_goal_seconds')), views
+            # A trial can finish without a support failure. Preserve the actual selection
+            # outcome and compare initial requests independently of any later lookup.
+            first = [r['sha256'].get('request') for r in rows if r['kind'] == 'first_decision_input']
+            result.update(lookup=lookup, reason=trial['reason'], seconds=trial.get('time_to_goal_seconds'))
+            arms[mode] = dict(data=data, result=result, views=views, first=first[0] if len(first) == 1 else None)
     pairs = []
     for (task, seed, repeat), arms in sorted(groups.items()):
-        left, right = (arms.get(k, (None,))[0] for k in ('shown', 'withheld'))
+        left, right = (arms.get(k, {}).get('data') for k in ('shown', 'withheld'))
+        first = [arms.get(k, {}).get('first') for k in ('shown', 'withheld')]
         differences = (['missing_evidence'] if left is None or right is None else
                        [k for k in left if left[k] != right[k]])
         pairs.append(dict(task=task, seed=seed, repeat=repeat, differences=differences,
                           observations={s: view_comparison(arms, s) for s in ('first', 'recall')},
-                          **{k: v[1] for k, v in arms.items()}))
+                          first_request_equal=first[0] == first[1] if all(map(digest, first)) else None,
+                          **{k: v['result'] for k, v in arms.items()}))
     return pairs
 
 
