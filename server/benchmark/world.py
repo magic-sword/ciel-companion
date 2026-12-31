@@ -336,9 +336,11 @@ class World:
                     raise RuntimeError('Missing tower access step')
         self.fixed_furnace = study and task.get('fixed_furnace', False)
         if self.fixed_furnace or self.station_probe in ('fuel', 'window'):
+            self.furnace_cell = (-4, 64, 2) if self.fixed_furnace and task.get('offset_furnace') else (2, 64, 0)
+            furnace_xyz = ' '.join(map(str, self.furnace_cell))
             state = '[lit=true]{lit_time_remaining:1400s,lit_total_time:1600s}' if task.get('furnace_heat') == 'hot' else ''
-            self._write('setblock 2 64 0 minecraft:furnace' + state)
-            if not self._matches((2, 64, 0), 'furnace'):
+            self._write(f'setblock {furnace_xyz} minecraft:furnace' + state)
+            if not self._matches(self.furnace_cell, 'furnace'):
                 raise RuntimeError('Missing empty furnace')
         self.furnace_probe = task.get('furnace_probe') if study and deep else None
         if self.furnace_probe == 'loaded':
@@ -440,10 +442,10 @@ class World:
         self._check_owner()
         if self.fixed_furnace and task.get('furnace_heat'):
             lit = task['furnace_heat'] == 'hot'
-            remaining = self.scalar('data get block 2 64 0 lit_time_remaining')
-            if (not self._matches((2, 64, 0), 'furnace[lit=' + str(lit).lower() + ']')
+            remaining = self.scalar(f'data get block {furnace_xyz} lit_time_remaining')
+            if (not self._matches(self.furnace_cell, 'furnace[lit=' + str(lit).lower() + ']')
                     or (remaining < 1000 if lit else remaining != 0)
-                    or self.scalar('data get block 2 64 0 Items')):
+                    or self.scalar(f'data get block {furnace_xyz} Items')):
                 raise RuntimeError(f'Unexpected furnace fixture, remaining ticks: {remaining}')
         owner = 'target' if self.navigation else 'spectator' if self.owner_online else 'offline'
         return {'owner': 'recipient' if self.recipient else owner,
@@ -457,7 +459,7 @@ class World:
                 **({'ores': [[name, x, 63, z] for name, x, z in ores]} if ores else {}),
                 **({'underground_checked': [-63, 59], 'workshop': self.workshop,
                     'restored_air': self.restored_air, 'removed_items': self.removed_items} if study else {}),
-                **({'furnace_ticks': remaining} if self.fixed_furnace and task.get('furnace_heat') else {}),
+                **({'furnace_ticks': remaining, 'furnace_cell': self.furnace_cell} if self.fixed_furnace and task.get('furnace_heat') else {}),
                 **({'play_tables': PLAY_TABLES} if task.get('play_tables') else {}),
                 **({'wall': self.wall} if self.wall else {}),
                 **({'farm': self.farm} if self.farm else {}),
@@ -598,7 +600,7 @@ class World:
             result['table_intact'] = self._matches(PLAY_TABLES[0], 'crafting_table')
             result['beside_table'] = self._matches((2, 64, 1), 'oak_planks')
         elif getattr(self, 'fixed_furnace', False) or getattr(self, 'station_probe', None) in ('fuel', 'window'):
-            result['fixed_furnace'] = self._matches((2, 64, 0), 'furnace')
+            result['fixed_furnace'] = self._matches(self.furnace_cell, 'furnace')
             if self.station_probe == 'window':
                 result['smelting'] = bool(self.scalar(
                     'execute if data block 2 64 0 Items[{Slot:0b,id:"minecraft:cobblestone"}]', success=True))

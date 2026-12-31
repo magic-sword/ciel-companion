@@ -36,6 +36,26 @@ def tower_replay():
             + layer(plank, 71) + layer(stair, 72) + layer(plank, 73)[:3])
 
 
+def furnace_view_tasks():
+    # Measure the gain of three over one held item. Keep previous glass task IDs.
+    glass = dict(modes=['loop'], forest='none', fixed_furnace=True, furnace_heat='hot',
+                 inventory={'glass': 1, 'sand': 3}, milestones=['sand', 'coal', 'oak_log', 'oak_planks'],
+                 item='glass', count=3, budget={'seconds': 90}, prompt='手持ちのガラスを合計4個にしてください。')
+    iron = dict(glass, inventory={'iron_ingot': 1, 'raw_iron': 3}, milestones=['raw_iron', 'coal', 'oak_log', 'oak_planks'],
+                item='iron_ingot', prompt='手持ちの鉄インゴットを合計4個にしてください。')
+    views = {'_plain': None, '': 'furnace-position', '_view': 'furnace-light'}
+    for layout, heat_task, order in [
+        ('hot', glass, ('_plain', '', '_view')),
+        ('iron_far', dict(iron, offset_furnace=True), ('_view', '_plain', '')),
+        ('iron', iron, ('', '_view', '_plain')),
+        ('glass_far', dict(glass, offset_furnace=True), ('_view', '', '_plain')),
+        ('cold', dict(glass, furnace_heat='cold'), ('_view', '')),
+        ('wood', dict(glass, furnace_heat='cold', forest='near'), ('_view', '')),
+    ]:
+        for suffix in order:
+            yield dict(heat_task, id='lab_heat_' + layout + suffix, diagnostics=views[suffix])
+
+
 def study_tasks(tasks):
     base = {task['id']: task for task in tasks}
     meadow = dict(base['play_meadow'], id='lab_meadow')
@@ -79,16 +99,7 @@ def study_tasks(tasks):
         result.append(dict(id='lab_station_' + case, modes=['world'], station_probe=case,
                            play_tables=True, forest='none', inventory=inv, milestones=list(dict(inv, cobblestone=1)),
                            item='cobblestone', count=1, budget={'seconds': 60}, prompt=''))
-    # One glass is already held. The inventory objective measures the three additional pieces.
-    for layout, view in [('hot', False), ('cold', True), ('wood', True),
-                         ('cold', False), ('wood', False), ('hot', True)]:
-        result.append(dict(id='lab_heat_' + layout + ('_view' if view else ''), modes=['loop'],
-                           forest='near' if layout == 'wood' else 'none', fixed_furnace=True,
-                           furnace_heat='hot' if layout == 'hot' else 'cold',
-                           diagnostics='furnace-light' if view else 'furnace-position',
-                           inventory={'glass': 1, 'sand': 3}, milestones=['sand', 'coal', 'oak_log', 'oak_planks'],
-                           item='glass', count=3, budget={'seconds': 90},
-                           prompt='手持ちのガラスを合計4個にしてください。'))
+    result.extend(furnace_view_tasks())
     result.append(dict(id='lab_station_heat', modes=['world'], station_probe='heat', fixed_furnace=True,
                        play_tables=True, forest='none', inventory={'sand': 4, 'coal': 1},
                        milestones=['sand', 'coal'], item='glass', count=4, budget={'seconds': 90}, prompt=''))

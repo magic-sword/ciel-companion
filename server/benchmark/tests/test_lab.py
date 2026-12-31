@@ -673,6 +673,23 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                 for n in (1, 3, 4):
                     self.assertEqual(achieved(task, base, dict(inventory=dict(glass=n))), n == 4)
 
+    def test_hot_materials_compare_each_view_at_both_distances(self):
+        from server.benchmark.world import achieved
+        tasks = {t['id']: t for t in load_tasks()}
+        for label, item, source in [('hot', 'glass', 'sand'), ('iron', 'iron_ingot', 'raw_iron')]:
+            base = tasks['lab_heat_' + label]
+            self.assertEqual(base['inventory'], {item: 1, source: 3})
+            for far in (False, True):
+                layout = ('glass_far' if label == 'hot' else 'iron_far') if far else label
+                for suffix, mode in [('_plain', None), ('', 'furnace-position'), ('_view', 'furnace-light')]:
+                    name = 'lab_heat_' + layout + suffix
+                    expected = dict(base, id=name, diagnostics=mode)
+                    if far:
+                        expected['offset_furnace'] = True
+                    self.assertEqual(tasks[name], expected)
+                    for count in (3, 4):
+                        self.assertEqual(achieved(tasks[name], base, dict(inventory={item: count})), count == 4)
+
     def test_fuel_recovery_adds_only_nearby_trees_to_cold_layout(self):
         tasks = {t['id']: t for t in load_tasks()}
         for suffix in ('', '_view'):
