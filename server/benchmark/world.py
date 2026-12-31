@@ -199,7 +199,7 @@ class World:
                 self.wall = dict(original=[(x, 63, z)], holes=[(x, 64 + task['rise'], z)], passage=[])
             elif task.get('gate'):
                 self.wall = gate_layout(seed, existing_pillars=task.get('existing_pillars', False),
-                                        height=task.get('pillar_height', 2))
+                                        height=task.get('pillar_height', 2), axis=task.get('gate_axis'))
             else:
                 self.wall = repair_layout(seed, task.get('holes', 2), task.get('rotate_wall', False))
         self.farm = None
@@ -670,20 +670,29 @@ class World:
         return result
 
 
-def gate_layout(seed, *, existing_pillars=False, height=2):
+def gate_layout(seed, *, existing_pillars=False, height=2, axis=None):
     # Keep the passage clear below the lintel, including the highest pillar layer.
     if height != 2 and not (existing_pillars and height == 3):
         raise ValueError('Unsupported gate height')
+    if axis not in (None, 'x', 'z'):
+        raise ValueError('Unsupported gate axis')
     levels = range(64, 64 + height)
-    def point(offset, y, depth=3):
-        return (depth, y, -offset) if seed % 2 else (offset, y, depth)
+    cx, cz = (3, 0) if seed % 2 else (0, 3)
+
+    def point(offset, y, depth=0):
+        # Vary the pillar axis around a fixed center. Preserve legacy ordering by default.
+        if axis == 'x':
+            return (cx + offset, y, cz + depth)
+        if axis == 'z':
+            return (cx + depth, y, cz + offset)
+        return (cx + depth, y, -offset) if seed % 2 else (offset, y, cz + depth)
 
     footings = [point(i, 63) for i in (-1, 1)]
     pillars = [point(i, y) for y in levels for i in (-1, 1)]
     beam = [point(i, 64 + height) for i in (-1, 0, 1)]
     return {'original': footings + pillars if existing_pillars else footings,
             'holes': beam if existing_pillars else pillars + beam,
-            'passage': [point(0, y, z) for y in levels for z in (2, 3, 4)]}
+            'passage': [point(0, y, d) for y in levels for d in (-1, 0, 1)]}
 
 
 def repair_layout(seed, count=2, rotate=False):

@@ -687,6 +687,9 @@ def study_tasks(tasks):
                 prompt='石レンガの門を完成させてください。高さ2の柱は2本とも建っていて、下端は{feet}です。'
                        '両方の柱の上を幅3の梁でつないでください。中央の通路は空け、柱と土台は残してください。')
     result.append(beam)
+    for axis in ('x', 'z'):
+        for order in ('asc', 'desc'):
+            result.append(dict(beam, id=f'lab_beam_{axis}_{order}', gate_axis=axis, reverse_feet=order == 'desc'))
     for original in (next(t for t in result if t['id'] == 'lab_gate'), beam):
         result.append(dict(original, id=original['id'] + '_described', describe_beam='scope'))
         result.append(dict(original, id=original['id'] + '_previous', describe_beam='previous'))

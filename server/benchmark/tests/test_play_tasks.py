@@ -398,6 +398,28 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(progress(gate, set(), initial, state)['target'], 1)
                 self.blocks[cell] = old
 
+    def test_beam_axis_rotates_passage_and_prompt_order_only_reverses_feet(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        for seed, cx, cz in [(7319, 3, 0), (7320, 0, 3)]:
+            for axis, dx, dz in [('x', 1, 0), ('z', 0, 1)]:
+                layouts = []
+                for order in ('asc', 'desc'):
+                    self.blocks.clear()
+                    task = tasks[f'lab_beam_{axis}_{order}']
+                    fixture = self.world.reset(dict(task, id='test'), seed)
+                    wall = fixture['wall']
+                    layouts.append(wall)
+                    self.assertEqual(wall['holes'], [(cx + i*dx, 66, cz + i*dz) for i in (-1, 0, 1)])
+                    self.assertEqual(wall['passage'], [(cx + i*dz, y, cz + i*dx)
+                                                       for y in (64, 65) for i in (-1, 0, 1)])
+                    bases = [(cx + i*dx, 64, cz + i*dz) for i in (-1, 1)]
+                    self.assertEqual(wall['original'][2:4], bases)
+                    if order == 'desc':
+                        bases.reverse()
+                    prompt = tasks['lab_gate_beam']['prompt'].format(feet=', '.join(map(str, bases)))
+                    self.assertEqual(bind_fixture(task, fixture)['prompt'], prompt)
+                self.assertEqual(*layouts)
+
     def test_beam_supplies_change_only_inventory_and_pillars_are_protected(self):
         tasks = {t['id']: t for t in load_tasks()}
         task, spare = tasks['lab_gate_beam'], tasks['lab_gate_beam_spare']
