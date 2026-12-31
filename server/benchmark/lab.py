@@ -796,6 +796,7 @@ def study_tasks(tasks):
                         'ほかのブロックは掘らず、梁の両端、柱、土台、壁の両端と門の通路はそのまま残してください。')
     result.extend([reuse, dict(reuse, id='lab_drop_beam_reuse_fixed', modes=['world'],
                                prebuilt=True, pickup_distance=0)])
+    result.append(dict(reuse, id='lab_drop_beam_reuse_route', modes=['world'], pickup_distance=1, pickup_height=66))
     result.append(dict(recover, id='lab_drop_beam_high', modes=['world'], pickup_distance=1, pickup_height=66))
     for distance in (0, 1, 2):
         result.append(dict(recover, id=f'lab_drop_beam_{distance}', modes=['world'], pickup_distance=distance))

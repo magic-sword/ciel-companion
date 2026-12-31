@@ -1072,6 +1072,18 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([c.args[0] for c in driver.act.await_args_list], [
             '!breakBlockAt(0, 66, 3)', '!goToCoordinates(0.31, 64, 3.6, 0)', '!placeBlockAt("stone_bricks", 2, 64, 1)'])
 
+    async def test_beam_reuse_route_replays_the_unreachable_waypoint(self):
+        task = next(t for t in load_tasks() if t['id'] == 'lab_drop_beam_reuse_route')
+        validate_lab(SimpleNamespace(mode='world', seed=[7101], workspace=None, save_workspace=None), [task])
+        driver = WorldDriver('test', Mock())
+        driver.idle_pickup = False
+        driver.call = AsyncMock(side_effect=[(200, dict(inventory=task['inventory'])), (200, dict(result=True))])
+        driver.act = AsyncMock()
+        driver._events = AsyncMock()
+        await driver._play(task)
+        self.assertEqual([c.args[0] for c in driver.act.await_args_list], [
+            '!breakBlockAt(3, 66, 0)', '!goToCoordinates(3, 66, 0, 1)', '!placeBlockAt("stone_bricks", 1, 64, -2)'])
+
     def test_beam_reuse_requires_matching_drop_then_placement_and_no_extra_dig(self):
         from server.benchmark.run import record_beam_state
         from server.benchmark.world import gate_layout, achieved
