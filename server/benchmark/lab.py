@@ -786,6 +786,9 @@ def study_tasks(tasks):
     pick = dict(retain, id='lab_beam_retain_pickaxe', inventory=dict(retain['inventory'], wooden_pickaxe=1))
     result.extend([retain, pick, dict(pick, id='lab_beam_below_pickaxe',
                                      prompt=pick['prompt'].replace('中央の通路', '梁の下の通路'))])
+    for supply in ('none', 'outside'):
+        result.append(dict(pick, id='lab_beam_collect_' + supply, modes=['world'], diagnostics='pickup',
+                           beam_collect=supply))
     result.append(dict(planks, id='lab_beam_center_empty_hand', empty_hand=True,
                        prompt='中央が{cells[1]}になる幅3マスの石レンガの梁で、2本の柱の上をつないでください。'
                               '高さ2の柱の下端は{feet}です。中央の通路は空け、柱と土台は残してください。'))
@@ -862,7 +865,7 @@ def study_tasks(tasks):
 
 
 def scripted_lab_task(task):
-    flags = ('view_probe', 'station_probe', 'drop_action', 'break_probe', 'collect_block', 'production_reuse', 'furnace_probe', 'craft_results', 'surface_exit', 'recipe_query')
+    flags = ('beam_collect', 'view_probe', 'station_probe', 'drop_action', 'break_probe', 'collect_block', 'production_reuse', 'furnace_probe', 'craft_results', 'surface_exit', 'recipe_query')
     return task['id'].startswith('lab_') and any(task.get(key) for key in flags)
 
 

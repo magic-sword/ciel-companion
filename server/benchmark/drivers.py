@@ -491,6 +491,33 @@ class WorldDriver:
             await self.act('!goToCoordinates(-4, 64, 0, 0)')
         self.outcome = 'door_attempted'
 
+    async def _beam_collect(self, task):
+        # Replay only the recorded commands. No protected coordinates go to the body.
+        for _ in range(30):
+            status, seen = await self.call('GET', '/observe')
+            if status == 200 and seen.get('inventory') == task['inventory']:
+                break
+            await asyncio.sleep(0.1)
+        else:
+            raise RuntimeError('Missing beam supplies')
+        for x in (-1, 1, 0):
+            event = await self.act(f'!placeBlockAt("stone_bricks", {x}, 66, 3)')
+            block = event.get('placement') or {}
+            if (block.get('status') != 'placed' or block.get('target') != [x, 66, 3]
+                    or block.get('before') != 'air' or block.get('after') != 'stone_bricks'):
+                raise RuntimeError('Beam placement not confirmed')
+        await self.act('!breakBlockAt(0, 66, 3)')
+        status, air = await self.call('POST', '/check', {'predicate': 'block_at',
+                                      'args': dict(x=0, y=66, z=3, name='air')})
+        if status != 200 or air.get('result') is not True:
+            raise RuntimeError('Beam center not removed')
+        event = await self.act('!collectBlocks("stone_bricks", 1)')
+        report = event.get('collection') or {}
+        self.outcome = 'collection_finished' if (report.get('block') == 'stone_bricks'
+            and (report.get('reported') == 1 if task['beam_collect'] == 'outside'
+                 else report.get('reason') == 'no_nearby_block')) else 'unexpected_collection'
+        self.completed_at = time.time()
+
     async def _move_place(self, task):
         z, distance = task['destination_z'], task['closeness']
         move = await self.act(f'!goToCoordinates(0, 64, {z}, {distance})')
@@ -631,6 +658,8 @@ class WorldDriver:
             raise ValueError(f'Unknown station probe: {case}')
 
     async def _play(self, task):
+        if task.get('beam_collect'):
+            return await self._beam_collect(task)
         if task.get('view_probe'):
             # Scripted world layout 7101. Measure the cursor independently of construction.
             from .world import gate_layout

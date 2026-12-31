@@ -190,6 +190,7 @@ class World:
         self.wall = None
         start_x = start_z = 0
         self.door_glass = None
+        self.beam_collect = task.get('beam_collect')
         self.track_support = bool(task.get('support_finish'))
         if task.get('station_probe') == 'move_place':
             z = task['destination_z']
@@ -218,7 +219,8 @@ class World:
                     offset = task['gate_offset']
                     axis = 'z' if seed % 2 else 'x'
                     start_x, start_z = (0, offset) if seed % 2 else (offset, 0)
-                self.wall = gate_layout(seed, existing_pillars=task.get('existing_pillars', False),
+                # Fixed world replay uses the +Z orientation of the failed loop trial.
+                self.wall = gate_layout(7322 if self.beam_collect else seed, existing_pillars=task.get('existing_pillars', False),
                                         height=task.get('pillar_height', 2), axis=axis)
                 if start_x or start_z:
                     self.wall = {group: [(x + start_x, y, z + start_z) for x, y, z in cells]
@@ -400,6 +402,10 @@ class World:
         route = build_route(self, task) if study and task.get('first_target') else None
         if study:
             self.removed_items = clear_loose_items(self)
+        if self.beam_collect == 'outside':
+            self._write('setblock -4 64 0 minecraft:stone_bricks')
+            if not self._matches((-4, 64, 0), 'stone_bricks'):
+                raise RuntimeError('Missing spare brick')
         self._supply(task)
         self.iron_probe = study and task.get('collect_block') == 'iron_ore'
         landing = None
@@ -527,9 +533,16 @@ class World:
         return bool(self.scalar(f'execute if block {x} {y} {z} minecraft:{name}', success=True))
 
     def inspect_wall(self):
-        return dict(goal_blocks=[self._matches(cell, 'stone_bricks') for cell in self.wall['holes']],
-                    passage_clear=all(self._matches(cell, 'air') for cell in self.wall['passage']),
-                    wall_intact=all(self._matches(cell, 'stone_bricks') for cell in self.wall['original']))
+        state = dict(goal_blocks=[self._matches(cell, 'stone_bricks') for cell in self.wall['holes']],
+                     passage_clear=all(self._matches(cell, 'air') for cell in self.wall['passage']))
+        if getattr(self, 'beam_collect', None):
+            state['missing_original'] = [cell for cell in self.wall['original'] if not self._matches(cell, 'stone_bricks')]
+            state['wall_intact'] = not state['missing_original']
+            state['center_empty'] = self._matches(self.wall['holes'][1], 'air')
+            state['outside_empty'] = self._matches((-4, 64, 0), 'air')
+        else:
+            state['wall_intact'] = all(self._matches(cell, 'stone_bricks') for cell in self.wall['original'])
+        return state
 
     def support_material(self):
         [target] = self.wall['holes']
@@ -739,6 +752,9 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('beam_collect'):
+        return (current['goal_blocks'] == [True, False, True] and current['wall_intact']
+                and current['passage_clear'] and current['center_empty'] and current['outside_empty'])
     if task.get('station_probe') == 'move_place':
         sample = current.get('move_placement') or {}
         cells = current['placement_cells']

@@ -1013,6 +1013,39 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([e['matches'] for e in probes], [True, False, False, False])
             self.assertTrue(all(e['hit_expected'] for e in probes))
 
+    async def test_beam_collect_replays_commands_and_checks_actual_damage(self):
+        from server.benchmark.world import gate_layout, achieved
+        tasks = {t['id']: t for t in load_tasks()}
+        commands = []
+        for supply in ('none', 'outside'):
+            task = tasks['lab_beam_collect_' + supply]
+            validate_lab(SimpleNamespace(mode='world', seed=[7101], workspace=None, save_workspace=None), [task])
+            driver = WorldDriver('test', Mock())
+            driver.call = AsyncMock(side_effect=[(200, dict(inventory=task['inventory'])), (200, dict(result=True))])
+            reports = [dict(placement=dict(item='stone_bricks', target=[x, 66, 3], before='air',
+                                           after='stone_bricks', status='placed')) for x in (-1, 1, 0)]
+            collection = dict(block='stone_bricks', reported=1) if supply == 'outside' else dict(
+                block='stone_bricks', reason='no_nearby_block')
+            driver.act = AsyncMock(side_effect=[*reports, {}, dict(collection=collection)])
+            await driver._play(task)
+            self.assertEqual(driver.outcome, 'collection_finished')
+            commands.append([c.args[0] for c in driver.act.await_args_list])
+            world = World.__new__(World)
+            world.wall = gate_layout(7322, existing_pillars=True)
+            world.beam_collect = supply
+            blocks = set(world.wall['original'] + world.wall['holes'][::2])
+            world._matches = lambda pos, name: name == ('stone_bricks' if pos in blocks else 'air')
+            self.assertTrue(achieved(task, {}, world.inspect_wall()))
+            blocks.add((-4, 64, 0))
+            self.assertFalse(achieved(task, {}, world.inspect_wall()))
+            blocks.remove((-4, 64, 0))
+            blocks.remove((1, 64, 3))
+            damaged = world.inspect_wall()
+            self.assertFalse(achieved(task, {}, damaged))
+            self.assertEqual(damaged['missing_original'], [(1, 64, 3)])
+        self.assertEqual(*commands)
+        self.assertEqual(commands[0][-2:], ['!breakBlockAt(0, 66, 3)', '!collectBlocks("stone_bricks", 1)'])
+
     async def test_view_probe_requires_cursor_output_and_keeps_build_commands_identical(self):
         tasks = {t['id']: t for t in load_tasks()}
         control, center = tasks['lab_view_original'], tasks['lab_view_center']

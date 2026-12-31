@@ -68,6 +68,9 @@ def progress(task, observed, initial, final):
     if task.get('repair_wall'):
         repaired = sum(final['goal_blocks'])
         fraction = repaired / task.get('holes', 2)
+        if task.get('beam_collect'):
+            fraction = (int(final['goal_blocks'] == [True, False, True] and final['center_empty'])
+                        + int(final['wall_intact'] and final['passage_clear']) + int(final['outside_empty'])) / 3
         if task.get('support_finish'):
             from .world import achieved
             fraction = (int(bool(final.get('supported_placement'))) + int(achieved(task, initial, final))) / 2

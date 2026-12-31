@@ -282,6 +282,7 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         replay = task.get('station_probe') == 'replay'
         tower = replay or task.get('station_probe') in TOWER_CASES
         attempted = tower and driver.outcome == 'tower_attempted'
+        collection_finished = task.get('beam_collect') and driver.completed_at is not None
         current = await asyncio.to_thread(world.snapshot, task_items(task))
         if task.get('station_probe') == 'window':
             inv = current['inventory']
@@ -338,6 +339,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         data = metrics(trace.execution())
         goal = driver.goal_state.get('task') or {}
         done = achieved(task, initial, current)
+        if task.get('beam_collect'):
+            done = done and collection_finished and driver.outcome == 'collection_finished'
         if task.get('surface_exit'):
             done = done and driver.outcome == 'surface_done'
         if task.get('station_probe') in ('torch_support', 'detour', 'exposed', 'buried'):
@@ -388,6 +391,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                         reason = 'resumed_after_stop'
                     elif now-stable_at >= stable_seconds:
                         reason, passed = 'stopped_and_stayed', True
+        elif collection_finished and not done:
+            reason = 'collection_changed_wall' if not current['wall_intact'] else 'collection_mismatch'
         elif success_at is not None:
             if now-success_at >= report_grace or getattr(driver,'report_complete',lambda after:False)(success_wall):
                 reason, passed = 'inventory_verified', True
