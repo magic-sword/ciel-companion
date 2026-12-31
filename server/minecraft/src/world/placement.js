@@ -119,6 +119,34 @@ function reservePost(bot, cap, item, excluded) {
   }
 }
 
+// Two exposed ends on a continuous footing can be a wall awaiting repair.
+// Consider only the same material as the loose drop, within observation range.
+function reserveWallEnds(bot, item, excluded) {
+  const id = bot.registry?.blocksByName?.[item]?.id;
+  if (!Number.isInteger(id) || !bot.findBlocks) return;
+  const candidates = bot.findBlocks({ matching: id, maxDistance: 8, count: 64 });
+  const open = p => bot.blockAt(p)?.name === 'air';
+  const supported = p => bot.blockAt(p.offset(0, -1, 0))?.boundingBox === 'block';
+  const ends = new Map();
+  for (const p of candidates) {
+    if (open(p.offset(0, 1, 0)) && supported(p)) ends.set(p.toString(), p);
+  }
+  for (const p of ends.values()) {
+    for (const [dx, dz] of [[1, 0], [0, 1]]) {
+      const other = ends.get(p.offset(2 * dx, 0, 2 * dz).toString());
+      if (!other) continue;
+      const gap = p.offset(dx, 0, dz);
+      if (!open(gap) || !supported(gap)) continue;
+      const exposed = pos => open(pos.offset(dz, 0, dx)) && open(pos.offset(-dz, 0, -dx));
+      if (!exposed(p) || !exposed(other)) continue;
+      for (const end of [p, other]) {
+        const cell = [end.x, end.y, end.z];
+        excluded.set(cell.join(','), cell);
+      }
+    }
+  }
+}
+
 // Track confirmed placements and the latest direct removal. Mindcraft checks
 // reserved boxes when choosing collection targets, not for explicit edits.
 export class PlacedBlocks {
@@ -174,6 +202,7 @@ export class PlacedBlocks {
     const bot = this.bot;
     const item = droppedItem(drop)?.name;
     if (!sources.includes(item)) return;
+    reserveWallEnds(bot, item, excluded);
     for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
       const cap = center.offset(dx, 0, dz);
       if (bot.blockAt(cap)?.name !== item) continue;

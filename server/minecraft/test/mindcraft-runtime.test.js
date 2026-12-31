@@ -465,6 +465,45 @@ test('loose material from a direct edit temporarily protects adjacent supported 
   assert.equal(built.reserve(name), undefined);
 });
 
+test('loose matching material protects exposed wall ends across a supported gap, leaving isolated supply', () => {
+  for (const [dx, dz] of [[0, 1], [1, 0]]) {
+    const name = 'oak_planks';
+    const drop = { id: 42, position: new Vec3(0.3, 64, 3.7), getDroppedItem: () => ({ name }) };
+    const middle = new Vec3(-2, 64, -2);
+    const a = middle.offset(dx, 0, dz), b = middle.offset(-dx, 0, -dz);
+    const spare = new Vec3(4, 64, 0);
+    const cells = new Map([a, b, spare].map(p => [p.toString(), name]));
+    const bot = Object.assign(new EventEmitter(), {
+      entity: { position: new Vec3(0.5, 64, 0.5) }, entities: { 42: drop },
+      registry: { blocksByName: { [name]: { id: 23 } } },
+      findBlocks: options => {
+        assert.equal(options.matching, 23);
+        return [a, b, spare];
+      },
+      blockAt: p => {
+        const block = cells.get(p.toString()) ?? (p.y === 63 ? 'stone' : 'air');
+        return { name: block, position: p, boundingBox: block === 'air' ? 'empty' : 'block' };
+      }
+    });
+    const built = new PlacedBlocks(bot);
+    assert.equal(built.reserve(name), undefined);
+    built.rememberRemoval([0, 66, 3], drop);
+    assert.equal(built.reserve('stone_bricks'), undefined);
+    const held = built.reserve(name);
+    assert.equal(held.count, 2);
+    assert.deepEqual(bot.reserved.map(box => box.min), [b, a].map(p => [p.x, p.y, p.z]));
+    held.release();
+    for (const [p, block] of [[middle, 'stone'], [middle.offset(0, -1, 0), 'air'],
+      [b.offset(0, 1, 0), 'stone'], [a.offset(dz, 0, dx), 'stone']]) {
+      cells.set(p.toString(), block);
+      assert.equal(built.reserve(name), undefined);
+      cells.delete(p.toString());
+    }
+    delete bot.entities[42];
+    assert.equal(built.reserve(name), undefined);
+  }
+});
+
 test('collection protects an existing post and one footing only while its placed cap survives', () => {
   const cells = new Map();
   const bot = Object.assign(new EventEmitter(), {
