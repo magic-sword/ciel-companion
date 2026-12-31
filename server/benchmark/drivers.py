@@ -988,13 +988,18 @@ class LoopDriver:
         self.exclude = list(exclude)
         self.loop = self.task = None
         self.pending = []
+        self.turn_times = []
         self.commands = {}
         self.stop_asked = None
         self.outcome = None
 
     def record(self, kind, **data):
         now = time.time()
+        # _decide waits for the previous stream before making another request.
+        if self.turn_times and kind in ('model_do', 'decision', 'model_response', 'say'):
+            self.turn_times[-1][kind] = now
         if kind == 'model_request':
+            self.turn_times.append({'model_request': now})
             self.request_summaries = self.action_summaries.visible(self.loop)
             # Pending agent events can be flushed after the decision. Bind evidence here instead.
             self.pending.append({'t': now, 'kind': 'model_request', **data})
@@ -1266,6 +1271,15 @@ class LoopDriver:
 
     def failure_reason(self):
         return self.outcome if self.outcome in ('step_budget', 'placement_mismatch') else None
+
+    def record_cutoff(self):
+        # Snapshot before cancellation. Do not flush events or change the grader's inputs.
+        end = self.loop.last_end
+        rest = self.loop._rest
+        self.trace('loop_cutoff', turns=[t.copy() for t in self.turn_times],
+                   pending=[dict(kind=e['kind'], at=e['t']) for e in self.pending],
+                   rest_pending=None if rest is None else not rest.done(),
+                   end_at=end[0] if end else None, outcome=end[1] if end else None)
 
     def report_complete(self, after):
         end = self.loop.last_end if self.loop else None

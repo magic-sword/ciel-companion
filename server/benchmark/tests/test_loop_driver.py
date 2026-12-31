@@ -62,6 +62,33 @@ class LoopDriverTests(unittest.TestCase):
         done = [e for e in trace if e['kind'] == 'game_task_result']
         self.assertEqual(done[0]['title'], '!collectBlocks("oak_log", 8)')
 
+    def test_cutoff_distinguishes_stream_from_unpolled_reply_without_consuming_it(self):
+        trace = Trace()
+        driver = LoopDriver('', trace)
+        driver.loop = SimpleNamespace(history=[], last_end=None, _rest=SimpleNamespace(done=lambda: False))
+        driver.record('model_request')
+        driver.events()
+        driver.record('model_do', seconds=1)
+        driver.record('decision', do={'kind': 'end', 'outcome': 'done'})
+        driver.record_cutoff()
+        first = trace[-1]
+        self.assertTrue(first['rest_pending'])
+        self.assertIsNone(first['end_at'])
+        self.assertEqual(first['pending'], [])
+        driver.record('model_response', seconds=2)
+        driver.record('say', text='private')
+        driver.loop._rest = SimpleNamespace(done=lambda: True)
+        driver.loop.last_end = (time.time(), 'done')
+        driver.record_cutoff()
+        last = trace[-1]
+        self.assertNotIn('model_response', first['turns'][0])
+        self.assertFalse(last['rest_pending'])
+        self.assertEqual(last['end_at'], driver.loop.last_end[0])
+        self.assertNotIn('private', str(last))
+        self.assertEqual([e['kind'] for e in last['pending']], ['model_response', 'item'])
+        self.assertEqual([e['t'] for e in driver.events()], [e['at'] for e in last['pending']])
+        self.assertEqual(last['turns'][0]['say'], last['pending'][1]['at'])
+
     def test_completion_and_stop_come_from_the_loop_decisions(self):
         d = LoopDriver(world_url='http://x', trace=Trace())
         d.loop = SimpleNamespace(last_end=None, last_stop=None)

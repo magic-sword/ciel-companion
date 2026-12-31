@@ -473,6 +473,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                     'time_to_goal_seconds':None if success_at is None else round(success_at-started,3),
                     'completion_observed':None if success_at is None else getattr(driver,'report_complete',lambda after:False)(success_wall),
                     'stop_latency_seconds':None if stable_at is None else round(stable_at-stopping,3)}
+            if isinstance(driver, LoopDriver):
+                driver.record_cutoff()
             if task.get('support_finish'):
                 result['time_to_supported_placement'] = supported_at
             if task.get('handoff'):
