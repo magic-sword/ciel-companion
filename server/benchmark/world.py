@@ -221,7 +221,7 @@ class World:
                     axis = 'z' if seed % 2 else 'x'
                     start_x, start_z = (0, offset) if seed % 2 else (offset, 0)
                 # Fixed world replay uses the +Z orientation of the failed loop trial.
-                self.wall = gate_layout(7322 if self.beam_collect else seed, existing_pillars=task.get('existing_pillars', False),
+                self.wall = gate_layout(7322 if self.beam_collect or task.get("prebuilt") else seed, existing_pillars=task.get('existing_pillars', False),
                                         height=task.get('pillar_height', 2), axis=axis)
                 if start_x or start_z:
                     self.wall = {group: [(x + start_x, y, z + start_z) for x, y, z in cells]
@@ -389,13 +389,14 @@ class World:
             if not self.scalar('execute if data block 2 64 0 Items[{Slot:1b,id:"minecraft:coal"}]', success=True):
                 raise RuntimeError('Missing fuel in test furnace')
         if self.wall:
-            if self.beam_pickup:
+            complete_beam = self.beam_pickup or task.get('prebuilt')
+            if complete_beam:
                 for x, y, z in self.wall['holes']:
                     self._write(f'setblock {x} {y} {z} minecraft:stone_bricks')
             for x, y, z in self.wall['original']:
                 self._write(f'setblock {x} {y} {z} minecraft:stone_bricks')
             for group, cells in self.wall.items():
-                name = 'stone_bricks' if group == 'original' or (self.beam_pickup and group == 'holes') else 'air'
+                name = 'stone_bricks' if group == 'original' or (complete_beam and group == 'holes') else 'air'
                 if not all(self._matches(cell, name) for cell in cells):
                     raise RuntimeError('Fixture wall placement failed')
         if self.door_glass:

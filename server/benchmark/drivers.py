@@ -356,6 +356,7 @@ class WorldDriver:
         self.goal_state = {}
         self.cursor = 0
         self.done = {}
+        self.drop_samples = {}
         self.completed_at = None
         self.outcome = None
         self.was_stopped = False
@@ -407,6 +408,8 @@ class WorldDriver:
         for e in r['events']:
             if e['kind'] == 'action_done':
                 self.done[e['action_id']] = e
+            if e['kind'] == 'pickup_sample' and e.get('phase') == 'finish':
+                self.drop_samples[e['action_id']] = e.get('nearby') or []
             if e['kind'] not in ('action_accepted',):
                 self.trace('world_event', event=e)
         self.cursor = r['next']
@@ -513,8 +516,11 @@ class WorldDriver:
         # Replay only the recorded commands. No protected coordinates go to the body.
         # Inventory packets can precede the chunk updates after a fixture reset.
         required = [(x, 65, 3, 'stone_bricks') for x in (-1, 1)]
-        required.extend((x, 66, 3, 'air') for x in (-1, 0, 1))
-        required.append((-4, 64, 0, 'stone_bricks' if task['beam_collect'] == 'outside' else 'air'))
+        prebuilt = task.get('prebuilt')
+        if prebuilt and self.idle_pickup is not False:
+            raise RuntimeError('Prebuilt beam requires idle pickup disabled')
+        required.extend((x, 66, 3, 'stone_bricks' if prebuilt else 'air') for x in (-1, 0, 1))
+        required.append((-4, 64, 0, 'stone_bricks' if task.get('beam_collect') == 'outside' else 'air'))
         for _ in range(30):
             status, seen = await self.call('GET', '/observe')
             if status == 200 and seen.get('inventory') == task['inventory']:
@@ -528,17 +534,28 @@ class WorldDriver:
             await asyncio.sleep(0.1)
         else:
             raise RuntimeError('Beam fixture not visible to body')
-        for x in (-1, 1, 0):
+        for x in (() if prebuilt else (-1, 1, 0)):
             event = await self.act(f'!placeBlockAt("stone_bricks", {x}, 66, 3)')
             block = event.get('placement') or {}
             if (block.get('status') != 'placed' or block.get('target') != [x, 66, 3]
                     or block.get('before') != 'air' or block.get('after') != 'stone_bricks'):
                 raise RuntimeError('Beam placement not confirmed')
-        await self.act('!breakBlockAt(0, 66, 3)')
+        removed = await self.act('!breakBlockAt(0, 66, 3)')
         status, air = await self.call('POST', '/check', {'predicate': 'block_at',
                                       'args': dict(x=0, y=66, z=3, name='air')})
         if status != 200 or air.get('result') is not True:
             raise RuntimeError('Beam center not removed')
+        if task.get('beam_pickup'):
+            drops = [d for d in self.drop_samples.get(removed['action_id'], [])
+                     if d.get('item') == 'stone_bricks' and type(d.get('id')) is int]
+            if len(drops) != 1:
+                raise RuntimeError('Expected one observable beam drop')
+            x, _, z = drops[0]['position']
+            self.trace('pickup_target', entity=drops[0]['id'], position=drops[0]['position'])
+            await self.act(f"!goToCoordinates({x}, 64, {z}, {task['pickup_distance']})")
+            await self._events(250)
+            self.completed_at = time.time()
+            return
         event = await self.act('!collectBlocks("stone_bricks", 1)')
         report = event.get('collection') or {}
         self.outcome = 'collection_finished' if (report.get('block') == 'stone_bricks'
@@ -686,10 +703,10 @@ class WorldDriver:
             raise ValueError(f'Unknown station probe: {case}')
 
     async def _play(self, task):
+        if task.get('beam_collect') or task.get('prebuilt'):
+            return await self._beam_collect(task)
         if 'pickup_distance' in task:
             return await self._beam_pickup(task)
-        if task.get('beam_collect'):
-            return await self._beam_collect(task)
         if task.get('view_probe'):
             # Scripted world layout 7101. Measure the cursor independently of construction.
             from .world import gate_layout

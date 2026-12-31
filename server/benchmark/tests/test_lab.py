@@ -1048,6 +1048,23 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result['status'], 'failed')
             self.assertLess(result['progress']['target'], 1)
 
+    async def test_prebuilt_beam_collection_or_direct_approach(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        for mode in ('target', 'collect_none', 'collect_outside'):
+            task = tasks['lab_drop_beam_' + mode]
+            validate_lab(SimpleNamespace(mode='world', seed=[7101], workspace=None, save_workspace=None), [task])
+            driver = WorldDriver('test', Mock())
+            driver.idle_pickup = False
+            driver.call = AsyncMock(side_effect=[(200, dict(inventory=task['inventory']))] + [(200, dict(result=True))]*7)
+            driver.drop_samples[1] = [dict(id=8, item='stone_bricks', position=[0.32, 66.54, 3.6])]
+            driver._events = AsyncMock()
+            report = dict(block='stone_bricks', reported=1, reason='no_nearby_block')
+            driver.act = AsyncMock(side_effect=[dict(action_id=1), dict(collection=report)])
+            await driver._play(task)
+            last = '!goToCoordinates(0.32, 64, 3.6, 0)' if mode == 'target' else '!collectBlocks("stone_bricks", 1)'
+            self.assertEqual([c.args[0] for c in driver.act.await_args_list], ['!breakBlockAt(0, 66, 3)', last])
+            self.assertIsNotNone(driver.completed_at)
+
     async def test_beam_collect_replays_commands_and_checks_actual_damage(self):
         from server.benchmark.world import gate_layout, achieved
         tasks = {t['id']: t for t in load_tasks()}

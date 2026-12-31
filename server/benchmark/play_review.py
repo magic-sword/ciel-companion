@@ -1088,7 +1088,7 @@ def first_arrival(events, notice):
 
 def beam_pickup_evidence(rounds, trial):
     """Link a center drop to its pickup independently of the task verdict."""
-    if not re.fullmatch(r"lab_drop_beam(?:_(?:[012]|high))?", trial.get("task", "")):
+    if not re.fullmatch(r"lab_drop_beam(?:_(?:[012]|high|target|collect_none|collect_outside))?", trial.get("task", "")):
         return {}
     holes = ((trial.get("fixture") or {}).get("wall") or {}).get("holes") or []
     if len(holes) != 3:
