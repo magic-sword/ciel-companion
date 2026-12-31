@@ -482,7 +482,7 @@ class WorldDriver:
                     raise RuntimeError('Missing fresh torch before collection')
                 result = await self.act('!collectBlocks("cobblestone", 1)')
             else:
-                result = await self.act('!goToCoordinates(-3, 64, 0, 0)')
+                result = await self.act('!goToCoordinates(-6, 64, 0, 0)')
             if result.get('ok'):
                 self.outcome = 'route_finished'
             return

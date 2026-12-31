@@ -390,10 +390,10 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([call.args[0] for call in driver.act.await_args_list],
                                  ['!craftRecipe("torch", 1)', '!placeBlockAt("torch", 1, 64, 0)',
                                   '!collectBlocks("cobblestone", 1)'])
-            final = dict(position=[-2.5, 64, 0.5], inventory={'cobblestone': 8},
-                         scaffold_at_start=False, torch_intact=True, support_intact=True)
+            final = dict(position=[-5.5, 64, 0.5], inventory={'cobblestone': 8},
+                         scaffold_at_wall=False, torch_intact=True, support_intact=True)
             self.assertTrue(achieved(task, initial, final))
-            for key in (['torch_intact', 'support_intact'] if case == 'torch_support' else ['scaffold_at_start']):
+            for key in (['torch_intact', 'support_intact'] if case == 'torch_support' else ['scaffold_at_wall']):
                 self.assertFalse(achieved(task, initial, dict(final, **{key: not final[key]})))
             self.assertFalse(achieved(task, initial, dict(final, inventory={'cobblestone': 0})))
             if case == 'detour':
