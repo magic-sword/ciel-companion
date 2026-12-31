@@ -55,6 +55,16 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 extract_support_memory(events[:2] + [dict(events[2], **change)], mode='relative')
 
+    def test_explicit_lab_order_preserves_first_occurrence_and_standard_suite_order(self):
+        from server.benchmark.run import select_tasks
+        tasks = load_tasks()
+        requested = ['lab_support_2_recall', 'lab_support_2_recovery', 'lab_support_2_saved']
+        self.assertEqual([t['id'] for t in select_tasks(tasks, requested + requested[:1])], requested)
+        standard = [dict(id='a'), dict(id='b')]
+        self.assertEqual(select_tasks(standard, ['b', 'a', 'b']), standard)
+        with self.assertRaisesRegex(ValueError, 'Unknown task id'):
+            select_tasks(tasks, ['lab_unknown'])
+
     async def test_recovery_only_once_after_direct_support_failure(self):
         from server.benchmark.lab import recovery_trial_client
         note = '## play\n- [fact] previous\n'

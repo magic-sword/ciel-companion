@@ -409,6 +409,17 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         await sleep(poll)
 
 
+def select_tasks(tasks, requested):
+    """Explicit lab order permits counterbalancing. Keep suite order for standard runs."""
+    by_id = {task['id']: task for task in tasks}
+    selected = dict.fromkeys(requested)
+    if selected.keys() - by_id.keys():
+        raise ValueError('Unknown task id')
+    if all(name.startswith('lab_') for name in selected):
+        return [by_id[name] for name in selected]
+    return [task for task in tasks if task['id'] in selected]
+
+
 async def run(args, *, clock=time.monotonic):
     run_started = clock()
     deadline = run_started+args.run_seconds
@@ -425,10 +436,7 @@ async def run(args, *, clock=time.monotonic):
         if not args.model_id:
             raise ValueError('Set CIEL_BENCH_MODEL_ID or pass --model-id for execution evaluation')
     if args.task:
-        selected = set(args.task)
-        if selected - {t['id'] for t in tasks}:
-            raise ValueError('Unknown task id')
-        tasks = [t for t in tasks if t['id'] in selected]
+        tasks = select_tasks(tasks, args.task)
     elif args.mode == 'play':
         raise ValueError('Name the play arena with --task')
     else:
