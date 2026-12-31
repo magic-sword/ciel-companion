@@ -574,6 +574,7 @@ async def run(args, *, clock=time.monotonic):
                                                  partial_edits=task.get('partial_edits', False),
                                                  gate_view=task.get('gate_view'),
                                                  show_neighbors=task.get('show_neighbors'), recall_note=recall_note,
+                                                 first_item=task.get('first_item'),
                                                  craft_items=args.actions in ITEM_ACTION_SETS or task.get('craft_items', False),
                                                  drop_terrain=task.get('drop_terrain'), hide_drops=task.get('hide_drops', False))
                             await driver.open()

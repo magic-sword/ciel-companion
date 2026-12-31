@@ -276,6 +276,24 @@ def add_play_recovery(live):
     return evidence
 
 
+def inventory_order_client(base, first, trace):
+    """Vary only the order of the two supplied entries in the text observation."""
+    class InventoryOrderClient(base):
+        async def observe(self):
+            seen = await super().observe()
+            stock = seen.get('inventory')
+            if (seen.get('connected') and isinstance(stock, dict)
+                    and set(stock) == {'stone_bricks', 'birch_planks'}):
+                if seen.get('summary'):
+                    raise RuntimeError('Inventory order is hidden by an observation summary')
+                ordered = {first: stock[first], **stock}
+                trace('inventory_order', original=list(stock), displayed=list(ordered), held=seen.get('held'))
+                return dict(seen, inventory=ordered)
+            return seen
+
+    return InventoryOrderClient
+
+
 def recovery_trial_client(base, note):
     """Expose the same past observation only at the first direct support failure."""
     class RecoveryTrialClient(base):
@@ -517,6 +535,10 @@ def study_tasks(tasks):
         if height == 1:
             result.append(dict(alternate, id='lab_support_1_birch_spare_transfer', play_recovery='transfer',
                                inventory=dict(alternate['inventory'], birch_planks=2)))
+            for count in (1, 2):
+                for first in ('stone_bricks', 'birch_planks'):
+                    result.append(dict(alternate, id=f'lab_support_1_stock_{count}_{first}', play_recovery='transfer',
+                                       inventory=dict(alternate['inventory'], birch_planks=count), first_item=first))
         # P109 direct placements, lines 42/50/64 and 72/83/94.
         for label, lower, upper in [('wood', 'oak_planks', 'oak_stairs'), ('glass', 'glass', 'oak_planks')]:
             result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=stack_memory(lower, upper)))

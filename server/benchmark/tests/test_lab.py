@@ -154,6 +154,35 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await client.events(2))['events'][0]['summary'], 'failed')
         self.assertEqual(client.checks, 2)
 
+    async def test_stock_order_changes_only_display_order_with_both_items(self):
+        from server.benchmark.lab import inventory_order_client
+        tasks = {t['id']: t for t in load_tasks()}
+        seen = dict(connected=True, held='stone_bricks', inventory={'stone_bricks': 1, 'birch_planks': 1})
+
+        class Client:
+            async def observe(self):
+                return seen
+
+        for count in (1, 2):
+            seen['inventory']['birch_planks'] = count
+            base = tasks['lab_support_1_birch' + ('_spare' if count == 2 else '') + '_transfer']
+            for first in ('stone_bricks', 'birch_planks'):
+                name = f'lab_support_1_stock_{count}_{first}'
+                self.assertEqual(tasks[name], dict(base, id=name, first_item=first))
+                evidence = {}
+                client = inventory_order_client(Client, first, lambda kind, **fields: evidence.update(fields))()
+                result = await client.observe()
+                self.assertEqual(result, seen)
+                self.assertEqual(evidence, dict(original=list(seen['inventory']), displayed=list(result['inventory']),
+                                                held='stone_bricks'))
+                self.assertEqual(next(iter(result['inventory'])), first)
+                self.assertEqual(next(iter(seen['inventory'])), 'stone_bricks')
+        seen['summary'] = 'other observation'
+        with self.assertRaises(RuntimeError):
+            await client.observe()
+        del seen['inventory']['birch_planks']
+        self.assertIs(await client.observe(), seen)
+
     def test_spare_birch_isolates_stock_then_height(self):
         tasks = {t['id']: t for t in load_tasks()}
         low = tasks['lab_support_1_birch_transfer']

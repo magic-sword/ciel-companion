@@ -832,10 +832,12 @@ class LoopDriver:
     navigation_skill = 'command'
 
     def __init__(self, world_url, trace, exclude=(), diagnostics=None, drop_terrain=None, hide_drops=False,
-                 craft_items=False, partial_edits=False, gate_view=None, show_neighbors=None, recall_note=None, **_):
+                 craft_items=False, partial_edits=False, gate_view=None, show_neighbors=None, recall_note=None,
+                 first_item=None, **_):
         self.gate_view = gate_view
         self.show_neighbors = show_neighbors
         self.recall_note = recall_note
+        self.first_item = first_item
         self.partial_edits = partial_edits
         self.craft_items = craft_items
         self.drop_terrain = drop_terrain
@@ -903,6 +905,9 @@ class LoopDriver:
         if self.recall_note:
             from .lab import recovery_trial_client
             client_type = recovery_trial_client(client_type, self.recall_note)
+        if self.first_item:
+            from .lab import inventory_order_client
+            client_type = inventory_order_client(client_type, self.first_item, self.trace)
         if self.show_neighbors is not None:
             client_type = neighbor_trial_client(client_type, self.show_neighbors)
         if self.gate_view in ('hidden', *COMPACT_VIEWS):
