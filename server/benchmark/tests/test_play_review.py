@@ -12,6 +12,31 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_beam_pickup_links_only_one_center_entity_across_actions(self):
+        from server.benchmark.play_review import beam_pickup_evidence
+        center = [-1, 66, 3]
+        trial = dict(task="lab_drop_beam", fixture=dict(wall=dict(holes=[[], center, []])),
+                     after_release=dict(inventory=dict(stone_bricks=2), missing_original=[[1, 64, 3]]))
+        dig = dict(kind="pickup_dig", action_id=1, position=center)
+        drop = dict(kind="pickup_drop", action_id=1, line=2, entity=9, item="stone_bricks",
+                    position=[-0.4, 66.4, 3.2])
+        notice = dict(kind="pickup_notice", action_id=None, line=8, item="stone_bricks", entity=9)
+
+        def evidence(*events):
+            return beam_pickup_evidence([dict(events=list(events))], trial)["beam_pickup"]
+
+        result = evidence(dig, drop, dict(drop, line=3), dict(drop, entity=10, action_id=2),
+                          dict(dig, position=[1, 64, 3]), notice)
+        self.assertEqual((result["drop_line"], result["notice_line"]), (2, 8))
+        self.assertEqual(result["other_digs"], result["missing_original"])
+        self.assertEqual(result["released"], 2)
+        for extra in (dict(drop, entity=10), dict(notice, entity=10), dict(notice, line=1)):
+            self.assertIsNone(evidence(dig, drop, extra)["notice_line"])
+        self.assertIsNone(evidence(dig, drop, dict(drop, entity=10), notice)["entity"])
+        self.assertIsNone(evidence(dig, dict(drop, action_id=True), notice)["entity"])
+        self.assertIsNone(evidence(dig, dict(drop, position=[0, 66, 3]), notice)["entity"])
+        self.assertIsNone(evidence()["entity"])
+
     def test_beam_review_keeps_failed_attempts_and_final_state_separate_from_changes(self):
         from server.benchmark.play_review import beam_response
         holes = [[x, 66, 3] for x in (-1, 0, 1)]

@@ -1,6 +1,7 @@
 """Export an editing index from play, loop or world logs, without prompts or generated code."""
 import argparse
 import json
+import math
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 SYNC_FIELDS = {
     "break_sync": ("item", "initial", "target", "reason", "ms"),
     "arrival_sync": ("item", "initial", "target", "reason", "ms"),
-    "break_drop_sync": ("appeared", "timeout", "cancelled", "ms"),
+    "break_drop_sync": ("item", "appeared", "timeout", "cancelled", "ms"),
 }
 
 
@@ -1066,6 +1067,42 @@ def beam_response(rounds, trial):
                                   passage_clear=final.get("passage_clear"), intact=final.get("wall_intact"))}
 
 
+def beam_pickup_evidence(rounds, trial):
+    """Link a center drop to its pickup independently of the task verdict."""
+    if not re.fullmatch(r"lab_drop_beam(?:_[012])?", trial.get("task", "")):
+        return {}
+    holes = ((trial.get("fixture") or {}).get("wall") or {}).get("holes") or []
+    if len(holes) != 3:
+        return {}
+    center = holes[1]
+    events = [e for row in rounds or [] for e in row["events"]]
+    digs = [e for e in events if e["kind"] == "pickup_dig"]
+    actions = {e["action_id"] for e in digs if e.get("position") == center
+               and type(e.get("action_id")) is int}
+    drops = {}
+    for e in events:
+        if e["kind"] != "pickup_drop" or e.get("item") != "stone_bricks":
+            continue
+        pos = e.get("position") or []
+        if (type(e.get("action_id")) is int and e["action_id"] in actions
+                and type(e.get("entity")) is int and isinstance(pos, list) and len(pos) == 3
+                and all(type(n) in (int, float) and math.isfinite(n) for n in pos)
+                and [math.floor(n) for n in pos] == center):
+            drops.setdefault(e["entity"], e["line"])
+    entity = next(iter(drops)) if len(drops) == 1 else None
+    notice = next((e["line"] for e in events if e["kind"] == "pickup_notice"
+                   and type(e.get("entity")) is int and e["entity"] == entity
+                   and e.get("item") == "stone_bricks" and e["line"] > drops[entity]), None)
+    released = trial.get("after_release") or {}
+    return {"beam_pickup": dict(
+        center=center, candidates=sorted(drops), entity=entity, drop_line=drops.get(entity),
+        notice_line=notice, other_digs=[e.get("position") for e in digs if e.get("position") != center],
+        feet=[e["feet"] for e in events if "feet" in e],
+        initial=((trial.get("initial") or {}).get("inventory") or {}).get("stone_bricks"),
+        released=(released.get("inventory") or {}).get("stone_bricks"),
+        missing_original=released.get("missing_original"))}
+
+
 def beam_retention(path, trial):
     """Preserve temporary completions even when the final success clock was cleared."""
     if not trial["task"].startswith("lab_beam_") or "after_release" not in trial or not path.is_file():
@@ -1476,7 +1513,7 @@ def export(root: Path):
                                     "placements": wall_placements(rounds, wall),
                                     **support_response(rounds, trial), **beam_response(rounds, trial),
                                     **beam_retention(path, trial), **column_activity(path, trial),
-                                    **cursor_evidence(path, trial),
+                                    **beam_pickup_evidence(rounds, trial), **cursor_evidence(path, trial),
                                     **(after_goal(path, trial, (m.get("limits") or {}).get("report_grace"))
                                        if m["mode"] == "loop" else {}),
                                     **({"gate_recovery": recovery} if recovery else {}),
