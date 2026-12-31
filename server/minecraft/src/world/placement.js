@@ -1,4 +1,5 @@
 import { Vec3 } from 'vec3';
+import { hasRoute } from './craft-route.js';
 import { blockSources } from '../vendor/mindcraft/src/agent/library/skills.js';
 
 const isDoor = name => name?.endsWith('_door');
@@ -61,11 +62,12 @@ export function protectBuildingRoutes(bot, current) {
     const start = command?.placementStart;
     if (!start && !command?.destination) return go(goal, ...args);
     const original = pf.movements;
-    const route = doorwayRoute(original);
-    if (start) {
-      route.canDig = false;
-      route.scafoldingBlocks = []; // Mineflayer-pathfinder's spelling.
-    }
+    const fallback = doorwayRoute(original);
+    const walk = Object.create(fallback);
+    walk.canDig = false;
+    walk.scafoldingBlocks = []; // Mineflayer-pathfinder's spelling.
+    // For regular travel keep an escape route when walking alone is impossible.
+    const route = start || hasRoute(bot, walk, goal) ? walk : fallback;
     // For elevated placements use the same 4.5-block approach threshold as
     // placeBlock itself. An existing ledge may be just outside GoalNear(4).
     const approach = start && goal.rangeSq === 16 && goal.y > bot.entity.position.y &&
@@ -118,17 +120,29 @@ export class PlacedBlocks {
   reserve(block) {
     const bot = this.bot;
     const sources = blockSources(block);
-    const boxes = [];
+    const excluded = new Map();
     for (const [key, { item, target }] of this.cells) {
-      if (!sources.includes(item)) continue;
+      if (item !== 'torch' && !sources.includes(item)) continue;
       const pos = new Vec3(...target);
       if (pos.distanceTo(bot.entity.position) > 64) continue;
       const current = bot.blockAt(pos);
       if (!current) continue;
-      if (current.name !== item) this.cells.delete(key);
-      else boxes.push({ min: target, max: target });
+      if (current.name !== item) {
+        this.cells.delete(key);
+        continue;
+      }
+      if (sources.includes(item)) excluded.set(key, target);
+      // Mining the block below a standing torch also breaks the torch.
+      if (item === 'torch') {
+        const below = pos.offset(0, -1, 0);
+        if (sources.includes(bot.blockAt(below)?.name)) {
+          const support = [below.x, below.y, below.z];
+          excluded.set(support.join(','), support);
+        }
+      }
     }
-    if (!boxes.length) return;
+    if (!excluded.size) return;
+    const boxes = Array.from(excluded.values(), target => ({ min: target, max: target }));
     const original = bot.reserved;
     const combined = [...(original ?? []), ...boxes];
     bot.reserved = combined;

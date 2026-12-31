@@ -1,3 +1,10 @@
+// Only restrict movement when a complete path is available within one search slice.
+export function hasRoute(bot, route, goal) {
+  const plan = bot.pathfinder.getPathFromTo(route, bot.entity.position, goal,
+    { timeout: 150, tickTimeout: 150, optimizePath: false }).next().value;
+  return plan?.result?.status === 'success';
+}
+
 // Prefer an existing or excavatable route that leaves ingredients for the table.
 // Never impose a material restriction on unrelated movement or the only exit.
 export function protectCraftMaterials(bot, crafting) {
@@ -26,9 +33,7 @@ export function protectCraftMaterials(bot, crafting) {
     };
     route.exclusionAreasBreak = [...original.exclusionAreasBreak,
       block => ['stone', 'dirt', 'grass_block'].includes(block.name) ? 0 : 100];
-    const plan = pf.getPathFromTo(route, bot.entity.position, goal,
-      { timeout: 150, tickTimeout: 150, optimizePath: false }).next().value;
-    if (plan?.result?.status !== 'success') return go(goal, ...args);
+    if (!hasRoute(bot, route, goal)) return go(goal, ...args);
     pf.setMovements(route);
     try {
       return await go(goal, ...args);

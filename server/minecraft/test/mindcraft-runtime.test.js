@@ -163,7 +163,7 @@ test('fast script actions are spaced and a stopped command never reaches Mindcra
 });
 
 test('coordinate navigation can pass open doors but cannot mine either half', async () => {
-  const bot = new EventEmitter();
+  const bot = Object.assign(new EventEmitter(), { entity: { position: new Vec3(0, 64, 0) } });
   let open = true;
   const original = {
     getBlock: () => ({ name: 'oak_door', getProperties: () => ({ open }), physical: true, safe: false }),
@@ -172,6 +172,7 @@ test('coordinate navigation can pass open doors but cannot mine either half', as
   const path = bot.pathfinder = {
     movements: original,
     setMovements(m) { this.movements = m; },
+    *getPathFromTo() { yield { result: { status: 'noPath' } }; },
     async goto() {
       const block = this.movements.getBlock();
       assert.equal(this.movements.safeToBreak(block), false);
@@ -185,6 +186,33 @@ test('coordinate navigation can pass open doors but cannot mine either half', as
   open = false;
   await path.goto({});
   assert.equal(path.movements, original);
+});
+
+test('coordinate movement keeps supplies when walking is possible and retains a way out otherwise', async () => {
+  const bot = { entity: { position: new Vec3(0, 64, 0) } };
+  const original = { canDig: true, scafoldingBlocks: [4] };
+  let status = 'success';
+  const pf = bot.pathfinder = {
+    movements: original,
+    setMovements(m) { this.movements = m; },
+    *getPathFromTo(m, start, goal) {
+      assert.equal(m.canDig, false);
+      assert.deepEqual(m.scafoldingBlocks, []);
+      assert.equal(start, bot.entity.position);
+      yield { result: { status } };
+    },
+    async goto() { return this.movements; }
+  };
+  protectBuildingRoutes(bot, () => ({ destination: [-3, 64, 0] }));
+  const walk = await pf.goto({});
+  assert.equal(walk.canDig, false);
+  assert.deepEqual(walk.scafoldingBlocks, []);
+  for (status of ['noPath', 'partial', 'timeout']) {
+    const fallback = await pf.goto({});
+    assert.equal(fallback.canDig, true);
+    assert.deepEqual(fallback.scafoldingBlocks, [4]);
+  }
+  assert.equal(pf.movements, original);
 });
 
 test('placement movement preserves blocks, records route changes and restores the original movement', async () => {
@@ -273,6 +301,29 @@ test('cancelling an unfinished placement search releases listeners and respects 
   assert.deepEqual(bot.eventNames(), []);
 });
 
+test('collection excludes the actual support of a surviving upright torch once', () => {
+  const pos = new Vec3(1, 64, 0);
+  const cells = new Map([[64, 'torch'], [63, 'stone']]);
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(0, 64, 0) },
+    blockAt: p => cells.has(p.y) && { name: cells.get(p.y), position: p }
+  });
+  const built = new PlacedBlocks(bot);
+  built.record({ item: 'torch', target: [1, 64, 0], status: 'placed' });
+  assert.equal(built.reserve('oak_log'), undefined);
+  const reservation = built.reserve('cobblestone');
+  assert.deepEqual(bot.reserved, [{ min: [1, 63, 0], max: [1, 63, 0] }]);
+  reservation.release();
+  cells.set(63, 'cobblestone');
+  built.record({ item: 'cobblestone', target: [1, 63, 0], status: 'placed' });
+  const overlapping = built.reserve('cobblestone');
+  assert.equal(overlapping.count, 1);
+  overlapping.release();
+  bot.emit('blockUpdate', null, { name: 'air', position: pos });
+  cells.set(63, 'stone');
+  assert.equal(built.reserve('cobblestone'), undefined);
+});
+
 test('only confirmed self-placements are reserved during collection', async () => {
   const existing = [{ min: [9, 64, 0], max: [9, 64, 0] }];
   const position = new Vec3(2, 64, 1);
@@ -299,7 +350,7 @@ test('only confirmed self-placements are reserved during collection', async () =
   await collectBlock(bot, plank.name, 1);
   assert.match(bot.output, /No oak_planks nearby/);
   assert.match(collectionSummary({ collection: { block: plank.name, requested: 1,
-    reason: 'no_nearby_block', protected_cells: 1 } }), /自分で置いた1マス/);
+    reason: 'no_nearby_block', protected_cells: 1 } }), /設置物とその支えのうち1マス/);
   reserved.release();
   assert.equal(bot.reserved, existing);
   bot.emit('blockUpdate', plank, { name: 'air', position });
