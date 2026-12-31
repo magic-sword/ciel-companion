@@ -467,6 +467,20 @@ class ReviewTests(unittest.TestCase):
         rows.append(dict(kind="gate_sample", line=4))
         self.assertIsNone(gate_recovery(rounds, wall))
 
+    def test_column_progress_separates_scaffold_material_choice_and_final_score(self):
+        from server.benchmark.play_review import column_progress
+        target = [0, 67, 3]
+        steps = [dict(line=i*2, item="oak_planks", level=i) for i in (1, 2, 3)]
+        events = [dict(line=i, kind="decision", target=target, placement_item="stone_bricks",
+                       choice="placeBlockAt") for i in (1, 7, 10)]
+        self.assertEqual(column_progress(steps, 3, events, target, 9),
+                         dict(plank_lines=[2, 4, 6], brick_in_support_lines=[], target_choice_lines=[7]))
+        self.assertEqual(column_progress(steps, 3, [], target, None)["target_choice_lines"], [])
+        self.assertEqual(column_progress(steps[1:], 3, events, target, None)["plank_lines"], [])
+        steps[-1]["item"] = "stone_bricks"
+        self.assertEqual(column_progress(steps, 3, events, target, None),
+                         dict(plank_lines=[2, 4], brick_in_support_lines=[6]))
+
     def test_column_probe_distinguishes_withheld_from_missing(self):
         from server.benchmark.play_review import review, support_response
         path = self.root / "trace.jsonl"

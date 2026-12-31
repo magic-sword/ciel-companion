@@ -730,6 +730,24 @@ def wall_placements(rounds, wall):
     return dict(counts) if counts else None
 
 
+def column_progress(placements, levels, events, target, verified_line):
+    """Count the initial bottom-up plank sequence. Never infer a surviving stack or a world change."""
+    prefix = []
+    for step in placements:
+        if step["level"] != len(prefix) + 1 or step["item"] != "oak_planks":
+            break
+        prefix.append(step["line"])
+    progress = dict(plank_lines=prefix,
+                    brick_in_support_lines=[step["line"] for step in placements if step["item"] == "stone_bricks"])
+    if levels and len(prefix) == levels:
+        progress["target_choice_lines"] = [
+            e["line"] for e in events if e["kind"] == "decision" and e["line"] > prefix[-1]
+            and (verified_line is None or e["line"] < verified_line)
+            and e.get("choice") == "placeBlockAt" and e.get("target") == target
+            and e.get("placement_item") == "stone_bricks"]
+    return progress
+
+
 def support_response(rounds, trial):
     """Index placement reports around the first failed target, independently of final scoring."""
     if not trial.get("task", "").startswith("lab_support_") or not rounds:
@@ -833,6 +851,9 @@ def support_response(rounds, trial):
                 and e.get("status") == "placed" and e.get("before") == "air"
                 and e.get("item") and e.get("after") == e["item"]
                 and e.get("target") in levels]
+            if "column_observations" in result:
+                result["column_progress"] = column_progress(
+                    result["support_placements"], len(levels), events, target, result.get("verified_line"))
 
         # A choice can fail before the server emits any placement report.
         result["placement_choices"] = [
