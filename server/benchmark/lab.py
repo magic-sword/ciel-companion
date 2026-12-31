@@ -612,9 +612,13 @@ def study_tasks(tasks):
             for detail in ('order', 'material', 'stack', 'stack_material'):
                 variant = dict(target, id=f'lab_support_3_column_first_4_{detail}', own_recall=True,
                                show_neighbors=4, probe_column='first', recall_detail=detail)
-                result.append(variant)
+                layouts = [variant]
                 if detail in ('stack', 'stack_material'):
-                    result.append(dict(variant, id=f'lab_support_3_column_mirror_{detail}', mirror_support=True))
+                    layouts.append(dict(variant, id=f'lab_support_3_column_mirror_{detail}', mirror_support=True))
+                for layout in layouts:
+                    result.append(layout)
+                    if detail == 'stack_material':
+                        result.append(dict(layout, id=layout['id'] + '_withheld', own_recall=False))
             result.append(dict(target, id='lab_support_3_column_first_4_withheld', own_recall=False,
                                show_neighbors=4, probe_column='first'))
             for label, refresh in [('once', False), ('refresh', True)]:

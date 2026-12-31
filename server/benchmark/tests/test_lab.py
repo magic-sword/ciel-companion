@@ -663,6 +663,34 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(vertical_boundaries([cells[0], dict(cells[1], name='未確認')]), '')
         self.assertEqual(vertical_boundaries([cells[0], dict(cells[1], target=[2, 69, 2])]), '')
 
+    async def test_withheld_stack_material_keeps_identical_lookup_on_both_axes(self):
+        from server.benchmark import lab
+        tasks = {t['id']: t for t in load_tasks()}
+        run = dict(item='oak_planks', lines=[11, 13, 15])
+        repair = dict(item='oak_stairs', support='oak_planks', lines=[2, 4, 6])
+        recordings = [(lab.pair_columns([run], [repair]), dict(trace_sha256='test'))]
+        miss = dict(item='stone_bricks', status='not_placed', reason='no_support', before='air', after='air')
+        for layout in ('first_4', 'mirror'):
+            shown = tasks[f'lab_support_3_column_{layout}_stack_material']
+            hidden = tasks[shown['id'] + '_withheld']
+            self.assertEqual(hidden, dict(shown, id=hidden['id'], own_recall=False))
+            results = []
+            for task in (shown, hidden):
+                lookup, evidence = lab.support_lookup(recordings, mode='once', show=task['own_recall'],
+                                                       detail=task['recall_detail'])
+                check = AsyncMock(return_value=(200, dict(result=True)))
+                note = await lookup(miss, check)
+                self.assertIsNone(await lookup(miss, check))
+                check.assert_awaited_once_with('inventory_at_least', dict(item='oak_planks', count=1))
+                results.append(evidence)
+                if task['own_recall']:
+                    self.assertIn('oak_stairs', note)
+                else:
+                    self.assertIsNone(note)
+                    self.assertTrue({'selected', 'shown_sha256', 'included_repair_lines'}.isdisjoint(evidence))
+            self.assertEqual(results[0]['selected'], results[1]['withheld'])
+            self.assertEqual(results[0]['checks'], results[1]['checks'])
+
     async def test_stack_material_uses_only_same_recording_and_item(self):
         from server.benchmark import lab
         tasks = {t['id']: t for t in load_tasks()}
