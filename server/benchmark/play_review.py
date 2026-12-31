@@ -1330,17 +1330,65 @@ def wall_cell(wall, coords):
     return "other"
 
 
+def attach_loop_timing(decisions, start, cutoff, lines, results, deliveries):
+    """Attach observed times relative to goal verification, including negative offsets."""
+    turns = cutoff["turns"]
+    decided = [(i, turn) for i, turn in enumerate(turns) if "decision" in turn]
+    if len(decided) != len(lines):
+        return  # Truncated trace. Never shift a response to a different decision.
+    by_line = dict(zip(lines, decided))
+    pending = {(e["kind"], e["at"]) for e in cutoff["pending"]}
+
+    def offset(t):
+        return round(t - start, 3)
+
+    for entry in decisions:
+        i, turn = by_line[entry["line"]]
+        timing = {stage: offset(t) for stage, t in turn.items()}
+        timing["cutoff"] = offset(cutoff["t"])
+        # This is when the loop saw the result, not when the server changed the world.
+        prior = next((r for r in reversed(results) if r[0] <= turn["model_request"]), None)
+        if prior:
+            timing.update(last_result=offset(prior[0]), result_kind=prior[1], result_line=prior[2])
+        for stage, kind in (("model_request", "model_request"), ("model_response", "model_response"),
+                            ("say", "item")):
+            if stage not in turn:
+                continue
+            key = (kind, turn[stage])
+            if key in deliveries:
+                timing[stage + "_polled"] = offset(deliveries[key])
+            elif key in pending:
+                timing[stage + "_unpolled"] = True
+        if i == len(turns) - 1:
+            timing["rest_pending"] = cutoff["rest_pending"]
+            if (entry["choice"] == "end" and cutoff["end_at"] is not None
+                    and cutoff["end_at"] >= turn["decision"] and cutoff["outcome"] == entry.get("outcome")):
+                timing["end_at"] = offset(cutoff["end_at"])
+        entry["timing"] = timing
+
+
 def after_goal(path, trial, grace):
     """Index the final verified window. A missing next decision is not an explicit stop."""
     elapsed = trial.get("time_to_goal_seconds")
     if elapsed is None or not path.is_file():
         return {}
     window = []
+    lines, results, deliveries = [], [], {}
     with path.open(encoding="utf8") as stream:
         for line, raw in enumerate(stream, 1):
             row = json.loads(raw)
             if row.get("phase") != "execution":
                 continue
+            if row["kind"] == "decision":
+                lines.append(line)
+            elif row["kind"] == "world_event":
+                event = row.get("event") or {}
+                if event.get("kind") in ("action_done", "skill_done") and event.get("in_skill") is None:
+                    results.append((row["t"], event["kind"], line))
+            elif row["kind"] == "agent_event":
+                event = row.get("event") or {}
+                if event.get("kind") in ("model_request", "model_response", "item") and "t" in event:
+                    deliveries[event["kind"], event["t"]] = row["t"]
             if row["kind"] == "goal_condition_verified":
                 window.clear()
                 if row.get("elapsed") != elapsed:
@@ -1438,6 +1486,8 @@ def after_goal(path, trial, grace):
             response = entry.pop("_response_time")
             entry["next_request_line"] = next((line for line, t in requests if t >= response
                                                and (not next_line or t <= times[next_line])), None)
+    if last["kind"] == "loop_cutoff":
+        attach_loop_timing(decisions, start["t"], last, lines, results, deliveries)
     return {"after_goal": dict(verified_line=start_line, last_execution_line=last_line,
                                recorded_seconds=round(last["t"] - start["t"], 3),
                                report_grace=grace, completion_observed=trial.get("completion_observed"),

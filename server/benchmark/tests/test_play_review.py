@@ -140,6 +140,37 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([d.get("placement_action_id") for d in decisions], [None, None, None, 5])
         self.assertEqual(decisions[-1]["placement_status"], "already_present")
 
+    def test_cutoff_tracks_unpolled_response_and_result_before_verification(self):
+        from server.benchmark.play_review import after_goal
+        path = self.root / "trace.jsonl"
+        turn = dict(model_request=9.8, model_do=11, decision=11.1, model_response=12, say=12.2)
+        rows = [
+            dict(kind="world_event", event=dict(kind="skill_done"), t=9.7),
+            dict(kind="goal_condition_verified", elapsed=7, t=10),
+            dict(kind="agent_event", event=dict(kind="model_request", t=9.8), t=10.4),
+            dict(kind="decision", do=dict(kind="end", outcome="done"), t=11.1),
+            dict(kind="loop_cutoff", t=12.4, turns=[turn], pending=[dict(kind="model_response", at=12),
+                 dict(kind="item", at=12.2)], rest_pending=False, end_at=12.3, outcome="done"),
+        ]
+
+        def read():
+            path.write_text("".join(json.dumps(dict(r, phase="execution")) + "\n" for r in rows), encoding="utf8")
+            return after_goal(path, dict(time_to_goal_seconds=7), 5)["after_goal"]["decisions"][0]
+
+        timing = read()["timing"]
+        self.assertEqual((timing["last_result"], timing["result_line"]), (-0.3, 1))
+        self.assertEqual((timing["model_request"], timing["model_request_polled"]), (-0.2, 0.4))
+        self.assertEqual((timing["model_response"], timing["say"], timing["end_at"]), (2, 2.2, 2.3))
+        self.assertTrue(timing["model_response_unpolled"] and timing["say_unpolled"])
+        rows[-1].update(rest_pending=True, end_at=None, outcome=None, pending=[])
+        del turn["model_response"], turn["say"]
+        timing = read()["timing"]
+        self.assertTrue(timing["rest_pending"])
+        self.assertNotIn("end_at", timing)
+        self.assertNotIn("model_response", timing)
+        rows[-1]["turns"].append(dict(model_request=12, decision=12.1))
+        self.assertNotIn("timing", read())
+
     def test_after_goal_tracks_last_window_and_delayed_requests(self):
         from server.benchmark.play_review import after_goal, after_goal_counts
         path = self.root / "trace.jsonl"
