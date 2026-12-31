@@ -687,6 +687,9 @@ def study_tasks(tasks):
                 prompt='石レンガの門を完成させてください。高さ2の柱は2本とも建っていて、下端は{feet}です。'
                        '両方の柱の上を幅3の梁でつないでください。中央の通路は空け、柱と土台は残してください。')
     result.append(beam)
+    view = dict(beam, modes=['world'], view_probe=True)
+    result.append(dict(view, id='lab_view_original'))
+    result.append(dict(view, id='lab_view_center', diagnostics='block-view'))
     for axis in ('x', 'z'):
         for order in ('asc', 'desc'):
             result.append(dict(beam, id=f'lab_beam_{axis}_{order}', gate_axis=axis, reverse_feet=order == 'desc'))
@@ -775,7 +778,7 @@ def study_tasks(tasks):
 
 
 def scripted_lab_task(task):
-    flags = ('station_probe', 'drop_action', 'break_probe', 'collect_block', 'production_reuse', 'furnace_probe', 'craft_results', 'surface_exit', 'recipe_query')
+    flags = ('view_probe', 'station_probe', 'drop_action', 'break_probe', 'collect_block', 'production_reuse', 'furnace_probe', 'craft_results', 'surface_exit', 'recipe_query')
     return task['id'].startswith('lab_') and any(task.get(key) for key in flags)
 
 

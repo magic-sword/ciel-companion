@@ -872,6 +872,22 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('vertical_neighbors', later)
             self.assertEqual(client.check.await_count, 2)
 
+    async def test_view_probe_requires_cursor_output_and_keeps_build_commands_identical(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        control, center = tasks['lab_view_original'], tasks['lab_view_center']
+        self.assertEqual(center, dict(control, id=center['id'], diagnostics='block-view'))
+        trace = Mock()
+        driver = WorldDriver('test', trace)
+        driver.act = AsyncMock(return_value=dict(ok=True, output='Vision is disabled'))
+        with self.assertRaisesRegex(RuntimeError, 'Missing cursor'):
+            await driver._play(control)
+        output = 'Image analysis: "Block at center view: stone_bricks at (3, 64, 1)\nBlock at center view: stone_bricks at (3, 65, 1)"'
+        driver.act = AsyncMock(return_value=dict(ok=True, output=output))
+        await driver._play(center)
+        self.assertEqual(driver.act.await_count, 7)
+        self.assertEqual([c.kwargs['matches'] for c in trace.call_args_list], [False, False, True, False])
+        self.assertEqual(driver.act.await_args.args[0], '!placeBlockAt("stone_bricks", 3, 66, -1)')
+
     async def test_headroom_observes_below_first_direct_new_block_in_both_arms(self):
         from server.benchmark.lab import neighbor_trial_client
         tasks = {t['id']: t for t in load_tasks()}

@@ -631,6 +631,25 @@ class WorldDriver:
             raise ValueError(f'Unknown station probe: {case}')
 
     async def _play(self, task):
+        if task.get('view_probe'):
+            # Scripted world layout 7101. Measure the cursor independently of construction.
+            from .world import gate_layout
+            wall = gate_layout(7101, existing_pillars=True)
+            for x, y, z in wall['original']:
+                if y == 63:
+                    continue
+                result = await self.act(f'!lookAtPosition({x}, {y}, {z})')
+                # The interpreter appends the real cursor ray after any image description.
+                lines = (result.get('output') or '').strip().splitlines()
+                cursor = lines[-1].removesuffix('"') if lines else ''
+                if not result.get('ok') or not cursor.startswith(('Block at center view:', 'No block in center view')):
+                    raise RuntimeError('Missing cursor observation')
+                self.trace('cursor_probe', target=[x, y, z],
+                           matches=cursor == f'Block at center view: stone_bricks at ({x}, {y}, {z})')
+            for x, y, z in wall['holes']:
+                await self.act(f'!placeBlockAt("stone_bricks", {x}, {y}, {z})')
+            self.completed_at = time.time()
+            return
         if task.get('drop_action'):
             from .lab import UNDERFOOT
             if self.idle_pickup is not False:

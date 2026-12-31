@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vec3 } from 'vec3';
-import { eyeCamera } from '../src/mindcraft/runtime.js';
+import { createVision, eyeCamera } from '../src/mindcraft/runtime.js';
 import { SessionModel } from '../src/mindcraft/session-model.js';
 import { VisionInterpreter } from '../src/vendor/mindcraft/src/agent/vision/vision_interpreter.js';
 
@@ -26,6 +26,21 @@ test("Mindcraft's !lookAtPosition sees through CIEL's eye: it turns, takes the e
   assert.deepEqual(look, [new Vec3(1, 66, 2)]);
   assert.deepEqual(seen, [jpeg]);
   assert.match(result, /Image analysis: "grass and a tree\nBlock at center view: oak_log at \(1, 64, 2\)"/);
+});
+
+test('block-view centers the requested cell but still reports the actual foreground block', async () => {
+  const seen = [], look = [];
+  let centered = true;
+  const vision = await createVision(agentSeeing(seen, look), { look: async () => ({ jpeg }) }, () => centered);
+  const result = await vision.lookAtPosition(-3, 65, 0);
+  assert.match(result, /Looking at coordinate -3, 65, 0/);
+  assert.match(result, /oak_log at \(1, 64, 2\)/);
+  centered = false;
+  await vision.lookAtPosition(-3, 65, 0);
+  assert.deepEqual(look, [new Vec3(-2.5, 65.5, 0.5), new Vec3(-3, 67, 0)]);
+  assert.deepEqual(seen, [jpeg, jpeg]);
+  const disabled = await createVision(agentSeeing([], []), null, () => true);
+  assert.match(await disabled.lookAtPosition(0, 64, 0), /Vision is disabled/);
 });
 
 test('without an eye the view cannot be taken and the command says so', async () => {

@@ -81,6 +81,21 @@ export function eyeCamera(eye) {
   } };
 }
 
+// Keep the fork's camera and cursor ray. Only the opt-in trial aims at a block center.
+export async function createVision(agent, eye, centerBlock) {
+  const { VisionInterpreter } = await import('../vendor/mindcraft/src/agent/vision/vision_interpreter.js');
+  class BodyVision extends VisionInterpreter {
+    async lookAtPosition(x, y, z) {
+      if (!centerBlock() || !this.allow_vision || !agent.prompter.vision_model.sendVisionRequest)
+        return super.lookAtPosition(x, y, z);
+      await agent.bot.lookAt(new Vec3(x + 0.5, y + 0.5, z + 0.5));
+      const image = await this.camera.capture();
+      return `Looking at coordinate ${x}, ${y}, ${z}\nImage analysis: "${await this.analyzeImage(image)}"`;
+    }
+  }
+  return new BodyVision(agent, Boolean(eye), eye ? eyeCamera(eye) : null);
+}
+
 export class MindcraftRunner extends BodyCommands {
   async bindCore(url, token) {
     await this.ready;
@@ -227,10 +242,7 @@ export class MindcraftRunner extends BodyCommands {
     bot.reportEstimate=seconds=>{const c=this.current;if(c&&!c.token.cancelled)this.report('activity',{id:c.id,
       request_id:c.request_id,command_scope:c.scope??'',stage:'estimate',command:'',seconds:Math.round(seconds)});};
     agent.task=new Task(agent,null,Date.now());
-    const { VisionInterpreter }=await import('../vendor/mindcraft/src/agent/vision/vision_interpreter.js');
-    // Mindcraft's own vision, with CIEL's eye (eye.js) as its camera: it renders apart from the body's
-    // process and keeps no screenshots. Without an eye, vision stays off.
-    agent.vision_interpreter=new VisionInterpreter(agent,Boolean(this.eye),this.eye ? eyeCamera(this.eye) : null);
+    agent.vision_interpreter = await createVision(agent, this.eye, () => this.current?.centerBlock);
     agent.blocked_actions=blockedActions();
     if(agent.blocked_actions.length>defaultSettings.blocked_actions.length)console.log('Blocked commands:',agent.blocked_actions.join(', '));
     blacklistCommands(agent.blocked_actions);

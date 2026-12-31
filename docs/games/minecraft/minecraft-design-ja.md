@@ -164,7 +164,7 @@ Mindcraftの`!getCraftingPlan`は、3×3のレシピが必要で作業台を持�
 
 - **目**（`src/eye.js`）：prismarine-viewerの一人称の画面を、同じコンテナの画面の無いChromiumで撮る。127.0.0.1だけで開き、撮らないあいだは描画を止め、しばらく見なければ閉じる。撮った絵は保存しない。
 - **会話側**：道具の`minecraft_look_at_view`で、会話モデルが1枚を見る。
-- **体の側**：上流の`VisionInterpreter`（`!lookAtPosition`・`!lookAtPlayer`）をそのまま使い、撮る部品だけを目に差し替える（`runtime.js`の`eyeCamera`、forkで撮影部品を渡せるようにした）。上流の向きの決め方、画面の中心のブロックの添え書き、`image_analysis`の指示文は変えない。画像は`CielModel.sendVisionRequest`から中核の`/v1/respond`へ1枚（JPEG・PNG、base64で700,000文字まで）付けて送り、中核が最後の発言に添えて`mind`の推論へ渡す。画像本体は記録に出さない。
+- **体の側**：上流の`VisionInterpreter`（`!lookAtPosition`・`!lookAtPlayer`）を使い、撮る部品を目に差し替える（`runtime.js`の`eyeCamera`、forkで撮影部品を渡せるようにした）。通常の座標指定では上流の (x, y+2, z) を見る。検証用に World API の参加時に `diagnostics=block-view` を指定したセッションでは `!lookAtPosition` だけが指定マスの中心 (x+0.5, y+0.5, z+0.5) を見る。どちらも画面中心のブロックは視線が実際に当たったものを返す。プレイヤーを見る動作と `image_analysis` の指示文は共通。画像は`CielModel.sendVisionRequest`から中核の`/v1/respond`へ1枚（JPEG・PNG、base64で700,000文字まで）付けて送り、中核が最後の発言に添えて`mind`の推論へ渡す。画像本体は記録に出さない。
 - **上流の撮影部品を使わない理由**：2026-11-21に体と同じNode 22のコンテナで試した。上流の`camera.js`（`node-canvas-webgl`・headless-gl）は、Xvfb・Mesaを入れないとWebGLを作れなかった。入れても`canvas` 3と`gl` 8ではブロックの模様を読めず、形だけの黒い影になった。模様は読み込みを直せば描けたが、その修正を自前で持ち続けることになる。また、描くたびに体のプロセスが数十〜数百ミリ秒止まり、見ていないあいだも景色を作り続けて、体の使うメモリーが約150MBから約700MBへ増えた。
 
 ## 出来事と安全

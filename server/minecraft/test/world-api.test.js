@@ -25,6 +25,21 @@ import { useVersion } from '../src/vendor/mindcraft/src/utils/mcdata.js';
 
 useVersion('1.21.11');
 
+test('only block-view sessions center coordinate looks', async () => {
+  const modes = [];
+  const w = await setup({ run: async c => { modes.push(Boolean(c.centerBlock)); return { ok: true }; } });
+  try {
+    for (const diagnostics of ['block-view', undefined]) {
+      const { json } = await w.call('POST', '/join', { diagnostics });
+      assert.equal(json.diagnostics, diagnostics);
+      w.setToken(json.token);
+      await w.call('POST', '/act', { action: 'lookAtPosition', args: [3, 65, 0], wait_ms: 1000 });
+      await w.call('POST', '/leave');
+    }
+    assert.deepEqual(modes, [true, false]);
+  } finally { await w.close(); }
+});
+
 test('coordinate result reports actual feet without losing raw output or pickup evidence', async () => {
   const output = 'Action output:\nFound non-destructive path.\nYou have reached at 0, 64, -3.\n';
   const w = await setup({ run: async c => ({ ok: true, note: { output, arrival_sync: { gained: true },
