@@ -523,7 +523,7 @@ class WorldDriver:
             raise RuntimeError('Prebuilt beam requires idle pickup disabled')
         required.extend((x, 66, 3, 'stone_bricks' if prebuilt else 'air') for x in (-1, 0, 1))
         required.append((-4, 64, 0, 'stone_bricks' if task.get('beam_collect') == 'outside' else 'air'))
-        if task.get('beam_reuse'):
+        if task.get('beam_reuse') or task.get('low_wall'):
             required.extend([(2, 64, 0, 'stone_bricks'), (2, 64, 1, 'air'), (2, 64, 2, 'stone_bricks')])
         for _ in range(30):
             status, seen = await self.call('GET', '/observe')

@@ -222,7 +222,8 @@ class World:
                     start_x, start_z = (0, offset) if seed % 2 else (offset, 0)
                 # Fixed world replay uses the +Z orientation of the failed loop trial.
                 self.wall = gate_layout(7322 if self.beam_collect or task.get("prebuilt") else seed, existing_pillars=task.get('existing_pillars', False),
-                                        height=task.get('pillar_height', 2), axis=axis, reuse=task.get('beam_reuse', False))
+                                        height=task.get('pillar_height', 2), axis=axis,
+                                        reuse=task.get('beam_reuse') or task.get('low_wall'))
                 if start_x or start_z:
                     self.wall = {group: [(x + start_x, y, z + start_z) for x, y, z in cells]
                                  for group, cells in self.wall.items()}

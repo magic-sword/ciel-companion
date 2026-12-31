@@ -802,8 +802,9 @@ def study_tasks(tasks):
         result.append(dict(recover, id=f'lab_drop_beam_{distance}', modes=['world'], pickup_distance=distance))
     result.append(dict(recover, id='lab_drop_beam_target', modes=['world'], prebuilt=True, pickup_distance=0))
     for supply in ('none', 'outside'):
-        result.append(dict(pick, id='lab_drop_beam_collect_' + supply, modes=['world'], diagnostics='pickup',
-                           prebuilt=True, beam_collect=supply, inventory={'wooden_pickaxe': 1}))
+        collect = dict(pick, id='lab_drop_beam_collect_' + supply, modes=['world'], diagnostics='pickup',
+                       prebuilt=True, beam_collect=supply, inventory={'wooden_pickaxe': 1})
+        result.extend([collect, dict(collect, id='lab_drop_beam_wall_' + supply, low_wall=True)])
         result.append(dict(pick, id='lab_beam_collect_' + supply, modes=['world'], diagnostics='pickup',
                            beam_collect=supply))
     result.append(dict(planks, id='lab_beam_center_empty_hand', empty_hand=True,

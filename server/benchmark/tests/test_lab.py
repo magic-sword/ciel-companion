@@ -1136,6 +1136,33 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([c.args[0] for c in driver.act.await_args_list], ['!breakBlockAt(0, 66, 3)', last])
             self.assertIsNotNone(driver.completed_at)
 
+    async def test_low_wall_guard_requires_intact_ends_and_an_independent_source(self):
+        from server.benchmark.world import gate_layout, achieved
+        tasks = {t['id']: t for t in load_tasks()}
+        for supply in ('none', 'outside'):
+            task = tasks['lab_drop_beam_wall_' + supply]
+            validate_lab(SimpleNamespace(mode='world', seed=[7101], workspace=None, save_workspace=None), [task])
+            self.assertEqual(task, dict(tasks['lab_drop_beam_collect_' + supply], id=task['id'], low_wall=True))
+            driver = WorldDriver('test', Mock())
+            driver.idle_pickup = False
+            driver.call = AsyncMock(side_effect=[(200, dict(inventory=task['inventory']))] + [(200, dict(result=True))]*10)
+            report = dict(block='stone_bricks', reported=1) if supply == 'outside' else dict(
+                block='stone_bricks', reported=0, reason='no_nearby_block')
+            driver.act = AsyncMock(side_effect=[dict(action_id=1), dict(collection=report)])
+            await driver._play(task)
+            self.assertEqual(driver.outcome, 'collection_finished')
+            self.assertEqual([c.args[0] for c in driver.act.await_args_list],
+                             ['!breakBlockAt(0, 66, 3)', '!collectBlocks("stone_bricks", 1)'])
+            world = World.__new__(World)
+            world.wall = gate_layout(7322, existing_pillars=True, reuse=True)
+            world.beam_collect = supply
+            blocks = set(world.wall['original'] + world.wall['holes'][::2])
+            world._matches = lambda pos, name: name == ('stone_bricks' if pos in blocks else 'air')
+            self.assertTrue(achieved(task, {}, world.inspect_wall()))
+            blocks.remove((2, 64, 0))
+            self.assertFalse(achieved(task, {}, world.inspect_wall()))
+            self.assertEqual(world.inspect_wall()['missing_original'], [(2, 64, 0)])
+
     async def test_beam_collect_replays_commands_and_checks_actual_damage(self):
         from server.benchmark.world import gate_layout, achieved
         tasks = {t['id']: t for t in load_tasks()}
