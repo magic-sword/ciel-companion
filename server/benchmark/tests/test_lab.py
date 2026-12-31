@@ -282,6 +282,72 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertEqual('selected' in evidence, mode == 'transfer')
         self.assertIsNone(await lab.match_support([], miss, unavailable, fallback=True))
 
+    async def test_workspace_recall_never_pools_equal_empty_snapshots(self):
+        import hashlib
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from server.benchmark import lab
+        from server.benchmark.play import digest
+
+        tasks = {t['id']: t for t in load_tasks()}
+        pair = [tasks['lab_support_1_' + suffix] for suffix in ('own', 'withheld')]
+        self.assertEqual(pair[0], dict(pair[1], id=pair[0]['id'], own_recall=True))
+        args = SimpleNamespace(mode='loop', workspace='mine', workspace_scope='game', save_workspace=None)
+        validate_lab(args, pair)
+        with self.assertRaises(ValueError):
+            validate_lab(args, pair + [tasks['lab_support_1']])
+        with self.assertRaises(ValueError):
+            validate_lab(SimpleNamespace(**{**vars(args), 'workspace': 'empty'}), pair)
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            live = root / 'live'
+            live.mkdir()
+
+            def archive(run, name, repair):
+                folder = root / run
+                folder.mkdir()
+                rows = [dict(t=0, kind='fixture')]
+                if repair:
+                    for i, (item, y) in enumerate([('oak_stairs', 91), ('oak_planks', 90), ('oak_stairs', 91)], 1):
+                        place = dict(item=item, target=[17, y, 42], before='air', after=item, status='placed')
+                        if i == 1:
+                            place.update(after='air', status='not_placed', reason='no_support')
+                        rows.append(dict(t=i, kind='world_event',
+                                         event=dict(kind='action_done', action_id=i, placement=place)))
+                trace = folder / 'trace.jsonl'
+                trace.write_text('\n'.join(map(json.dumps, rows)), encoding='utf8')
+                saved = dict(name=name, game_sha256=digest(live),
+                             trace_sha256=hashlib.sha256(trace.read_bytes()).hexdigest())
+                manifest = dict(mode='play', completion='complete', workspace=dict(saved=saved))
+                (folder / 'report.json').write_text(json.dumps(dict(manifest=manifest)), encoding='utf8')
+                return trace
+
+            trace = archive('a', 'mine', True)
+            archive('b', 'other', False)
+            miss = dict(item='stone_bricks', before='air', after='air', status='not_placed', reason='no_support')
+            for name, show in [('other', True), ('mine', False), ('mine', True)]:
+                recording = lab.workspace_recording(live, name, results=root)
+                lookup, evidence = lab.support_lookup([recording], mode='once', show=show)
+                check = AsyncMock(return_value=(200, dict(result=True)))
+                note = await lookup(miss, check)
+                self.assertEqual(len(evidence['examples']), int(name == 'mine'))
+                self.assertEqual(check.await_count, int(name == 'mine'))
+                self.assertEqual('withheld' in evidence, not show)
+                self.assertEqual(note, tasks['lab_support_1_relative']['study_knowledge']
+                                 if show and name == 'mine' else None)
+                self.assertIsNone(await lookup(miss, check))
+            trace.write_bytes(b'')
+            with self.assertRaisesRegex(ValueError, 'trace'):
+                lab.workspace_recording(live, 'mine', results=root)
+            archive('duplicate', 'mine', False)
+            with self.assertRaisesRegex(ValueError, 'exactly one'):
+                lab.workspace_recording(live, 'mine', results=root)
+            (live / 'changed').write_bytes(b'x')
+            with self.assertRaisesRegex(ValueError, 'differ'):
+                lab.workspace_recording(live, 'other', results=root)
+
     def test_play_recovery_preserves_original_and_rejects_mismatched_sources(self):
         import hashlib
         import json

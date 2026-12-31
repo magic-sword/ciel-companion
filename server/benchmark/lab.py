@@ -253,10 +253,39 @@ async def match_support(examples, placement, check, *, fallback=False, checks=No
         return ranked[0]
 
 
+def workspace_recording(live, name, *, results=SNAPSHOTS.parent / 'results'):
+    """Resolve one play by save name, even when several snapshots have the same empty digest."""
+    matches = []
+    for path in results.glob('*/trace.jsonl'):
+        report = path.with_name('report.json')
+        if not report.is_file():
+            continue
+        manifest = json.loads(report.read_text(encoding='utf8')).get('manifest', {})
+        saved = (manifest.get('workspace') or {}).get('saved') or {}
+        if manifest.get('mode') == 'play' and saved.get('name') == name:
+            matches.append((path.parent, saved.get('trace_sha256')))
+    if len(matches) != 1:
+        raise ValueError('Expected exactly one play for the saved workspace')
+    path, sha = matches[0]
+    # Archives predating trace digests may only use the already checked recordings.
+    if not sha:
+        legacy = {('smoke-play-blocked-' + run, snapshot): pin for run, snapshot, pin in EARLIER_WORKSHOPS}
+        legacy[SUPPORT_PLAY.name, SUPPORT_SNAPSHOT] = SUPPORT_TRACE_SHA
+        sha = legacy.get((path.name, name))
+    if not sha:
+        raise ValueError('Saved play lacks a trace digest')
+    events, source = _workshop(path, name, sha, live)
+    return events, dict(source, run=path.name, workspace=name)
+
+
 def load_support_search(live, *, mode='search', wording='id'):
     recordings = [_workshop(SUPPORT_PLAY.parent / ('smoke-play-blocked-' + run), name, sha)
                   for run, name, sha in EARLIER_WORKSHOPS]
     recordings.append(_workshop(SUPPORT_PLAY, SUPPORT_SNAPSHOT, SUPPORT_TRACE_SHA, live))
+    return support_lookup(recordings, mode=mode, wording=wording)
+
+
+def support_lookup(recordings, *, mode='search', wording='id', show=True):
     examples = [dict(hit, trace_sha256=source['trace_sha256'])
                 for events, source in recordings for hit in support_examples(events)]
     evidence = dict(recordings=[source for _, source in recordings], examples=examples)
@@ -269,6 +298,9 @@ def load_support_search(live, *, mode='search', wording='id'):
             return
         match = await match_support(examples, placement, check, fallback=mode == 'transfer', checks=checks)
         if match is not None:
+            if not show:
+                evidence['withheld'] = match
+                return
             evidence['selected'] = match
             note = support_memories(match['item'], match['support'], wording=wording)['relative']
             evidence['shown_sha256'] = hashlib.sha256(note.encode()).hexdigest()
@@ -532,6 +564,8 @@ def study_tasks(tasks):
                       holes=1, inventory={'stone_bricks': 1, 'oak_planks': height},
                       prompt='石レンガを指定の位置 {holes} に1個置いてください。石レンガの土台は残してください。')
         result.append(target)
+        for suffix, show in [('own', True), ('withheld', False)]:
+            result.append(dict(target, id=target['id'] + '_' + suffix, own_recall=show))
         result.append(dict(target, id=target['id'] + '_saved', play_recovery='off'))
         result.append(dict(target, id=target['id'] + '_recovery', play_recovery='initial'))
         result.append(dict(target, id=target['id'] + '_recall', play_recovery='trigger'))
@@ -682,6 +716,10 @@ def validate_lab(args, tasks):
                 args.mode == 'loop' and args.workspace == GATE_SNAPSHOT and args.workspace_scope == 'game'
                 and not args.save_workspace):
             raise ValueError('Beam description requires the frozen gate workspace without export')
+        if any('own_recall' in t for t in tasks) and not (
+                all('own_recall' in t for t in tasks) and args.mode == 'loop' and args.workspace != 'empty'
+                and args.workspace_scope == 'game' and not args.save_workspace):
+            raise ValueError('Workspace recall requires only paired trials and one saved game without export')
         if any('play_recovery' in t for t in tasks) and not (
                 args.mode == 'loop' and args.workspace == SUPPORT_SNAPSHOT and args.workspace_scope == 'game'
                 and not args.save_workspace):

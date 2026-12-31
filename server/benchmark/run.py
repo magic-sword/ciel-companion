@@ -24,7 +24,8 @@ from .navigation import evaluate_navigation, validate_navigation, task_items, pr
 from .distractors import configuration as distractor_configuration
 from .mindcraft_tasks import expand as expand_mindcraft, progress as inventory_progress
 from . import play_variants
-from .lab import validate_lab, study_tasks, describe_beam_copy, add_play_recovery, load_play_recovery, load_support_search
+from .lab import (validate_lab, study_tasks, describe_beam_copy, add_play_recovery, load_play_recovery,
+                  load_support_search, workspace_recording, support_lookup)
 from .farm import validate as validate_farm
 from .house import validate as validate_house
 from .play import LIVE, ACTION_SETS, ITEM_ACTION_SETS, place_workspace, run_play, save_workspace
@@ -555,6 +556,7 @@ async def run(args, *, clock=time.monotonic):
             async with asyncio.timeout(max(0, deadline - clock() - 20)):
                 await run_play(args, tasks[0], world, trace, directory, manifest, clock=clock)
             manifest['workspace']['saved'] = save_workspace(args.save_workspace)
+            manifest['workspace']['saved']['trace_sha256'] = hashlib.sha256(trace.path.read_bytes()).hexdigest()
             manifest['completion'] = 'complete'
             return 0
         for task in tasks:
@@ -584,7 +586,11 @@ async def run(args, *, clock=time.monotonic):
                             result['workspace'] = place_workspace(
                                 args.workspace, args.workspace_scope, study_knowledge=task.get('study_knowledge'),
                                 study_edit=edit)
-                            if task.get('play_recovery') == 'trigger':
+                            if 'own_recall' in task:
+                                recording = workspace_recording(LIVE, args.workspace)
+                                recall_note, result['recovery_source'] = support_lookup(
+                                    [recording], mode='once', show=task['own_recall'])
+                            elif task.get('play_recovery') == 'trigger':
                                 recall_note, result['recovery_source'] = load_play_recovery(LIVE)
                             elif task.get('play_recovery') in ('search', 'once', 'transfer'):
                                 recall_note, result['recovery_source'] = load_support_search(
