@@ -872,6 +872,21 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('vertical_neighbors', later)
             self.assertEqual(client.check.await_count, 2)
 
+    async def test_view_along_pillars_distinguishes_ray_hit_from_requested_cell(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        for label, side in [('north', -1), ('south', 1)]:
+            task = tasks[f'lab_view_{label}_center']
+            self.assertEqual(task, dict(tasks[f'lab_view_{label}_original'], id=task['id'], diagnostics='block-view'))
+            trace = Mock()
+            driver = WorldDriver('test', trace)
+            output = f'Block at center view: stone_bricks at (3, 65, {side})'
+            driver.act = AsyncMock(return_value=dict(ok=True, output=output))
+            await driver._play(task)
+            probes = [c.kwargs for c in trace.call_args_list]
+            self.assertEqual([e['target'][2] for e in probes], [side, -side, 2 * side, 0])
+            self.assertEqual([e['matches'] for e in probes], [True, False, False, False])
+            self.assertTrue(all(e['hit_expected'] for e in probes))
+
     async def test_view_probe_requires_cursor_output_and_keeps_build_commands_identical(self):
         tasks = {t['id']: t for t in load_tasks()}
         control, center = tasks['lab_view_original'], tasks['lab_view_center']

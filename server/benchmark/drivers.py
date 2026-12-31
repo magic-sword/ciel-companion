@@ -635,17 +635,25 @@ class WorldDriver:
             # Scripted world layout 7101. Measure the cursor independently of construction.
             from .world import gate_layout
             wall = gate_layout(7101, existing_pillars=True)
-            for x, y, z in wall['original']:
-                if y == 63:
-                    continue
+            side = task.get('view_side')
+            if side:
+                # Along the row, looking past air or at the hidden post still hits the near post.
+                targets = [('visible', (3, 65, side)), ('occluded', (3, 65, -side)),
+                           ('air_before', (3, 65, 2 * side)), ('air_behind', (3, 65, 0))]
+            else:
+                targets = [('visible', cell) for cell in wall['original'] if cell[1] != 63]
+            for case, (x, y, z) in targets:
                 result = await self.act(f'!lookAtPosition({x}, {y}, {z})')
                 # The interpreter appends the real cursor ray after any image description.
                 lines = (result.get('output') or '').strip().splitlines()
                 cursor = lines[-1].removesuffix('"') if lines else ''
                 if not result.get('ok') or not cursor.startswith(('Block at center view:', 'No block in center view')):
                     raise RuntimeError('Missing cursor observation')
-                self.trace('cursor_probe', target=[x, y, z],
-                           matches=cursor == f'Block at center view: stone_bricks at ({x}, {y}, {z})')
+                expected = (3, 65, side) if side else (x, y, z)
+                self.trace('cursor_probe', case=case, target=[x, y, z], cursor=cursor,
+                           matches=cursor == f'Block at center view: stone_bricks at ({x}, {y}, {z})',
+                           expected_hit=list(expected),
+                           hit_expected=cursor == f'Block at center view: stone_bricks at {expected}')
             for x, y, z in wall['holes']:
                 await self.act(f'!placeBlockAt("stone_bricks", {x}, {y}, {z})')
             self.completed_at = time.time()

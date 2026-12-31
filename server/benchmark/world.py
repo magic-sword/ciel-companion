@@ -396,6 +396,11 @@ class World:
             landing = (0.5, height, 0.5)
             if not self._matches((0, 62, 1), 'stone') or not self._matches((0, 63, 1), 'grass_block'):
                 raise RuntimeError('Unexpected covered stone fixture')
+        elif task.get('view_side'):
+            side = task['view_side']
+            if not self._matches((3, 65, 2 * side), 'air'):
+                raise RuntimeError('Expected air before the near pillar')
+            landing = (3.5, 64, 0.5 + 3 * side)
         elif self.surface_exit:
             landing = build_shaft(self, bottom=61)
         elif self.return_craft:
