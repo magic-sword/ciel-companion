@@ -118,6 +118,25 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(summary["placement_reasons"], {"no_build_route": 3})
         self.assertNotIn("private", json.dumps(index))
 
+    def test_history_boundary_never_infers_delivery_from_a_missing_id_list(self):
+        from server.benchmark.play_review import history_boundaries
+        result = dict(kind="action_done", action_id=9, summary="private")
+        event = dict(kind="world_event", event=result)
+        request = dict(kind="model_request")
+        boundary = dict(kind="history_carried", pending_notes=1)
+        rows = [event, request, event, dict(event, event=dict(result, in_skill=4)), boundary,
+                dict(kind="arena_retained"), dict(request, action_summaries=[8, 9]), request,
+                event, boundary, request, event, boundary, dict(request, action_summaries=[]),
+                event, boundary, dict(kind="fixture"), dict(request, action_summaries=[9])]
+        path = self.root / "trace.jsonl"
+        path.write_text("\n".join(map(json.dumps, rows)))
+        results = history_boundaries(path)
+        self.assertEqual(results[0], dict(line=5, pending_notes=1, result_lines=[3], summary_ids=[9],
+                                          next_request=7, visible_ids=[9]))
+        self.assertEqual([r["visible_ids"] for r in results], [[9], None, [], None])
+        self.assertIsNone(results[-1]["next_request"])
+        self.assertNotIn("private", str(results))
+
     def test_inventory_boundary_only_pairs_the_first_choice_of_a_retained_workshop(self):
         manifest = dict(mode="play", task_ids=["lab_workshop_stocked"])
         (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))
@@ -178,6 +197,13 @@ class ReviewTests(unittest.TestCase):
                  request, memo, dict(kind="skill_written", ok=True), dict(kind="fixture"), request, memo]
         self.assertEqual(recover(rows + later), [dict(lines=[2, 3, 6], later_memo_choices=2,
                          later_memo_writes=1, later_skill_writes=1)])
+        retry["event"]["action_id"] = 69
+        visible = [dict(request, action_summaries=[67, 68, 69]), dict(memo, written=False),
+                   dict(request, action_summaries=[67, 69]), memo]
+        checked = recover(rows + visible)[0]
+        self.assertEqual(checked["checked_choices"], 2)
+        self.assertEqual(checked["all_three_visible"], 1)
+        self.assertEqual(checked["writes_with_all_three"], 0)
         for event in [dict(kind="fixture"), place("glass", 68), place("glass", 67), miss]:
             self.assertFalse(recover([miss, support, event, retry]))
 

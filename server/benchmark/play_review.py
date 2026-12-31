@@ -123,6 +123,7 @@ def review(trace: Path, *, workshop=False):
     retained = None
     arena = 0
     request_line = None
+    request_ids = None
     skill_operations = defaultdict(list)
     skill_sources = {}
     with trace.open(encoding="utf-8") as stream:
@@ -139,6 +140,8 @@ def review(trace: Path, *, workshop=False):
             if kind == "model_request" and e.get("purpose") != "reflect" and rounds:
                 rounds[-1]["requests"] += 1
                 request_line = line
+                ids = e.get("action_summaries")
+                request_ids = ids if isinstance(ids, list) and all(type(i) is int for i in ids) else None
             if kind == "fixture":
                 arena += 1
                 request_line = None
@@ -181,6 +184,8 @@ def review(trace: Path, *, workshop=False):
                 event["arena"] = arena
                 if kind == "play_memo_choice" and request_line is not None:
                     event["request_line"] = request_line
+                    if request_ids is not None:
+                        event["action_summaries"] = request_ids
                     request_line = None
             if isinstance(result.get("at"), (float, int)):
                 event["body_seconds"] = round(result["at"] - start, 3)
@@ -387,7 +392,15 @@ def support_recoveries(events):
         later = [e for e in events if e.get("arena") == arena and e["line"] > retry["line"]]
         memos = [e for e in later if e["kind"] == "play_memo_choice"
                  and e.get("request_line", 0) > retry["line"] and "written" in e]
+        ids = {e.get("action_id") for e in (miss, support, retry)}
+        observed = [e for e in memos if "action_summaries" in e]
+        coverage = {}
+        if len(ids) == 3 and all(type(i) is int for i in ids) and observed:
+            together = [e for e in observed if ids.issubset(e["action_summaries"])]
+            coverage = {"checked_choices": len(observed), "all_three_visible": len(together),
+                        "writes_with_all_three": sum(e["written"] for e in together)}
         found.append({
+            **coverage,
             "lines": [miss["line"], support["line"], retry["line"]],
             "later_memo_choices": len(memos),
             "later_memo_writes": sum(e["written"] for e in memos) if memos else None,
@@ -655,6 +668,46 @@ def cobblestone_evidence(path):
     return {"stone_break_reports": reports, "cobblestone_counts": counts}
 
 
+def history_boundaries(trace):
+    """Compare unconsumed direct results with the first decision after a retained boundary."""
+    boundaries = []
+    pending = []
+    carried = None
+    with trace.open(encoding="utf-8") as stream:
+        for line, raw in enumerate(stream, 1):
+            if not raw.strip():
+                continue
+            entry = json.loads(raw)
+            kind = entry["kind"]
+            if kind in ("fixture", "world_joined", "world_left"):
+                pending = []
+                carried = None
+            elif kind == "world_event":
+                result = entry.get("event") or {}
+                if result.get("kind") == "action_done" and not result.get("in_skill"):
+                    key = result.get("action_id")
+                    summary = result.get("summary")
+                    pending.append((line, key if type(key) is int and isinstance(summary, str)
+                                    and summary.strip() else None))
+            elif kind == "history_carried":
+                carried = {"line": line, "result_lines": [n for n, _ in pending],
+                           "summary_ids": [key for _, key in pending if key is not None],
+                           "next_request": None, "visible_ids": None}
+                if type(entry.get("pending_notes")) is int:
+                    carried["pending_notes"] = entry["pending_notes"]
+                boundaries.append(carried)
+                pending = []
+            elif kind == "model_request":
+                if carried is not None and entry.get("purpose") != "reflect":
+                    carried["next_request"] = line
+                    ids = entry.get("action_summaries")
+                    if isinstance(ids, list) and all(type(i) is int for i in ids):
+                        carried["visible_ids"] = [i for i in carried["summary_ids"] if i in ids]
+                pending = []
+                carried = None
+    return boundaries
+
+
 def export(root: Path):
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     m = report["manifest"]
@@ -668,6 +721,7 @@ def export(root: Path):
         index["rounds"] = review(root / "trace.jsonl", workshop=workshop)
         index["direct_choices"] = play_choices(index["rounds"])
         index["activity"] = play_activity(root / "trace.jsonl", index["rounds"])
+        index["history_boundaries"] = history_boundaries(root / "trace.jsonl")
         play = m.get("play") or {}
         index["memo_summary"] = memo_summary(index["rounds"], play)
         if workshop:
