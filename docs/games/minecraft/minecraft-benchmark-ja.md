@@ -606,6 +606,12 @@ loop の既設の柱がある門の通常依頼で、準備推論が終わった
 - system と利用者メッセージの2件で、末尾に今回の依頼がそのままある場合だけ、依頼本文を prompt、直前までの観測や通知を observation として分ける。いずれも本文を出力しない。欠測を一致と数えない。
 - 同じ条件の試行をまとめるときは request の全64桁に加え、初期状態、期限、作業場、実行版、モデルも照合する。クライアントが後から補う値、推論サーバー内部の状態、実際に選ばれた乱数はこの記録に含まれない。
 
+### 初手の生成温度と既設時の操作結果
+
+`lab_beam_offset_{negative,zero,positive}_greedy` は同じ位置の通常課題と同じ準備を行い、最初の判断だけ temperature を0にする。2回目以降は通常の0.2。first_decision_input の temperature で指定値を、sha256.without_temperature で温度だけを除いた引数の一致を照合する。配置ごとの初手の再現と達成率を分けて集計する。自由遊びには適用しない。
+
+`lab_beam_offset_positive_greedy_count` は同じ初手設定の positive_greedy と比較する。技の外で初めて already_present を受け、指定材料が設置前後とも同じと確認できたときだけ、操作要約の「設置済み」を「元から同じブロックがあり、今回の新規設置は0個」に置き換える。位置や手順の助言は加えない。明示した操作の explicit_existing と次の判断の action_summaries で通知を確認する。
+
 ### 座標指定の視線
 
 world の seed 7101 で `lab_view_original` と `lab_view_center` を実行する。original は参加時に `upstream-view` を指定し、center は世界APIの既定動作を使う。既設の柱4マスに順に視線を向け、画面中央のブロック名と位置が一致したかを cursor_probe に記録する。視線の計測後は共通の固定操作で梁を架け、建築の成否は従来の採点で分けて扱う。モデルの判断力や画像の理解は測らない。
