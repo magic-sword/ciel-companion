@@ -493,13 +493,23 @@ class WorldDriver:
 
     async def _beam_collect(self, task):
         # Replay only the recorded commands. No protected coordinates go to the body.
+        # Inventory packets can precede the chunk updates after a fixture reset.
+        required = [(x, 65, 3, 'stone_bricks') for x in (-1, 1)]
+        required.extend((x, 66, 3, 'air') for x in (-1, 0, 1))
+        required.append((-4, 64, 0, 'stone_bricks' if task['beam_collect'] == 'outside' else 'air'))
         for _ in range(30):
             status, seen = await self.call('GET', '/observe')
             if status == 200 and seen.get('inventory') == task['inventory']:
-                break
+                for x, y, z, name in required:
+                    status, reply = await self.call('POST', '/check', {'predicate': 'block_at',
+                                                  'args': dict(x=x, y=y, z=z, name=name)})
+                    if status != 200 or reply.get('result') is not True:
+                        break
+                else:
+                    break
             await asyncio.sleep(0.1)
         else:
-            raise RuntimeError('Missing beam supplies')
+            raise RuntimeError('Beam fixture not visible to body')
         for x in (-1, 1, 0):
             event = await self.act(f'!placeBlockAt("stone_bricks", {x}, 66, 3)')
             block = event.get('placement') or {}
