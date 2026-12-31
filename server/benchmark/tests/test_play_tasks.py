@@ -8,7 +8,7 @@ from server.benchmark.drivers import LoopDriver, WorldDriver
 from server.benchmark.mindcraft_tasks import progress
 from server.benchmark.navigation import task_items
 from server.benchmark.run import bind_fixture, evaluate, grade_handoff, load_tasks
-from server.benchmark.world import World, achieved
+from server.benchmark.world import World, achieved, gate_layout
 
 
 class PlayTasks(unittest.IsolatedAsyncioTestCase):
@@ -437,6 +437,21 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
                     prompt = tasks['lab_gate_beam']['prompt'].format(feet=', '.join(map(str, bases)))
                     self.assertEqual(bind_fixture(task, fixture)['prompt'], prompt)
                 self.assertEqual(*layouts)
+
+    def test_empty_hand_beam_names_center_without_selecting_a_starting_side(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        task = tasks['lab_beam_center_empty_hand']
+        self.assertEqual(task, dict(tasks['lab_gate_beam_planks'], id=task['id'],
+                                    empty_hand=True, prompt=task['prompt']))
+        for seed, center in ((7321, (3, 66, 0)), (7322, (0, 66, 3))):
+            fixture = dict(wall=gate_layout(seed, existing_pillars=task['existing_pillars']))
+            left, middle, right = fixture['wall']['holes']
+            self.assertEqual(middle, center)
+            prompt = bind_fixture(task, fixture)['prompt']
+            self.assertIn(str(center), prompt)
+            for x, y, z in (left, right):
+                self.assertIn(str((x, y - 2, z)), prompt)
+                self.assertNotIn(str((x, y, z)), prompt)
 
     def test_beam_supplies_change_only_inventory_and_pillars_are_protected(self):
         tasks = {t['id']: t for t in load_tasks()}

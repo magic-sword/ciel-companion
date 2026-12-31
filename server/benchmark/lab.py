@@ -776,7 +776,11 @@ def study_tasks(tasks):
         result.append(dict(beam, id='lab_beam_neighbors_' + label, show_neighbors=show))
         result.append(dict(beam, id='lab_beam_headroom_' + label, show_neighbors=show, probe_column='placed'))
     result.append(dict(beam, id='lab_gate_beam_spare', inventory={'stone_bricks': 7}))
-    result.append(dict(beam, id='lab_gate_beam_planks', inventory={'stone_bricks': 3, 'oak_planks': 2}))
+    planks = dict(beam, id='lab_gate_beam_planks', inventory={'stone_bricks': 3, 'oak_planks': 2})
+    result.append(planks)
+    result.append(dict(planks, id='lab_beam_center_empty_hand', empty_hand=True,
+                       prompt='中央が{cells[1]}になる幅3マスの石レンガの梁で、2本の柱の上をつないでください。'
+                              '高さ2の柱の下端は{feet}です。中央の通路は空け、柱と土台は残してください。'))
     position = '## ブロックの位置\n- [fact] 座標はブロック1個分のマスを表す。'
     compass = (position + '東西の位置を表す x の値は東へ進むと増え、'
                '南北の位置を表す z の値は南へ進むと増える。\n')

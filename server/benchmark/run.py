@@ -129,7 +129,7 @@ def bind_fixture(task, fixture):
     feet = ', '.join(map(str, bases))
     top_y = max((cell[1] for cell in pillars), default=None)
     tops = ', '.join(str(cell) for cell in pillars if cell[1] == top_y) if task.get('existing_pillars') else ''
-    return dict(task, prompt=task['prompt'].format(holes=holes, feet=feet, tops=tops))
+    return dict(task, prompt=task['prompt'].format(holes=holes, feet=feet, tops=tops, cells=cells))
 
 
 def inference_server_info():
