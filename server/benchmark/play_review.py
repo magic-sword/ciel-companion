@@ -1040,6 +1040,32 @@ def support_response(rounds, trial):
     return {"support_response": result}
 
 
+def beam_response(rounds, trial):
+    """Separate choices at beam cells, actual block changes and the final server check."""
+    if not rounds or not trial.get("task", "").startswith(("lab_beam_", "lab_gate_beam")):
+        return {}
+    wall = (trial.get("fixture") or {}).get("wall") or {}
+    holes = wall.get("holes", [])
+    if len(holes) != 3:
+        return {}
+    first, changes = None, []
+    for row in rounds:
+        for event in row["events"]:
+            if event["kind"] != "placement" or event.get("target") not in holes:
+                continue
+            attempt = dict(line=event["line"], center=event["target"] == holes[1],
+                           item=event.get("item"), status=event.get("status"),
+                           in_skill=event.get("in_skill") is not None)
+            first = first or attempt
+            if (event.get("status") == "placed" and event.get("before") == "air"
+                    and event.get("item") and event.get("after") == event["item"]):
+                changes.append(attempt)
+    final = trial.get("final") or {}
+    return {"beam_response": dict(first_attempt=first,
+                                  changes=changes, final_blocks=final.get("goal_blocks"),
+                                  passage_clear=final.get("passage_clear"), intact=final.get("wall_intact"))}
+
+
 def gate_recovery(rounds, wall):
     """Locate beam-level actions after the fixed setup, independently of final scoring."""
     if not rounds or not wall or not wall.get("holes"):
@@ -1296,16 +1322,22 @@ def after_goal(path, trial, grace):
                 pending = None
 
     # The goal-producing action may finish inside this window. Only credit a new
-    # placement accepted and completed between this decision and the next.
+    # action accepted and completed between this decision and the next.
     by_line = dict(window)
     for i, entry in enumerate(decisions):
-        if entry.get("action") == "placeBlockAt":
+        if entry.get("action") in ("placeBlockAt", "breakBlockAt"):
             line = entry["line"]
             end = decisions[i + 1]["line"] if i + 1 < len(decisions) else last_line + 1
             accepted = [a for a in actions.values() if line < a["accepted_line"] < end]
             if len(accepted) == 1 and accepted[0].get("action_done_line", end) < end:
                 action = accepted[0]
-                block = by_line[action["action_done_line"]]["event"].get("placement") or {}
+                done = by_line[action["action_done_line"]]["event"]
+                if entry["action"] == "breakBlockAt":
+                    shortage = break_tool_shortage(done)
+                    if shortage:
+                        entry["break_shortage"] = dict(shortage, action_id=action["action_id"])
+                    continue
+                block = done.get("placement") or {}
                 args = by_line[line]["do"].get("args")
                 if (isinstance(args, list) and len(args) == 4 and block.get("item") == args[0]
                         and block.get("target") == args[1:]):
@@ -1399,7 +1431,7 @@ def export(root: Path):
             evidence = cobblestone_evidence(path) if trial["task"] == "lab_cobblestone" and rounds is not None else {}
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
                                     "placements": wall_placements(rounds, wall),
-                                    **support_response(rounds, trial),
+                                    **support_response(rounds, trial), **beam_response(rounds, trial),
                                     **column_activity(path, trial),
                                     **cursor_evidence(path, trial),
                                     **(after_goal(path, trial, (m.get("limits") or {}).get("report_grace"))

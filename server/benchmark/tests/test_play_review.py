@@ -12,6 +12,26 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_beam_review_keeps_failed_attempts_and_final_state_separate_from_changes(self):
+        from server.benchmark.play_review import beam_response
+        holes = [[x, 66, 3] for x in (-1, 0, 1)]
+        trial = dict(task="lab_beam_cells_empty_hand", fixture=dict(wall=dict(holes=holes)),
+                     final=dict(goal_blocks=[False, True, False], passage_clear=False, wall_intact=True))
+        board = dict(kind="placement", target=holes[0], item="oak_planks", before="air",
+                     after="oak_planks", status="placed")
+        rows = [dict(events=[dict(board, line=1, target=[0, 64, 3]),
+                             dict(board, line=2, target=holes[1], after="air", status="not_placed"),
+                             dict(board, line=3, in_skill=1), dict(board, line=4, status="already_present"),
+                             dict(board, line=5, after="air")])]
+        result = beam_response(rows, trial)["beam_response"]
+        self.assertTrue(result["first_attempt"]["center"])
+        self.assertEqual(result["first_attempt"]["line"], 2)
+        self.assertEqual(result["changes"], [dict(line=3, center=False, item="oak_planks",
+                                                  status="placed", in_skill=True)])
+        self.assertEqual(result["final_blocks"], [False, True, False])
+        self.assertFalse(result["passage_clear"])
+        self.assertEqual(beam_response(rows, dict(trial, task="lab_support_2")), {})
+
     def test_after_goal_does_not_count_previous_action_finishing(self):
         from server.benchmark.play_review import after_goal, after_goal_counts
         path = self.root / "trace.jsonl"
@@ -27,6 +47,22 @@ class ReviewTests(unittest.TestCase):
         counts = after_goal_counts([after_goal(path, trial, 5)])
         self.assertEqual(counts["break_cells"], {"between_base_and_goal": 1})
         self.assertEqual(counts["actions"], dict(accepted_line=1, action_started_line=1, action_done_line=0))
+
+    def test_after_goal_break_tool_shortage_even_when_call_returned_ok(self):
+        from server.benchmark.play_review import after_goal
+        path = self.root / "trace.jsonl"
+        choice = dict(kind="decision", do=dict(kind="act", action="breakBlockAt", args=[3, 66, 0]))
+        done = dict(kind="action_done", ok=True, action_id=4,
+                    output="Don't have right tools to break stone_bricks. It needs a wooden_pickaxe or better.")
+        rows = [dict(kind="goal_condition_verified", elapsed=8), choice,
+                dict(kind="world_event", event=dict(done, action_id=3)), choice,
+                dict(kind="world_event", event=dict(kind="action_accepted", action_id=4)),
+                dict(kind="world_event", event=done)]
+        path.write_text("".join(json.dumps(dict(phase="execution", t=i, **r)) + "\n"
+                                for i, r in enumerate(rows)), encoding="utf8")
+        first, second = after_goal(path, dict(time_to_goal_seconds=8), 5)["after_goal"]["decisions"]
+        self.assertNotIn("break_shortage", first)
+        self.assertEqual(second["break_shortage"], dict(action_id=4, block="stone_bricks", tool="wooden_pickaxe"))
 
     def test_after_goal_placement_requires_unique_new_action_and_matching_target(self):
         from server.benchmark.play_review import after_goal
