@@ -483,6 +483,30 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("later_decisions", result)
         self.assertEqual([e["line"] for e in result["finish_decisions"]], [2, 4])
 
+    def test_support_choice_matches_displayed_order_and_failure_visibility(self):
+        from server.benchmark.play_review import review, support_response
+        path = self.root / "trace.jsonl"
+        trial = dict(task="lab_support_1_stock_1_stone_bricks", fixture=dict(wall=dict(holes=[[3, 65, 0]])))
+        miss = dict(kind="world_event", event=dict(kind="action_done", action_id=1, placement=dict(
+            item="stone_bricks", target=[3, 65, 0], status="not_placed", reason="no_support")))
+        order = dict(kind="inventory_order", displayed=["stone_bricks", "birch_planks"], held="birch_planks")
+        decision = dict(kind="decision", inventory_before=dict(stone_bricks=1, birch_planks=1),
+                        action_summaries=[1], do=dict(kind="act", action="placeBlockAt",
+                                                     args=["birch_planks", 3, 64, 0]))
+
+        def response(*rows):
+            path.write_text("\n".join(json.dumps(dict(t=i, **r)) for i, r in enumerate(rows)), encoding="utf8")
+            return support_response(review(path), trial)["support_response"]
+
+        result = response(miss, order, decision)
+        self.assertEqual(result["first_choice_order"], dict(line=2, displayed=order["displayed"], held="birch_planks"))
+        self.assertTrue(result["failure_visible_at_choice"])
+        self.assertFalse(response(miss, order, dict(decision, action_summaries=[]))["failure_visible_at_choice"])
+        self.assertNotIn("first_choice_order", response(miss, order, dict(kind="model_invalid"), decision))
+        self.assertNotIn("first_choice_order", response(miss, order, dict(decision, do=dict(kind="check")), decision))
+        self.assertNotIn("first_choice_order", response(miss, dict(order, displayed=order["displayed"][::-1]), decision))
+        self.assertNotIn("first_choice_order", response(miss, dict(order, held="private text"), decision))
+
     def test_goal_checks_only_include_target_replies_after_last_verification(self):
         from server.benchmark.play_review import review, support_response
         path = self.root / "trace.jsonl"

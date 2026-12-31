@@ -158,6 +158,7 @@ def review(trace: Path, *, workshop=False):
     arena = 0
     request_line = None
     request_ids = None
+    inventory_order = None
     skill_operations = defaultdict(list)
     skill_sources = {}
     with trace.open(encoding="utf-8") as stream:
@@ -168,6 +169,17 @@ def review(trace: Path, *, workshop=False):
             if start is None:
                 start = e["t"]
             kind = e["kind"]
+            if kind in ("fixture", "world_joined", "world_left", "model_invalid", "model_error", "model_timeout"):
+                inventory_order = None
+            if kind == "inventory_order":
+                inventory_order = None
+                displayed = e.get("displayed")
+                held = e.get("held")
+                if (isinstance(displayed, list) and len(displayed) == 2
+                        and all(isinstance(i, str) and re.fullmatch(r"[a-z0-9_]{1,64}", i) for i in displayed)
+                        and (held is None or (isinstance(held, str) and re.fullmatch(r"[a-z0-9_]{1,64}", held)))):
+                    inventory_order = dict(line=line, displayed=displayed, held=held)
+                continue
             # Never carry the timing of an interrupted or invalid choice to a later decision.
             previous_do = do_seconds
             do_seconds = e.get("seconds") if kind == "model_do" else None
@@ -392,6 +404,9 @@ def review(trace: Path, *, workshop=False):
                     event["target"] = args
                 if isinstance(e.get("inventory_before"), dict):
                     event["inventory_before"] = {k: v for k, v in e["inventory_before"].items() if type(v) is int}
+                if inventory_order and list(event.get("inventory_before", {})) == inventory_order["displayed"]:
+                    event["inventory_order"] = inventory_order
+                inventory_order = None
                 # A boundary snapshot and the next choice are not simultaneous.
                 # Keep both numbers for review, never infer a failed action from them.
                 if isinstance(retained, dict) and "inventory_before" in event:
@@ -800,6 +815,16 @@ def support_response(rounds, trial):
             for row in rounds for e in row["events"]
             if e["kind"] == "decision" and "placement_item" in e and e["line"] > result["failure_line"]
             and ("verified_line" not in result or e["line"] < result["verified_line"])]
+
+        # Keep the observed order separate from the first server placement report.
+        if result["placement_choices"]:
+            choice_line = result["placement_choices"][0]["line"]
+            choice = next(e for e in events if e["line"] == choice_line and e["kind"] == "decision")
+            if "inventory_order" in choice:
+                result["first_choice_order"] = choice["inventory_order"]
+            action_id = reports[failed].get("action_id")
+            if type(action_id) is int and "action_summaries" in choice:
+                result["failure_visible_at_choice"] = action_id in choice["action_summaries"]
 
         retry = next((i for i in attempts if i > failed), None)
         if retry is not None:
