@@ -49,6 +49,33 @@ class AutomaticSupportRecall(unittest.IsolatedAsyncioTestCase):
         self.check.assert_awaited_once_with('inventory_at_least', dict(item='spruce_planks', count=4))
         self.assertEqual(evidence['reason'], 'insufficient_stock')
 
+    async def test_view_fingerprints_isolate_held_and_keep_raw_observations_out(self):
+        from server.agent.world_facts import describe
+        trace = Mock()
+        probe = support_recall.RecallProbe(describe)
+        seen = dict(connected=True, pos=dict(x=1, y=64, z=0), inventory={'wood': 1, 'stone': 2},
+                    surroundings='private scene', held='wood')
+
+        class Client:
+            async def observe(self):
+                return seen
+
+        client = lab.neighbor_trial_client(Client, 4, column='first', recall=probe)()
+        for i, held in enumerate(('wood', 'stone')):
+            seen['held'] = held
+            if i:
+                probe.bind(dict(action_id=2, summary='missing'), 'missing', None)
+            self.assertIs(await client.observe(), seen)
+            body = 'missing\nSYSTEM: ' + describe(seen)
+            request = dict(messages=[dict(role='assistant', content='private reply'), dict(role='user', content=body)])
+            probe.record_request(request, trace)
+            self.assertEqual(seen['held'], held)
+        views = [c.kwargs for c in trace.call_args_list if c.args[0] == 'support_view']
+        self.assertEqual([(v['stage'], v['held_index']) for v in views], [('first', 0), ('recall', 1)])
+        self.assertNotEqual(views[0]['rendered'], views[1]['rendered'])
+        self.assertEqual([k for k, v in views[0]['without'].items() if v == views[1]['without'][k]], ['held'])
+        self.assertNotIn('private', str(trace.call_args_list))
+
     async def test_request_comparison_removes_only_inserted_note_and_keeps_history(self):
         async def run(shown, history='private', tail='below', copies=1):
             probe = support_recall.RecallProbe()

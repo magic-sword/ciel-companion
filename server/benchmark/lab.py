@@ -1008,6 +1008,12 @@ def neighbor_trial_client(base, show, *, column=False, select=None, recall=None)
         refresh_target = None
         previous_miss = None
 
+        async def observe(self):
+            seen = await super().observe()
+            if recall is not None:
+                recall.observe(seen)
+            return seen
+
         async def events(self, after, wait_ms=0):
             page = await super().events(after, wait_ms)
             for event in page['events']:

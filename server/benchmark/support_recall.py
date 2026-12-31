@@ -9,8 +9,35 @@ from .play_review import existing_then_above
 
 class RecallProbe:
     """Compare the request immediately after lookup, without changing any message sent."""
-    def __init__(self):
+    def __init__(self, describe=None):
         self.pending = None
+        self.describe = describe
+        self.first = True
+        self.seen = None
+
+    def observe(self, seen):
+        if self.first or self.pending:
+            self.seen = seen
+
+    def record_view(self, messages, trace):
+        seen, self.seen = self.seen, None
+        if not self.describe or not seen:
+            return
+        rendered = self.describe(seen)
+        last = messages[-1]
+        if last['role'] != 'user' or last['content'].count('SYSTEM: ' + rendered) != 1:
+            return
+        # Re-render copies only. An equal omission hash isolates a differing field.
+        fields = ('pos', 'health', 'food', 'inventory', 'held', 'owner_seen', 'players',
+                  'hostiles', 'blocks', 'surroundings', 'night', 'summary')
+        without = {key: fingerprint(self.describe({k: v for k, v in seen.items() if k != key}))
+                   for key in fields}
+        stock = list(seen.get('inventory') or {})
+        held = seen.get('held')
+        index = stock.index(held) if held in stock else (-1 if held else None)
+        reply = messages[-2] if len(messages) > 1 and messages[-2]['role'] == 'assistant' else None
+        trace('support_view', stage='first' if self.first else 'recall', rendered=fingerprint(rendered),
+              without=without, held_index=index, reply=fingerprint(reply) if reply else None)
 
     def bind(self, event, original, memory):
         insert = '\n' + memory.rstrip() if memory else ''
@@ -21,6 +48,9 @@ class RecallProbe:
         self.pending = (event['action_id'], displayed, control)
 
     def record_request(self, request, trace):
+        if self.first or self.pending:
+            self.record_view(request['messages'], trace)
+            self.first = False
         if self.pending is None:
             return
         action, displayed, control = self.pending

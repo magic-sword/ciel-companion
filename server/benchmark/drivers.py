@@ -977,7 +977,7 @@ class LoopDriver:
             client_type = inventory_order_client(client_type, self.first_item, self.trace)
         if self.support_select is not None:
             from .support_recall import RecallProbe
-            self.recall_probe = RecallProbe()
+            self.recall_probe = RecallProbe(world_loop.describe)
             client_type = neighbor_trial_client(client_type, True if self.existing_recall else 4,
                                                 column=False if self.existing_recall else 'first',
                                                 select=self.support_select, recall=self.recall_probe)
