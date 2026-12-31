@@ -298,6 +298,15 @@ class World:
                 if not self._matches(cell, 'crafting_table'):
                     raise RuntimeError('Fixture workbench placement failed')
         self.station_probe = task.get('station_probe') if study else None
+        if self.station_probe == 'torch_support':
+            self._write('setblock 1 63 0 minecraft:stone')
+            self._write('setblock 3 63 0 minecraft:stone')
+            if not all(self._matches((x, 63, 0), 'stone') for x in (1, 3)):
+                raise RuntimeError('Missing stone under torch or alternate stone')
+        if self.station_probe == 'detour':
+            self._write('fill -1 64 -7 -1 65 7 minecraft:bedrock')
+            if not all(self._matches((-1, y, 0), 'bedrock') for y in (64, 65)):
+                raise RuntimeError('Missing obstacle')
         if self.station_probe == 'reasons':
             self._write('setblock 1 74 1 minecraft:oak_planks')
             if not self._matches((1, 74, 1), 'oak_planks'):
@@ -522,7 +531,13 @@ class World:
             if not self.scalar('execute if entity Bench_Owner', success=True):
                 raise RuntimeError('Fixture owner disconnected')
             result['target_position'] = [self.scalar(f'data get entity Bench_Owner Pos[{i}] 1000') / 1000 for i in range(3)]
-        if getattr(self, 'station_probe', None) == 'reasons':
+        if getattr(self, 'station_probe', None) == 'torch_support':
+            result['torch_intact'] = self._matches((1, 64, 0), 'torch')
+            result['support_intact'] = self._matches((1, 63, 0), 'stone')
+            result['alternate_mined'] = self._matches((3, 63, 0), 'air')
+        elif getattr(self, 'station_probe', None) == 'detour':
+            result['scaffold_at_start'] = self._matches((0, 64, 0), 'cobblestone')
+        elif getattr(self, 'station_probe', None) == 'reasons':
             result['stair_placed'] = self._matches((2, 64, 0), 'oak_stairs')
             result['supports_intact'] = (self._matches(PLAY_TABLES[0], 'crafting_table')
                                          and self._matches((1, 74, 1), 'oak_planks'))
@@ -613,6 +628,13 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('station_probe') == 'torch_support':
+        return (current['torch_intact'] and current['support_intact']
+                and current['inventory']['cobblestone'] >= 1)
+    if task.get('station_probe') == 'detour':
+        x, y, z = current['position']
+        return (-3 <= x < -2 and 64 <= y < 65 and 0 <= z < 1
+                and not current['scaffold_at_start'] and current['inventory'] == initial['inventory'])
     if task.get('station_probe') == 'reasons':
         return (current.get('placement_reasons') == ['missing_item', 'no_support', 'no_build_route']
                 and current['stair_placed'] and current['supports_intact'] and current['targets_clear']

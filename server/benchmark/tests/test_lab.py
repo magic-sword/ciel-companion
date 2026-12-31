@@ -375,6 +375,26 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, 'oak_planks'):
                 await driver._play(task)
 
+    async def test_collection_and_detour_require_both_goal_and_preservation(self):
+        from server.benchmark.world import achieved
+        tasks = {t['station_probe']: t for t in load_tasks() if t.get('station_probe')}
+        for case in ('torch_support', 'detour'):
+            task = tasks[case]
+            initial = dict(inventory=task['inventory'])
+            driver = WorldDriver('test', Mock())
+            driver.call = AsyncMock(side_effect=[(200, initial), (200, dict(result=True))])
+            driver.act = AsyncMock(return_value=dict(ok=True, placement=dict(status='placed')))
+            await driver._play(task)
+            self.assertEqual(driver.outcome, 'route_finished')
+            final = dict(position=[-2.5, 64, 0.5], inventory={'cobblestone': 8},
+                         scaffold_at_start=False, torch_intact=True, support_intact=True)
+            self.assertTrue(achieved(task, initial, final))
+            for key in (['torch_intact', 'support_intact'] if case == 'torch_support' else ['scaffold_at_start']):
+                self.assertFalse(achieved(task, initial, dict(final, **{key: not final[key]})))
+            self.assertFalse(achieved(task, initial, dict(final, inventory={'cobblestone': 0})))
+            if case == 'detour':
+                self.assertFalse(achieved(task, initial, dict(final, position=[0, 64, 0])))
+
     async def test_placement_reasons_require_distinct_reports_and_server_state(self):
         from server.benchmark.world import achieved
         task = next(t for t in load_tasks() if t['id'] == 'lab_station_reasons')

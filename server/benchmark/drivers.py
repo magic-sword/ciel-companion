@@ -473,6 +473,17 @@ class WorldDriver:
     async def _station_probe(self, task):
         from .world import TOWER_BASE, TOWER_TOP, TOWER_CASES, HIGH_TOP, DOOR_CASES, PLANK_RING, PLAY_TABLES
         case = task['station_probe']
+        if case in ('torch_support', 'detour'):
+            if case == 'torch_support':
+                placed = await self.act('!placeBlockAt("torch", 1, 64, 0)')
+                if placed.get('placement', {}).get('status') != 'placed':
+                    raise RuntimeError('Missing fresh torch before collection')
+                result = await self.act('!collectBlocks("cobblestone", 1)')
+            else:
+                result = await self.act('!goToCoordinates(-3, 64, 0, 0)')
+            if result.get('ok'):
+                self.outcome = 'route_finished'
+            return
         if case == 'reasons':
             stair = await self.act('!placeBlockAt("oak_stairs", 2, 64, 0)')
             if stair.get('placement', {}).get('status') != 'placed':
