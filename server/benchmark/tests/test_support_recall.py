@@ -69,6 +69,39 @@ class AutomaticSupportRecall(unittest.IsolatedAsyncioTestCase):
             results.append((client.check.await_args_list, evidence['candidate_sha256']))
         self.assertEqual(*results)
 
+    async def test_existing_block_requires_verified_same_material_and_free_cell_above(self):
+        from server.benchmark.play_review import existing_then_above, column_runs
+
+        def step(action, y, existing):
+            p = dict(item='oak_planks', target=[2, y, -3], before='oak_planks' if existing else 'air',
+                     after='oak_planks', status='already_present' if existing else 'placed')
+            return [dict(kind='world_act', action_id=action, command=f'placeBlockAt("oak_planks", 2, {y}, -3)'),
+                    dict(kind='world_event', event=dict(kind='action_done', action_id=action, ok=True, placement=p))]
+
+        first, second = step(1, 65, True), step(2, 66, False)
+        examples = list(existing_then_above(first + second))
+        self.assertEqual(examples, [dict(item='oak_planks', lines=[2, 4])])
+        self.assertFalse(list(column_runs(first + second + step(3, 67, False))))
+        for other in (step(3, 66, False), step(2, 67, False), [dict(kind='fixture')] + second):
+            self.assertFalse(list(existing_then_above(first + other)))
+        second[1]['event']['in_skill'] = 1
+        self.assertFalse(list(existing_then_above(first + second)))
+        hit = dict(item='stone_bricks', before='stone_bricks', after='stone_bricks',
+                   status='already_present', target=[4, 90, 7])
+        top = dict(target=[4, 91, 7], name='air')
+        for show in (True, False):
+            select, evidence = support_recall.existing_lookup((examples, {}), show=show)
+            for invalid in (dict(top, name='stone'), dict(top, target=[4, 89, 7])):
+                self.assertIsNone(await select(hit, [invalid], self.check))
+            note = await select(hit, [top], self.check)
+            self.check.assert_awaited_once_with('inventory_at_least', dict(item='stone_bricks', count=1))
+            self.check.reset_mock()
+            self.assertEqual(evidence['existing'], examples[0])
+            self.assertEqual(bool(note), show)
+            if show:
+                self.assertIn('oak_planks', note)
+                self.assertNotIn('stone_bricks', note)
+
     def test_reject_combining_with_preselected_notes(self):
         args = SimpleNamespace(support_recall='shown', mode='loop', workspace='example',
                                workspace_scope='game', save_workspace=None)

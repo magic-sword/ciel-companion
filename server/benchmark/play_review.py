@@ -488,10 +488,8 @@ def play_choices(rounds):
     }
 
 
-def column_runs(rows):
-    """Yield maximal runs of direct, verified placements, crossing only retained rounds."""
-    lines = []
-    previous = None
+def direct_column_steps(rows):
+    """Yield verified command/result pairs, with empty steps marking interruptions."""
     command = None
     stopped = retained = False
     for line, row in enumerate(rows, 1):
@@ -518,23 +516,48 @@ def column_runs(rows):
         current = None
         if (done and not stopped and command and type(action) is int and command.get("action_id") == action
                 and event.get("ok") is True and event.get("in_skill") is None
-                and placement.get("status") == "placed" and placement.get("before") == "air"
+                and ((placement.get("status") == "placed" and placement.get("before") == "air")
+                     or (placement.get("status") == "already_present" and placement.get("before") == item))
                 and isinstance(item, str) and re.fullmatch(r"[a-z0-9_]{1,64}", item)
                 and placement.get("after") == item and isinstance(xyz, list) and len(xyz) == 3
                 and all(type(n) is int for n in xyz)):
             x, y, z = xyz
             if command.get("command") == f'placeBlockAt("{item}", {x}, {y}, {z})':
                 current = (item, x, y, z, action)
-        if previous and current != (previous[0], previous[1], previous[2]+1, previous[3], previous[4]+1):
+        yield line, placement.get("status"), current
+        command = row if kind == "world_act" else None
+        if kind in ("fixture", "play", "world_left", "world_joined"):
+            stopped = retained = False
+
+
+def next_above(previous, current):
+    item, x, y, z, action = previous
+    return current == (item, x, y+1, z, action+1)
+
+
+def existing_then_above(rows):
+    """The same block was already present, then the next action placed one above it."""
+    previous = None
+    for line, status, current in direct_column_steps(rows):
+        if previous and status == "placed" and next_above(previous, current):
+            yield dict(item=previous[0], lines=[previous_line, line])
+        previous = current if status == "already_present" else None
+        previous_line = line
+
+
+def column_runs(rows):
+    """Yield maximal runs of direct, verified placements, crossing only retained rounds."""
+    lines = []
+    previous = None
+    for line, status, step in direct_column_steps(rows):
+        current = step if status == "placed" else None
+        if previous and not next_above(previous, current):
             if len(lines) >= 3:
                 yield dict(item=previous[0], lines=lines)
             lines = []
         if current:
             lines.append(line)
         previous = current
-        command = row if kind == "world_act" else None
-        if kind in ("fixture", "play", "world_left", "world_joined"):
-            stopped = retained = False
     if len(lines) >= 3:
         yield dict(item=previous[0], lines=lines)
 
