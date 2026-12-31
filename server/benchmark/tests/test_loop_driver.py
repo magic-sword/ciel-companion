@@ -15,6 +15,20 @@ class Trace(list):
 
 
 class LoopDriverTests(unittest.TestCase):
+    def test_decision_retains_only_summary_ids_visible_when_inference_started(self):
+        trace = Trace()
+        driver = LoopDriver('', trace)
+        driver.loop = SimpleNamespace(history=[dict(role='user', content='result #1'),
+                                               dict(role='assistant', content='result #2')])
+        for i in (1, 2):
+            driver.record('world_event', event=dict(kind='action_done', action_id=i, summary=f'result #{i}'))
+        driver.record('model_request')
+        driver.loop.history.append(dict(role='user', content='result #2'))
+        driver.record('decision', do=dict(kind='end'))
+        self.assertEqual(trace[-1], dict(kind='decision', do=dict(kind='end'), action_summaries=[1]))
+        driver.record('decision', do=dict(kind='end'))
+        self.assertNotIn('action_summaries', trace[-1])
+
     def test_the_loop_records_map_onto_the_scorer(self):
         trace = Trace()
         d = LoopDriver(world_url='http://127.0.0.1:8776', trace=trace)

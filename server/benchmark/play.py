@@ -104,6 +104,25 @@ def summary(root: Path) -> dict:
             'places': places}
 
 
+class ActionSummaries:
+    """Keep recent direct results locally. Export only IDs visible at inference start."""
+
+    def __init__(self):
+        self.recent = deque(maxlen=40)
+
+    def remember(self, event):
+        if (event.get('kind') == 'action_done' and not event.get('in_skill')
+                and type(event.get('action_id')) is int and isinstance(event.get('summary'), str)
+                and event['summary'].strip()):
+            self.recent.append((event['action_id'], event['summary']))
+
+    def visible(self, loop):
+        if not isinstance(getattr(loop, 'history', None), list):
+            return None
+        observations = [m['content'] for m in loop.history if m['role'] == 'user']
+        return [key for key, text in self.recent if any(text in message for message in observations)]
+
+
 class PlayDriver:
     """The loop with learning on, playing by itself. Counts decisions and reflections."""
 
@@ -118,23 +137,17 @@ class PlayDriver:
         self.loop = None
         self.decisions = self.reflections = 0
         self.memories = []
-        self.action_summaries = deque(maxlen=40)
+        self.action_summaries = ActionSummaries()
 
     def record(self, kind, **data):
         if kind == 'world_event':
-            event = data.get('event') or {}
-            if (event.get('kind') == 'action_done' and not event.get('in_skill')
-                    and type(event.get('action_id')) is int and isinstance(event.get('summary'), str)
-                    and event['summary'].strip()):
-                self.action_summaries.append((event['action_id'], event['summary']))
+            self.action_summaries.remember(data.get('event') or {})
         if kind == 'model_request' and data.get('purpose') != 'reflect':
             self.decisions += 1
-            if isinstance(getattr(self.loop, 'history', None), list):
+            visible = self.action_summaries.visible(self.loop)
+            if visible is not None:
                 data['history_messages'] = len(self.loop.history)
-                # Record IDs only, never the messages. A completed command can still be absent.
-                observations = [m['content'] for m in self.loop.history if m['role'] == 'user']
-                data['action_summaries'] = [key for key, text in self.action_summaries
-                                            if any(text in message for message in observations)]
+                data['action_summaries'] = visible
             # Inspect only the operation types submitted for this decision.
             fmt = getattr(self.loop, 'format', None) or {}
             schema = fmt.get('json_schema', {}).get('schema', {})

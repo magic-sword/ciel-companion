@@ -356,6 +356,9 @@ def review(trace: Path, *, workshop=False):
                                 and args[:3] == previous_result["known_table"])
                     previous_result = None
                 event["choice"] = label
+                ids = e.get("action_summaries")
+                if isinstance(ids, list) and all(type(i) is int for i in ids):
+                    event["action_summaries"] = ids
                 if choice["kind"] == "check" and choice.get("predicate") == "block_at":
                     event["predicate"] = "block_at"
                 event.update(furnace_view(e.get("surroundings_before")))
@@ -734,7 +737,7 @@ def support_response(rounds, trial):
         if verified:
             result["verified_line"] = verified["line"]
             result["later_decisions"] = [
-                dict(line=e["line"], choice=e["choice"], **({"outcome": e["outcome"]} if "outcome" in e else {}))
+                {key: e[key] for key in ("line", "choice", "outcome", "action_summaries") if key in e}
                 for e in events if e["kind"] == "decision" and e["line"] > verified["line"]]
             result["completion_observed"] = trial.get("completion_observed")
     if failed is not None:

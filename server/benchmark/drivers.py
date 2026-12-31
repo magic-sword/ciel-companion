@@ -836,6 +836,9 @@ class LoopDriver:
                  first_item=None, **_):
         self.gate_view = gate_view
         self.show_neighbors = show_neighbors
+        from .play import ActionSummaries
+        self.action_summaries = ActionSummaries()
+        self.request_summaries = None
         self.recall_note = recall_note
         self.first_item = first_item
         self.partial_edits = partial_edits
@@ -854,7 +857,14 @@ class LoopDriver:
     def record(self, kind, **data):
         now = time.time()
         if kind == 'model_request':
+            self.request_summaries = self.action_summaries.visible(self.loop)
+            # Pending agent events can be flushed after the decision. Bind evidence here instead.
             self.pending.append({'t': now, 'kind': 'model_request', **data})
+        elif kind == 'decision':
+            if self.request_summaries is not None:
+                data['action_summaries'] = self.request_summaries
+                self.request_summaries = None
+            self.trace(kind, **data)
         elif kind == 'model_response':
             self.pending.append({'t': now, 'kind': 'model_response', **data})
         elif kind == 'say':
@@ -881,6 +891,7 @@ class LoopDriver:
             self.trace('game_result', id=request, name='minecraft_stop_moving', result=data.get('result'))
         elif kind == 'world_event':
             e = data['event']
+            self.action_summaries.remember(e)
             if e.get('kind') == 'skill_done':
                 self.last_skill = e
             if e.get('kind') == 'action_done':
