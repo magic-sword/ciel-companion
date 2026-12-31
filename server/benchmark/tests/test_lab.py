@@ -872,6 +872,29 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('vertical_neighbors', later)
             self.assertEqual(client.check.await_count, 2)
 
+    async def test_existing_count_only_relabels_first_verified_unchanged_direct_result(self):
+        from server.benchmark.lab import existing_count_client
+        tasks = {t['id']: t for t in load_tasks()}
+        base = tasks['lab_beam_offset_positive_greedy']
+        self.assertEqual(tasks[base['id'] + '_count'], dict(base, id=base['id'] + '_count', explicit_existing=True))
+        placement = dict(status='already_present', before='oak_planks', after='oak_planks', item='oak_planks')
+        event = dict(kind='action_done', placement=placement, summary='操作 #3：oak_planks (1, 2, 3) 設置済み。')
+
+        class Client:
+            async def events(self, after, wait_ms):
+                return dict(events=[dict(event, in_skill=0), dict(event, placement=dict(placement, status='placed')),
+                                    event.copy(), event.copy()])
+
+        client = existing_count_client(Client)()
+        results = (await client.events(0))['events']
+        self.assertEqual([i for i, e in enumerate(results) if e.get('explicit_existing')], [2])
+        self.assertIn('今回の新規設置は0個', results[2]['summary'])
+        self.assertEqual(results[2]['placement'], placement)
+        self.assertEqual((await client.events(4))['events'][2], event)
+        placement['before'] = 'air'
+        with self.assertRaisesRegex(RuntimeError, 'Unverified'):
+            await existing_count_client(Client)().events(0)
+
     async def test_greedy_gate_changes_only_first_decision_temperature(self):
         from server.benchmark.lab import first_decision_client
         tasks = {t['id']: t for t in load_tasks()}

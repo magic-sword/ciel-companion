@@ -386,6 +386,30 @@ def first_decision_client(client, trace, prompt, *, greedy=False):
     return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
 
 
+def existing_count_client(base):
+    """Clarify the first unchanged direct placement without suggesting a different target."""
+    class ExistingCountClient(base):
+        reported = False
+
+        async def events(self, after, wait_ms=0):
+            page = await super().events(after, wait_ms)
+            for event in page['events']:
+                placement = event.get('placement') or {}
+                if (self.reported or event.get('kind') != 'action_done' or event.get('in_skill') is not None
+                        or placement.get('status') != 'already_present'):
+                    continue
+                summary = event.get('summary') or ''
+                if (not placement.get('item') or placement['item'] != placement.get('before')
+                        or placement['item'] != placement.get('after') or summary.count('設置済み') != 1):
+                    raise RuntimeError('Unverified unchanged placement')
+                event['summary'] = summary.replace('設置済み', '元から同じブロックがあり、今回の新規設置は0個')
+                event['explicit_existing'] = True
+                self.reported = True
+            return page
+
+    return ExistingCountClient
+
+
 def inventory_order_client(base, first, trace):
     """Vary only the order of the two supplied entries in the text observation."""
     class InventoryOrderClient(base):
@@ -722,7 +746,10 @@ def study_tasks(tasks):
     for label, offset in [('negative', -3), ('zero', 0), ('positive', 3)]:
         base_gate = dict(beam, id=f'lab_beam_offset_{label}', gate_offset=offset)
         result.append(base_gate)
-        result.append(dict(base_gate, id=base_gate['id'] + '_greedy', greedy_first=True))
+        greedy = dict(base_gate, id=base_gate['id'] + '_greedy', greedy_first=True)
+        result.append(greedy)
+        if offset == 3:
+            result.append(dict(greedy, id=greedy['id'] + '_count', explicit_existing=True))
     view = dict(beam, modes=['world'], view_probe=True)
     result.append(dict(view, id='lab_view_original', diagnostics='upstream-view'))
     result.append(dict(view, id='lab_view_center'))
@@ -825,7 +852,7 @@ def scripted_lab_task(task):
 def validate_lab(args, tasks):
     lab = [task['id'].startswith('lab_') for task in tasks]
     if getattr(args, 'support_recall', None):
-        other = {'own_recall', 'play_recovery', 'study_knowledge', 'show_neighbors', 'gate_view', 'describe_beam'}
+        other = {'own_recall', 'play_recovery', 'study_knowledge', 'show_neighbors', 'gate_view', 'describe_beam', 'explicit_existing'}
         if (args.mode != 'loop' or not args.workspace or args.workspace == 'empty'
                 or args.workspace_scope != 'game' or args.save_workspace or not all(lab)
                 or any(other.intersection(task) for task in tasks)):

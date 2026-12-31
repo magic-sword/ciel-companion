@@ -637,6 +637,7 @@ async def run(args, *, clock=time.monotonic):
                                                  show_neighbors=task.get('show_neighbors'), recall_note=recall_note,
                                                  support_select=support_select,
                                                  existing_recall=existing,
+                                                 explicit_existing=task.get('explicit_existing', False),
                                                  probe_column=task.get('probe_column', False),
                                                  first_item=task.get('first_item'),
                                                  craft_items=args.actions in ITEM_ACTION_SETS or task.get('craft_items', False),

@@ -883,7 +883,9 @@ class LoopDriver:
 
     def __init__(self, world_url, trace, exclude=(), diagnostics=None, drop_terrain=None, hide_drops=False,
                  craft_items=False, partial_edits=False, gate_view=None, show_neighbors=None, recall_note=None,
-                 first_item=None, probe_column=False, support_select=None, existing_recall=False, **_):
+                 first_item=None, probe_column=False, support_select=None, existing_recall=False,
+                 explicit_existing=False, **_):
+        self.explicit_existing = explicit_existing
         self.gate_view = gate_view
         self.show_neighbors = show_neighbors
         self.probe_column = probe_column
@@ -978,6 +980,9 @@ class LoopDriver:
                                                 select=self.support_select)
         elif self.show_neighbors is not None:
             client_type = neighbor_trial_client(client_type, self.show_neighbors, column=self.probe_column)
+        if self.explicit_existing:
+            from .lab import existing_count_client
+            client_type = existing_count_client(client_type)
         if self.gate_view in ('hidden', *COMPACT_VIEWS):
             client_type = gate_trial_client(client_type, self.gate_view)
         client = client_type(self.url, diagnostics=self.diagnostics, craft_items=self.craft_items)
