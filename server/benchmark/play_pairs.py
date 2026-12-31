@@ -52,6 +52,33 @@ def counts(trace):
                 obtain_hint=any('!obtainItem' in s for s in output))
 
 
+def wall_method(rounds, wall):
+    """Link placements to skill invocations, independently of the final wall score."""
+    events = [e for row in rounds for e in row['events']]
+    goal = next((e['line'] for e in events if e['kind'] == 'goal_condition_verified'), None)
+    runs = {}
+    places = []
+    for e in events:
+        if e['kind'] == 'skill' and type(e.get('run_id')) is int:
+            runs[e['run_id']] = e
+        if (e['kind'] != 'placement' or e.get('status') != 'placed'
+                or e.get('item') != 'stone_bricks' or e.get('target') not in wall['holes']):
+            continue
+        run_id = e.get('in_skill')
+        run = runs.get(run_id) if type(run_id) is int else None
+        entry = dict(line=e['line'], hole=wall['holes'].index(e['target']),
+                     method='direct' if run_id is None else 'skill')
+        if run:
+            entry['call_line'] = run['line']
+            # The review links only a matching skill name and version.
+            if run.get('source_event') in ('skill_written', 'skill_restored'):
+                entry.update(source=run['source_event'], source_line=run['source_line'])
+        places.append(entry)
+    return dict(placements=places, verified_line=goal,
+                decisions_before_verification=None if goal is None else sum(
+                    e['kind'] == 'decision' and e['line'] < goal for e in events))
+
+
 def arm(roots, expected, workspace, *, scope='game'):
     trials = {}
     hashes = set()
@@ -83,7 +110,10 @@ def arm(roots, expected, workspace, *, scope='game'):
                 t = dict(t, fixture=fixture)
             if t['task'].startswith('lab_transfer_'):
                 stats['completion_observed'] = t.get('completion_observed')
-                stats.update(mining_evidence(review(trace), t))
+                rounds = review(trace)
+                stats.update(mining_evidence(rounds, t))
+                if t['task'].startswith('lab_transfer_wall_') and t['fixture'].get('wall'):
+                    stats['wall_method'] = wall_method(rounds, t['fixture']['wall'])
             trials[key] = (t, stats)
     if len(hashes) != 1 or not trials:
         raise ValueError('Expected a single fixed workspace across trials')

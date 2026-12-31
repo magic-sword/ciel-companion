@@ -7,6 +7,28 @@ import unittest
 from server.benchmark.play_pairs import compare
 
 
+class WallMethod(unittest.TestCase):
+    def test_links_observed_placements_and_separates_post_goal_decisions(self):
+        from server.benchmark.play_pairs import wall_method
+        wall = dict(holes=[[1, 64, 3], [2, 64, 3]])
+        placed = dict(kind='placement', status='placed', item='stone_bricks', target=wall['holes'][1])
+        rows = [dict(events=[
+            dict(kind='decision', line=1), dict(placed, line=2),
+            dict(kind='skill', run_id=7, line=5, source_event='skill_written', source_line=4),
+            dict(placed, in_skill=7, line=6, target=wall['holes'][0]),
+            dict(placed, in_skill=8, line=7, status='already_present'),
+            dict(placed, in_skill=8, line=8, target=[9, 64, 3]),
+            dict(placed, in_skill=8, line=9),
+            dict(kind='goal_condition_verified', line=10), dict(kind='decision', line=11)])]
+        result = wall_method(rows, wall)
+        self.assertEqual(result['decisions_before_verification'], 1)
+        self.assertEqual(result['placements'], [
+            dict(line=2, method='direct', hole=1),
+            dict(line=6, method='skill', hole=0, call_line=5, source='skill_written', source_line=4),
+            dict(line=9, method='skill', hole=1)])
+        self.assertIsNone(wall_method([], wall)['decisions_before_verification'])
+
+
 class PairedStudy(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()

@@ -803,10 +803,11 @@ def skill_activity(rounds):
     return dict(skills)
 
 
-def wall_placements(rounds, wall):
+def wall_placements(rounds, wall, task=""):
     """Classify observed targets for review only, without exposing the answer to the loop."""
     if not wall or not rounds:
         return None
+    removed_center = task.startswith(("lab_drop_beam", "lab_beam_collect_")) and len(wall["holes"]) == 3
     counts = Counter()
     for row in rounds:
         for event in row["events"]:
@@ -814,14 +815,16 @@ def wall_placements(rounds, wall):
                 continue
             target = event.get("target")
             if isinstance(target, list) and len(target) == 3 and all(type(n) is int for n in target):
-                event["cell"] = next((k for k in ("holes", "original", "passage")
-                                      if target in wall[k]), "outside")
+                event["cell"] = next((k for k in ("holes", "original", "passage", "repair")
+                                      if target in wall.get(k, [])), "outside")
             else:
                 event["cell"] = "unknown"
             if event["kind"] == "world_check":
                 # A true answer can still confirm dirt in a stone beam or a blocked passage.
-                if event["cell"] in ("original", "holes", "passage"):
-                    required = "air" if event["cell"] == "passage" else "stone_bricks"
+                if event["cell"] in ("original", "holes", "passage", "repair"):
+                    empty = (event["cell"] == "passage" or (removed_center and target == wall["holes"][1])
+                             or (event["cell"] == "repair" and task.startswith("lab_drop_beam_wall_")))
+                    required = "air" if empty else "stone_bricks"
                     event["required_block"] = required
                     if event["matches"] != "unknown" and "observed" in event:
                         event["meets_requirement"] = event["observed"] == required
@@ -1514,7 +1517,7 @@ def export(root: Path):
             recovery = gate_recovery(rounds, wall)
             evidence = cobblestone_evidence(path) if trial["task"] == "lab_cobblestone" and rounds is not None else {}
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
-                                    "placements": wall_placements(rounds, wall),
+                                    "placements": wall_placements(rounds, wall, trial["task"]),
                                     **support_response(rounds, trial), **beam_response(rounds, trial),
                                     **beam_retention(path, trial), **column_activity(path, trial),
                                     **beam_pickup_evidence(rounds, trial), **cursor_evidence(path, trial),

@@ -871,6 +871,20 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(response()["failure_line"], 30)
         self.assertNotIn("next_line", response())
 
+    def test_beam_removal_and_wall_repair_have_distinct_required_cells(self):
+        from server.benchmark.play_review import wall_placements
+        center, patch = [0, 66, 3], [2, 64, 1]
+        wall = dict(holes=[[-1, 66, 3], center, [1, 66, 3]], repair=[patch], original=[], passage=[])
+        checks = [dict(kind="world_check", target=t, observed=name, matches=True)
+                  for t, name in [(center, "air"), (patch, "stone_bricks")]]
+        rows = [dict(events=checks + [dict(kind="placement", status="placed", target=patch)])]
+        self.assertEqual(wall_placements(rows, wall, "lab_drop_beam_reuse"), dict(placed=1, placed_repair=1))
+        self.assertTrue(all(c["meets_requirement"] for c in checks))
+        wall_placements(rows, wall, "lab_drop_beam_wall_none")
+        self.assertFalse(checks[1]["meets_requirement"])
+        wall_placements(rows, wall, "lab_gate_beam")
+        self.assertFalse(checks[0]["meets_requirement"])
+
     def test_gate_target_labels_do_not_count_already_present_as_new_construction(self):
         from server.benchmark.play_review import wall_placements
         wall = dict(holes=[[3, 66, 1]], passage=[[3, 64, 0]], original=[[3, 63, 1]])
