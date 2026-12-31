@@ -71,6 +71,18 @@ def placement_followup(placement, decision):
     return result
 
 
+def furnace_view(text):
+    """Index the displayed position and optional light, never infer it from the fixture."""
+    if not isinstance(text, str):
+        return {}
+    matches = re.findall(r"^見えるかまど（x,y,z）：furnace \((-?\d{1,8}),(-?\d{1,8}),(-?\d{1,8})\)(?: (点火中|消火中))?。$",
+                         text, re.MULTILINE)
+    if len(matches) != 1:
+        return {}
+    x, y, z, light = matches[0]
+    return {"furnace_view": {"position": [int(x), int(y), int(z)], "lit": {"点火中": True, "消火中": False}.get(light)}}
+
+
 def smelt_report(output):
     """Keep only unambiguous equipment or yield reports, independent of transport success."""
     if not isinstance(output, str):
@@ -320,6 +332,9 @@ def review(trace: Path, *, workshop=False):
                                 and args[:3] == previous_result["known_table"])
                     previous_result = None
                 event["choice"] = label
+                event.update(furnace_view(e.get("surroundings_before")))
+                if label == "end" and choice.get("outcome") in ("done", "cannot", "waiting_owner"):
+                    event["outcome"] = choice["outcome"]
                 if label == "smeltItem" and isinstance(args, list) and args:
                     if isinstance(args[0], str) and re.fullmatch(r"[a-z0-9_]+", args[0]):
                         event["smelt_input"] = args[0]

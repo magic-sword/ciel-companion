@@ -60,6 +60,27 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual((made["source"], made["reported"], made["item"]), ("cobblestone", 4, "stone"))
         self.assertNotIn("private", str(events))
 
+    def test_visible_furnace_is_separate_from_block_listing_and_completion(self):
+        from server.benchmark.play_review import review
+        path = self.root / "trace.jsonl"
+        prefix = "見えるかまど（x,y,z）：furnace (-4,64,2)"
+        rows = [dict(t=i, kind="decision", do=dict(kind="end", outcome=result),
+                     block_names_before=["furnace"], surroundings_before=text)
+                for i, (text, result) in enumerate([
+                    ("private", "private"), (prefix + "。", "cannot"),
+                    ("private\n" + prefix + " 点火中。", "done"), (prefix + " 消火中。", "waiting_owner"),
+                    (prefix + "。\n" + prefix + " 点火中。", "done")])]
+        path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        events = review(path)[0]["events"]
+        self.assertTrue(events[0]["furnace_listed"])
+        self.assertNotIn("furnace_view", events[0])
+        self.assertNotIn("furnace_view", events[-1])
+        for event, lit in zip(events[1:4], [None, True, False]):
+            self.assertEqual(event["furnace_view"]["position"], [-4, 64, 2])
+            self.assertIs(event["furnace_view"]["lit"], lit)
+        self.assertEqual([e["outcome"] for e in events[1:4]], ["cannot", "done", "waiting_owner"])
+        self.assertNotIn("private", str(events))
+
     def test_smelt_decision_and_internal_station_use_are_independent(self):
         from server.benchmark.play_review import review
         path = self.root / "trace.jsonl"
