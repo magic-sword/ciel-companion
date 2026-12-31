@@ -690,12 +690,12 @@ def study_tasks(tasks):
     for label, offset in [('negative', -3), ('zero', 0), ('positive', 3)]:
         result.append(dict(beam, id=f'lab_beam_offset_{label}', gate_offset=offset))
     view = dict(beam, modes=['world'], view_probe=True)
-    result.append(dict(view, id='lab_view_original'))
-    result.append(dict(view, id='lab_view_center', diagnostics='block-view'))
+    result.append(dict(view, id='lab_view_original', diagnostics='upstream-view'))
+    result.append(dict(view, id='lab_view_center'))
     for side, label in [(-1, 'north'), (1, 'south')]:
         edge = dict(view, view_side=side)
-        result.append(dict(edge, id=f'lab_view_{label}_original'))
-        result.append(dict(edge, id=f'lab_view_{label}_center', diagnostics='block-view'))
+        result.append(dict(edge, id=f'lab_view_{label}_original', diagnostics='upstream-view'))
+        result.append(dict(edge, id=f'lab_view_{label}_center'))
     for axis in ('x', 'z'):
         for order in ('asc', 'desc'):
             result.append(dict(beam, id=f'lab_beam_{axis}_{order}', gate_axis=axis, reverse_feet=order == 'desc'))

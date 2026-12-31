@@ -596,9 +596,13 @@ Pop-Location
 
 `lab_beam_{x,z}_{asc,desc}` は lab_gate_beam と同じ手持ち、依頼内容、採点を使う。奇数 seed の中心は (3,64,0)、偶数は (0,64,3)。指定軸に沿って柱を並べ、通路も直交するよう回す。asc は柱下端を座標の昇順、desc は降順で依頼文に入れる。順番だけを変えるときは配置と採点対象を固定する。
 
+`lab_beam_offset_{negative,zero,positive}` は正面側から柱の並びに沿って門と開始位置を一緒に −3、0、+3 マスずらす。7319 は Z、7320 は X に沿ってずらし、柱下端の提示は昇順にそろえる。
+
 ### 座標指定の視線
 
-world の seed 7101 で `lab_view_original` と `lab_view_center` を実行する。後者だけ参加時に `block-view` を指定。既設の柱4マスに順に視線を向け、画面中央のブロック名と位置が一致したかを cursor_probe に記録する。視線の計測後は共通の固定操作で梁を架け、建築の成否は従来の採点で分けて扱う。モデルの判断力や画像の理解は測らない。
+world の seed 7101 で `lab_view_original` と `lab_view_center` を実行する。original は参加時に `upstream-view` を指定し、center は世界APIの既定動作を使う。既設の柱4マスに順に視線を向け、画面中央のブロック名と位置が一致したかを cursor_probe に記録する。視線の計測後は共通の固定操作で梁を架け、建築の成否は従来の採点で分けて扱う。モデルの判断力や画像の理解は測らない。
+
+南北からの試験は `lab_view_{north,south}_{original,center}`。2本の柱を結ぶ線上に立ち、手前の柱、奥の柱、手前の柱の前後の空気を指定する。いずれも手前の柱が最初に見える。cursor_probe の matches は指定したマスとの一致、hit_expected は見えるはずのブロックとの一致。play_review の cursor_view は各照会の区間に独立した位置観測があり、全4区間で初期位置と一致した場合だけ expected_hits を集計する。観測間の移動は判別できない。
 
 ### 新しく置いたブロックの直下の観測
 

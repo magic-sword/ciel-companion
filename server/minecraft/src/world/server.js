@@ -222,7 +222,7 @@ export function createWorldApi(deps) {
     if (inSkill) s.skillActs.set(id, inSkill);
     const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, inSkill,
       collection: cmd.collection, breakAt: cmd.breakAt, useAt: cmd.useAt, destination: cmd.destination, useOnDrop: cmd.useOnDrop,
-      centerBlock: cmd.name === '!lookAtPosition' ? Boolean(s.centerBlock) : undefined,
+      centerBlock: cmd.name === '!lookAtPosition' ? !s.upstreamView : undefined,
       placement: cmd.placement, craft: cmd.craft,
       craftItems: cmd.craftItems, smelt: cmd.smelt, digDown: cmd.digDown, checkShaft: cmd.checkShaft, scope: s.bodyScope });
     if (inSkill) {
@@ -400,14 +400,14 @@ export function createWorldApi(deps) {
         s.materials = body.diagnostics;
       if (['furnace-light', 'furnace-position'].includes(body?.diagnostics) && deps.bot()?.entity)
         s.furnaceView = body.diagnostics;
-      if (body?.diagnostics === 'block-view' && deps.bot()?.entity) s.centerBlock = true;
+      if (body?.diagnostics === 'upstream-view' && deps.bot()?.entity) s.upstreamView = true;
       if (body?.diagnostics === 'pickup' && deps.bot()?.entity) {
         s.runner = runner;
         s.probe = new PickupProbe(deps.bot(), s.events);
       }
       log('世界APIが体を受け持った');
       return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, ...(s.craftItems && { craft_items: true }),
-        ...(s.centerBlock && { diagnostics: 'block-view' }),
+        ...(s.upstreamView && { diagnostics: 'upstream-view' }),
         ...(s.materials && { diagnostics: s.materials }),
         ...(s.furnaceView && { diagnostics: s.furnaceView }),
         reusable_actions: ['collectBlocks', s.craftItems ? 'craftItems' : 'craftRecipe', 'smeltItem'], ...(s.probe && {

@@ -433,7 +433,7 @@ class World:
             self._write(command)
         if landing:
             # A teleport resets the client ground flag. Verify landing before the timed trial.
-            tolerance = '0.0001' if self.surface_exit else '0.1'
+            tolerance = '0.0001' if self.surface_exit or task.get('view_side') else '0.1'
             check = (f'execute if entity @a[name={self.player},x={sx},y={sy},z={sz},'
                      f'distance=..{tolerance},nbt={{OnGround:1b}}]')
             deadline = time.monotonic() + 3

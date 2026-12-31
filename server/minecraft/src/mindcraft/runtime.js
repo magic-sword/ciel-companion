@@ -81,7 +81,7 @@ export function eyeCamera(eye) {
   } };
 }
 
-// Keep the fork's camera and cursor ray. Only the opt-in trial aims at a block center.
+// World API coordinates identify cells. Keep the fork's camera and actual cursor ray.
 export async function createVision(agent, eye, centerBlock) {
   const { VisionInterpreter } = await import('../vendor/mindcraft/src/agent/vision/vision_interpreter.js');
   class BodyVision extends VisionInterpreter {

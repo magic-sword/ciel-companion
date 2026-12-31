@@ -876,7 +876,7 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         tasks = {t['id']: t for t in load_tasks()}
         for label, side in [('north', -1), ('south', 1)]:
             task = tasks[f'lab_view_{label}_center']
-            self.assertEqual(task, dict(tasks[f'lab_view_{label}_original'], id=task['id'], diagnostics='block-view'))
+            self.assertEqual(tasks[f'lab_view_{label}_original'], dict(task, id=f'lab_view_{label}_original', diagnostics='upstream-view'))
             trace = Mock()
             driver = WorldDriver('test', trace)
             output = f'Block at center view: stone_bricks at (3, 65, {side})'
@@ -890,7 +890,7 @@ class Lab(unittest.IsolatedAsyncioTestCase):
     async def test_view_probe_requires_cursor_output_and_keeps_build_commands_identical(self):
         tasks = {t['id']: t for t in load_tasks()}
         control, center = tasks['lab_view_original'], tasks['lab_view_center']
-        self.assertEqual(center, dict(control, id=center['id'], diagnostics='block-view'))
+        self.assertEqual(control, dict(center, id=control['id'], diagnostics='upstream-view'))
         trace = Mock()
         driver = WorldDriver('test', trace)
         driver.act = AsyncMock(return_value=dict(ok=True, output='Vision is disabled'))

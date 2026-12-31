@@ -28,7 +28,7 @@ test("Mindcraft's !lookAtPosition sees through CIEL's eye: it turns, takes the e
   assert.match(result, /Image analysis: "grass and a tree\nBlock at center view: oak_log at \(1, 64, 2\)"/);
 });
 
-test('block-view centers the requested cell but still reports the actual foreground block', async () => {
+test('world view centers the requested cell but still reports the actual foreground block', async () => {
   const seen = [], look = [];
   let centered = true;
   const vision = await createVision(agentSeeing(seen, look), { look: async () => ({ jpeg }) }, () => centered);

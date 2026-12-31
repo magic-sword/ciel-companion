@@ -25,18 +25,18 @@ import { useVersion } from '../src/vendor/mindcraft/src/utils/mcdata.js';
 
 useVersion('1.21.11');
 
-test('only block-view sessions center coordinate looks', async () => {
+test('world looks center cells by default and the upstream trial does not leak', async () => {
   const modes = [];
   const w = await setup({ run: async c => { modes.push(Boolean(c.centerBlock)); return { ok: true }; } });
   try {
-    for (const diagnostics of ['block-view', undefined]) {
+    for (const diagnostics of ['upstream-view', undefined]) {
       const { json } = await w.call('POST', '/join', { diagnostics });
       assert.equal(json.diagnostics, diagnostics);
       w.setToken(json.token);
       await w.call('POST', '/act', { action: 'lookAtPosition', args: [3, 65, 0], wait_ms: 1000 });
       await w.call('POST', '/leave');
     }
-    assert.deepEqual(modes, [true, false]);
+    assert.deepEqual(modes, [false, true]);
   } finally { await w.close(); }
 });
 
