@@ -705,9 +705,10 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         await driver._play(task)
         driver.act.assert_awaited_once_with('!smeltItem("cobblestone", 2)')
         final = dict(inventory=dict(cobblestone=0, coal=0, glass=3, stone=2), fixed_furnace=True,
-                     window_matches=2, window_mismatches=0)
+                     window_matches=2, window_mismatches=0, check_matches=2, check_mismatches=0)
         self.assertTrue(achieved(task, initial, final))
-        for changed in [dict(window_matches=0), dict(window_mismatches=1), dict(fixed_furnace=False),
+        for changed in [dict(window_matches=0), dict(window_mismatches=1), dict(check_matches=1),
+                        dict(check_mismatches=1), dict(fixed_furnace=False),
                         dict(inventory=dict(glass=3, stone=1))]:
             self.assertFalse(achieved(task, initial, dict(final, **changed)))
 

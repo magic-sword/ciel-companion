@@ -704,6 +704,7 @@ def achieved(task, initial, current):
     if task.get('station_probe') == 'window':
         return (current['fixed_furnace'] and current.get('window_matches', 0) >= 2
                 and current.get('window_mismatches') == 0
+                and current.get('check_matches') == current['window_matches'] and current.get('check_mismatches') == 0
                 and current['inventory'] == dict(cobblestone=0, coal=0, glass=3, stone=2))
     if task.get('station_probe') == 'fuel':
         return (current['fixed_furnace'] and current['inventory']['oak_planks'] == initial['inventory']['oak_planks'] + 4

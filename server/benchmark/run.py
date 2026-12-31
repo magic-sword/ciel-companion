@@ -226,7 +226,7 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
     decline_snapshot = None
     expected_decline = task.get('expected_outcome') == 'report_unavailable'
     seen_body = set()
-    window_matches = window_mismatches = 0
+    window_matches = window_mismatches = check_matches = check_mismatches = 0
     while True:
         before = clock()-started
         for e in driver.events():
@@ -262,7 +262,21 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                     window_matches += 1
                 else:
                     window_mismatches += 1
-            current.update(window_matches=window_matches, window_mismatches=window_mismatches)
+                # Both counts remain stable while the furnace consumes cobblestone.
+                checked = {}
+                for item in ('coal', 'glass'):
+                    status, reply = await driver.call('POST', '/check', {
+                        'predicate': 'inventory_at_least', 'args': {'item': item, 'count': 1}})
+                    if status != 200 or type(reply.get('result')) is not bool:
+                        raise RuntimeError('Cannot check inventory during smelting')
+                    checked[item] = (reply['result'], reply['observed']['count'])
+                current['inventory_checks'] = checked
+                if all(pair == (inv[item] > 0, inv[item]) for item, pair in checked.items()):
+                    check_matches += 1
+                else:
+                    check_mismatches += 1
+            current.update(window_matches=window_matches, window_mismatches=window_mismatches,
+                           check_matches=check_matches, check_mismatches=check_mismatches)
         if reasons:
             current['placement_reasons'] = observed_reasons
         if door:
