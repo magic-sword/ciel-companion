@@ -89,7 +89,7 @@ class ReviewTests(unittest.TestCase):
                 dict(kind="model_invalid", operation="check", reason="arguments", raw="private")]
         for (x, y, z), matches in zip(wall["original"] + wall["passage"] + wall["holes"], [True, False, "unknown"]):
             rows.append(dict(kind="world_check", result=dict(predicate="block_at", result=matches,
-                             args=dict(x=x, y=y, z=z, name="stone_bricks"), observed=dict(note="private"))))
+                             args=dict(x=x, y=y, z=z, name="stone_bricks"), observed=dict(name="stone_bricks" if matches is True else "air", note="private"))))
         rows.append(dict(kind="world_check", result=dict(predicate="near_player", args=dict(player="private"))))
         path.write_text("\n".join(json.dumps(dict(t=i, **r)) for i, r in enumerate(rows)), encoding="utf-8")
         rounds = review(path)
@@ -99,7 +99,15 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(invalid["kind"], "invalid_check_arguments")
         self.assertEqual([(e["cell"], e["matches"]) for e in checks],
                          [("original", True), ("passage", False), ("holes", "unknown")])
+        self.assertTrue(checks[0]["meets_requirement"])
+        self.assertTrue(checks[1]["meets_requirement"])
+        self.assertNotIn("meets_requirement", checks[2])
         self.assertNotIn("private", str(rounds))
+        checks[1].update(matches=True, observed="stone_bricks")
+        checks[2].update(matches=True, expected="dirt", observed="dirt")
+        wall_placements(rounds, wall)
+        self.assertFalse(checks[1]["meets_requirement"])
+        self.assertFalse(checks[2]["meets_requirement"])
 
     def test_smelt_decision_and_internal_station_use_are_independent(self):
         from server.benchmark.play_review import review

@@ -639,6 +639,12 @@ def wall_placements(rounds, wall):
             else:
                 event["cell"] = "unknown"
             if event["kind"] == "world_check":
+                # A true answer can still confirm dirt in a stone beam or a blocked passage.
+                if event["cell"] in ("original", "holes", "passage"):
+                    required = "air" if event["cell"] == "passage" else "stone_bricks"
+                    event["required_block"] = required
+                    if event["matches"] != "unknown" and "observed" in event:
+                        event["meets_requirement"] = event["observed"] == required
                 continue
             status = event.get("status") or "unknown"
             counts[status] += 1
