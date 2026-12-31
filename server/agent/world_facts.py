@@ -172,6 +172,9 @@ def skill_fact(e):
     if note := _observation_note(e):
         head = note + '\n' + head
     logs = e.get('logs') or []
+    view = e.get('log_view')
+    if e.get('ok') and isinstance(view, list) and all(isinstance(line, str) for line in view):
+        logs = view
     trail = e.get('trail') or []
     steps = [f"- {t.get('action')}({', '.join(json.dumps(a, ensure_ascii=False) for a in t.get('args') or [])})："
              f"{t.get('output') or t.get('error') or ''}{'' if t.get('ok', True) else '（失敗）'}"

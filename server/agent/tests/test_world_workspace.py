@@ -201,6 +201,16 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         await loop._read_skill('gate')
         self.assertNotIn(note, loop.notes[-1])
 
+    def test_game_log_view_keeps_original_logs_and_failure_details(self):
+        from world_facts import skill_fact
+        event = dict(ok=True, skill='build', logs=['wall: original'], log_view=['wall'])
+        self.assertTrue(skill_fact(event).endswith('wall'))
+        self.assertNotIn('original', skill_fact(event))
+        self.assertEqual(event['logs'], ['wall: original'])
+        self.assertNotIn('ログ', skill_fact(dict(event, log_view=[])))
+        for change in (dict(ok=False), dict(log_view=[None]), dict(log_view=None)):
+            self.assertIn('wall: original', skill_fact(dict(event, **change)))
+
     def test_digest_is_only_used_for_successful_skill_execution(self):
         from world_facts import skill_fact
         event = dict(ok=True, skill='gate', operation_digest='未設置', result='完了', logs=['詳細'])

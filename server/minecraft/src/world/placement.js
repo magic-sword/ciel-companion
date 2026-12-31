@@ -370,13 +370,35 @@ export function placementSummary(p) {
 }
 
 // Only the trail already prints the action arguments. Preserve any extra diagnostic.
+function placedOutput(p) {
+  return `Action output:\nPlaced ${p.item} at (${p.target.join(', ')}).`;
+}
+
 export function placementTrail(action, args, { placement: p, output, ok }) {
   if (action === 'placeBlockAt' && ok === true && p.status === 'placed' && Array.isArray(p.target) &&
       p.target.length === 3 && args.length === 4 && args[0] === p.item && p.target.every((v, i) => v === args[i + 1]) &&
-      typeof output === 'string' && output.trim() === `Action output:\nPlaced ${p.item} at (${p.target.join(', ')}).`) {
+      typeof output === 'string' && output.trim() === placedOutput(p)) {
     return placementState(p);
   }
   return placementSummary(p) + ' ' + (output ?? '');
+}
+
+// Keep the author's logs intact. Only shorten a complete, ordered set of echoed receipts.
+export function placementLogView({ ok, logs, acts }, trail) {
+  if (!ok || !logs?.length || logs.length > 10 || logs.length !== acts || acts !== trail.length) return {};
+  const view = [];
+  for (const [i, step] of trail.entries()) {
+    const p = step.placement;
+    if (!step.ok || step.action !== 'placeBlockAt' || p?.status !== 'placed' ||
+        step.output !== placementState(p) || typeof logs[i] !== 'string') return {};
+    const echo = placedOutput(p);
+    const log = logs[i].trimEnd();
+    if (!log.endsWith(echo)) return {};
+    const prefix = log.slice(0, -echo.length);
+    if (prefix && !prefix.endsWith(': ')) return {};
+    if (prefix) view.push(prefix.slice(0, -2));
+  }
+  return { log_view: view };
 }
 
 // Summarize attempts inside one script, independently of its return value and short trail.

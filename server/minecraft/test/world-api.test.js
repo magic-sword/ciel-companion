@@ -15,7 +15,7 @@ import { awaitSmeltOutput, smeltShortage } from '../src/world/smelting.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
 import { closeActionWindow } from '../src/mindcraft/runtime.js';
-import { beginPlacement, placementReport, placementSummary, placementTrail, placementObstacle, reviewPlacements } from '../src/world/placement.js';
+import { beginPlacement, placementReport, placementSummary, placementTrail, placementLogView, placementObstacle, reviewPlacements } from '../src/world/placement.js';
 import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { worldId } from '../src/world-id.js';
@@ -921,6 +921,20 @@ test('placement evidence uses the same target even if the player moves, and requ
   assert.equal(placementReport(bot, { ...start, item: 'torch' }).status, 'unknown');
 });
 
+test('skills only shorten ordered exact success echoes and keep raw logs', () => {
+  const trail = [1, 2].map(z => ({ action: 'placeBlockAt', args: ['stone_bricks', 3, 65, z],
+    ok: true, output: '設置確認（air → stone_bricks）',
+    placement: { item: 'stone_bricks', target: [3, 65, z], before: 'air', after: 'stone_bricks', status: 'placed' } }));
+  const logs = [1, 2].map(z => `step ${z}: Action output:\nPlaced stone_bricks at (3, 65, ${z}).\n`);
+  const out = { ok: true, acts: 2, logs };
+  assert.deepEqual(placementLogView(out, trail), { log_view: ['step 1', 'step 2'] });
+  for (const change of [{ ok: false }, { acts: 3 }, { logs: logs.slice().reverse() },
+    { logs: [logs[0], logs[1] + 'warning'] }, { logs: [logs[0], 'different'] }])
+    assert.deepEqual(placementLogView({ ...out, ...change }, trail), {});
+  assert.deepEqual(placementLogView(out, [{ ...trail[0], output: 'warning' }, trail[1]]), {});
+  assert.match(logs[0], /Action output/);
+});
+
 test('verified placement keeps raw script and action results alongside the short trail', async () => {
   const output = 'Action output:\nPlaced stone_bricks at (3, 65, 2).\n';
   const placement = { item: 'stone_bricks', target: [3, 65, 2], before: 'air', after: 'stone_bricks', status: 'placed' };
@@ -935,14 +949,15 @@ test('verified placement keeps raw script and action results alongside the short
   });
   try {
     await w.join();
-    const content = 'async function main() { log("wall"); return await act("placeBlockAt", "stone_bricks", 3, 65, 2); }';
+    const content = 'async function main() { const r = await act("placeBlockAt", "stone_bricks", 3, 65, 2); log("wall: " + r.output); return r; }';
     await w.call('PUT', '/workspace/game/skills/build.js', { content, base_version: null });
     await w.call('POST', '/run', { skill: 'build' });
     const [done] = await events(w, 'skill_done');
     const [event] = await events(w, 'action_done');
     assert.equal(event.output, output);
     assert.equal(done.result.output, output);
-    assert.deepEqual(done.logs, ['wall']);
+    assert.deepEqual(done.logs, ['wall: ' + output]);
+    assert.deepEqual(done.log_view, ['wall']);
     assert.deepEqual(done.trail, [{ action: 'placeBlockAt', args: ['stone_bricks', 3, 65, 2],
       ok: true, output: '設置確認（air → stone_bricks）', placement, changed }]);
   } finally { w.close(); }

@@ -10,7 +10,7 @@ import { describeDrops } from './drops.js';
 import { describeMaterials, describeFurnace } from './materials.js';
 import { heldRecipeText } from './recipe-query.js';
 import { craftSummary } from './crafting.js';
-import { placementSummary, placementTrail, reviewPlacements } from './placement.js';
+import { placementLogView, placementSummary, placementTrail, reviewPlacements } from './placement.js';
 import { actionSummary, collectionSummary, inventoryDelta } from './collection.js';
 import { PickupProbe } from './pickup-probe.js';
 import { EventLog } from './events.js';
@@ -319,7 +319,8 @@ export function createWorldApi(deps) {
     void handle.done.then(r => {
       if (s.skill?.id === id) s.skill = null;
       const { done: _, ...out } = r;
-      s.events.push('skill_done', { ...execution, ...out, ...reviewPlacements(placements), trail, inventory_before, inventory_after: snapshot() });
+      s.events.push('skill_done', { ...execution, ...out, ...reviewPlacements(placements), ...placementLogView(out, trail),
+        trail, inventory_before, inventory_after: snapshot() });
     });
     return [202, { run_id: id, status: 'running', version: file.version }];
   }
