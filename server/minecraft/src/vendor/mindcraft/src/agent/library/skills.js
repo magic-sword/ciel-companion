@@ -1,7 +1,7 @@
 import * as mc from "../../utils/mcdata.js";
 import * as world from "./world.js";
 import { baseStation, atHome } from "./base.js";
-import { burningCapacity } from "./furnace.js";
+import { openForSmelting } from "./furnace.js";
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
@@ -232,7 +232,7 @@ export async function smeltItem(bot, itemName, num=1) {
     await bot.lookAt(furnaceBlock.position);
 
     console.log('smelting...');
-    const furnace = await bot.openFurnace(furnaceBlock);
+    const { furnace, burning } = await openForSmelting(bot, furnaceBlock);
     // check if the furnace is already smelting something
     let input_item = furnace.inputItem();
     if (input_item && input_item.type !== mc.getItemId(itemName) && input_item.count > 0) {
@@ -253,7 +253,6 @@ export async function smeltItem(bot, itemName, num=1) {
     }
 
     // fuel the furnace
-    const burning = furnace.fuelItem() ? 0 : await burningCapacity(furnace, furnaceBlock);
     if (!furnace.fuelItem() && burning < num) {
         let fuel = mc.getSmeltingFuel(bot);
         if (!fuel) {

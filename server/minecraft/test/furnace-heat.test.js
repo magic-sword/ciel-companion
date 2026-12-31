@@ -1,33 +1,45 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { burningCapacity } from '../src/vendor/mindcraft/src/agent/library/furnace.js';
+import { openForSmelting } from '../src/vendor/mindcraft/src/agent/library/furnace.js';
 
 const lit = { getProperties: () => ({ lit: true }) };
+const send = (client, value, windowId = 5, property = 0) =>
+  client.emit('craft_progress_bar', { windowId, property, value });
 
-test('burning capacity counts only complete batches with time to insert input', async () => {
-  for (const [fuelSeconds, items] of [[null, 0], [NaN, 0], [0, 0], [10, 0], [30, 2], [31, 3], [69, 6]]) {
-    assert.equal(await burningCapacity({ fuelSeconds }, {}), items);
+test('burn time can arrive before openFurnace resolves and without total duration', async () => {
+  for (const [ticks, items] of [[0, 0], [200, 0], [600, 2], [620, 3], [1380, 6]]) {
+    const client = new EventEmitter();
+    const bot = { _client: client, async openFurnace() {
+      send(client, ticks);
+      send(client, 1600, 5, 1);
+      send(client, 1600, 6);
+      return { id: 5 };
+    } };
+    assert.equal((await openForSmelting(bot, lit)).burning, items);
+    assert.deepEqual(client.eventNames(), []);
   }
 });
 
-test('a lit furnace can report its remaining heat after the window opens', async () => {
-  const furnace = new EventEmitter();
-  const pending = burningCapacity(furnace, lit);
-  furnace.fuelSeconds = 0;
-  furnace.emit('update');
-  furnace.fuelSeconds = 64;
-  furnace.emit('update');
-  assert.equal(await pending, 6);
-  assert.deepEqual(furnace.eventNames(), []);
-});
-
-test('missing heat data or closing the window never grants free fuel', async () => {
-  for (const close of [false, true]) {
-    const furnace = new EventEmitter();
-    const pending = burningCapacity(furnace, lit, 5);
-    if (close) furnace.emit('close');
-    assert.equal(await pending, 0);
+test('only the active window counts and all listeners are removed', async () => {
+  for (const mode of ['update', 'close', 'timeout']) {
+    const client = new EventEmitter();
+    const furnace = Object.assign(new EventEmitter(), { id: 5 });
+    const pending = openForSmelting({ _client: client, openFurnace: async () => furnace }, lit, 10);
+    await Promise.resolve();
+    send(client, 1300, 3);
+    if (mode === 'update') send(client, 1250);
+    if (mode === 'close') furnace.emit('close');
+    assert.equal((await pending).burning, mode === 'update' ? 6 : 0);
+    assert.deepEqual(client.eventNames(), []);
     assert.deepEqual(furnace.eventNames(), []);
   }
+});
+
+test('cold blocks skip monitoring and failed opens release the listener', async () => {
+  assert.equal((await openForSmelting({ openFurnace: async () => ({}) }, {})).burning, 0);
+  const client = new EventEmitter();
+  const bot = { _client: client, async openFurnace() { throw new Error('closed'); } };
+  await assert.rejects(openForSmelting(bot, lit), /closed/);
+  assert.deepEqual(client.eventNames(), []);
 });
