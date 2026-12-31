@@ -314,8 +314,7 @@ def review(trace: Path, *, workshop=False):
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
                 if kind == "placement" and isinstance(result.get("neighbors_shown"), bool):
                     event["neighbors_shown"] = result["neighbors_shown"]
-                    if "visible_depth" in result:
-                        event["visible_depth"] = result["visible_depth"]
+                    event.update({k: result[k] for k in ("visible_depth", "displayed_y") if k in result})
                     event["vertical_neighbors"] = [
                         dict(target=c.get("target"), name=c.get("name")) for c in result.get("vertical_neighbors", [])]
                 if kind == "placement" and result.get("play_recovery_shown") is True:
@@ -813,8 +812,7 @@ def support_response(rounds, trial):
             if "neighbors_shown" not in report:
                 continue
             probe = dict(line=report["line"], shown=report["neighbors_shown"], cells=report["vertical_neighbors"])
-            if "visible_depth" in report:
-                probe["visible_depth"] = report["visible_depth"]
+            probe.update({k: report[k] for k in ("visible_depth", "displayed_y") if k in report})
             choice = next((e for e in events if e["kind"] == "decision" and e["line"] > report["line"]), None)
             if choice:
                 probe["next_choice"] = {k: choice[k] for k in ("line", "choice", "target") if k in choice}

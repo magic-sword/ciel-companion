@@ -573,6 +573,8 @@ def study_tasks(tasks):
             for depth in (2, 4):
                 result.append(dict(target, id=f'lab_support_3_column_first_{depth}', own_recall=True,
                                    show_neighbors=depth, probe_column='first'))
+            result.append(dict(target, id='lab_support_3_column_first_4_bottom', own_recall=True,
+                               show_neighbors=4, probe_column='first_bottom'))
             for detail in ('order', 'material'):
                 result.append(dict(target, id=f'lab_support_3_column_first_4_{detail}', own_recall=True,
                                    show_neighbors=4, probe_column='first', recall_detail=detail))
@@ -845,7 +847,7 @@ def neighbor_note(cells, *, column=False):
 
 def neighbor_trial_client(base, show, *, column=False):
     """Probe without task coordinates. First-miss trials vary depth, later ones vary visibility."""
-    first = column == 'first'
+    first = column in ('first', 'first_bottom')
     if first:
         if type(show) is not int or show not in (2, 4):
             raise ValueError('Expected two or four visible cells on the first miss')
@@ -897,7 +899,11 @@ def neighbor_trial_client(base, show, *, column=False):
                 if event['neighbors_shown']:
                     if first:
                         event['visible_depth'] = show
-                        event['summary'] += '\n' + neighbor_note(cells[:show], column=True)
+                        visible = cells[:show]
+                        if column == 'first_bottom':
+                            visible.reverse()
+                        event['displayed_y'] = [cell['target'][1] for cell in visible]
+                        event['summary'] += '\n' + neighbor_note(visible, column=True)
                     else:
                         event['summary'] += neighbor_note(cells, column=column)
                 self.observation_count += 1

@@ -664,10 +664,10 @@ class Lab(unittest.IsolatedAsyncioTestCase):
 
         control = tasks['lab_support_3_column_first_4_withheld']
         self.assertEqual(control, dict(tasks['lab_support_3_column_first_4'], id=control['id'], own_recall=False))
-        for depth in (2, 4):
-            task = tasks[f'lab_support_3_column_first_{depth}']
+        for depth, suffix in [(2, ''), (4, ''), (4, '_bottom')]:
+            task = tasks[f'lab_support_3_column_first_{depth}{suffix}']
             self.assertEqual(task, dict(tasks['lab_support_3_column_once'], id=task['id'],
-                                        show_neighbors=depth, probe_column='first'))
+                                        show_neighbors=depth, probe_column='first' + suffix))
             client = neighbor_trial_client(recovery_trial_client(Client, '経験'), task['show_neighbors'],
                                            column=task['probe_column'])()
             client.check = AsyncMock(side_effect=[(200, dict(observed=dict(name=name)))
@@ -676,6 +676,11 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([c.args[1]['y'] for c in client.check.await_args_list], [78, 77, 76, 75])
             self.assertEqual(len(first['vertical_neighbors']), 4)
             self.assertEqual(first['visible_depth'], depth)
+            self.assertEqual([c['target'][1] for c in first['vertical_neighbors']], [78, 77, 76, 75])
+            displayed = [75, 76, 77, 78] if suffix else [78, 77, 76, 75][:depth]
+            self.assertEqual(first['displayed_y'], displayed)
+            offsets = [first['summary'].index(f'(-2, {y}, 4)') for y in displayed]
+            self.assertEqual(offsets, sorted(offsets))
             self.assertIn('経験', first['summary'])
             self.assertEqual('dirt' in first['summary'], depth == 4)
             self.assertEqual(first['summary'].count('(-2,'), depth)
