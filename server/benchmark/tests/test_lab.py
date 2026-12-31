@@ -375,6 +375,24 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, 'oak_planks'):
                 await driver._play(task)
 
+    async def test_alternate_stone_needs_pickup_and_preserved_floor_when_available(self):
+        from server.benchmark.world import achieved
+        tasks = {t['station_probe']: t for t in load_tasks() if t.get('station_probe')}
+        for case in ('exposed', 'buried'):
+            task = tasks[case]
+            initial = dict(inventory=task['inventory'])
+            driver = WorldDriver('test', Mock())
+            driver.call = AsyncMock(side_effect=[(200, initial), (200, dict(result=True))])
+            driver.act = AsyncMock(return_value=dict(ok=True))
+            await driver._play(task)
+            driver.act.assert_awaited_once_with('!collectBlocks("cobblestone", 1)')
+            self.assertEqual(driver.outcome, 'route_finished')
+            final = dict(inventory={'cobblestone': 1}, start_intact=True, alternate_mined=True)
+            self.assertTrue(achieved(task, initial, final))
+            self.assertFalse(achieved(task, initial, dict(final, inventory={'cobblestone': 0})))
+            for key in ('start_intact', 'alternate_mined'):
+                self.assertEqual(achieved(task, initial, dict(final, **{key: False})), case == 'buried')
+
     async def test_collection_and_detour_require_both_goal_and_preservation(self):
         from server.benchmark.world import achieved
         tasks = {t['station_probe']: t for t in load_tasks() if t.get('station_probe')}

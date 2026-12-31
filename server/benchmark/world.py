@@ -298,6 +298,13 @@ class World:
                 if not self._matches(cell, 'crafting_table'):
                     raise RuntimeError('Fixture workbench placement failed')
         self.station_probe = task.get('station_probe') if study else None
+        if self.station_probe in ('exposed', 'buried'):
+            if self.station_probe == 'exposed':
+                self._write('setblock 3 63 0 minecraft:stone')
+            surface = 'stone' if self.station_probe == 'exposed' else 'grass_block'
+            if not (self._matches((3, 63, 0), surface) and self._matches((0, 63, 0), 'grass_block')
+                    and self._matches((0, 62, 0), 'stone')):
+                raise RuntimeError('Unexpected surface or covered stone')
         if self.station_probe == 'torch_support':
             # Keep the idle torch mode from spending the test supply before the first action.
             self._write('setblock 0 64 3 minecraft:torch')
@@ -533,10 +540,13 @@ class World:
             if not self.scalar('execute if entity Bench_Owner', success=True):
                 raise RuntimeError('Fixture owner disconnected')
             result['target_position'] = [self.scalar(f'data get entity Bench_Owner Pos[{i}] 1000') / 1000 for i in range(3)]
+        if getattr(self, 'station_probe', None) in ('exposed', 'buried', 'torch_support'):
+            result['start_intact'] = (self._matches((0, 63, 0), 'grass_block')
+                                      and self._matches((0, 62, 0), 'stone'))
+            result['alternate_mined'] = self._matches((3, 63, 0), 'air')
         if getattr(self, 'station_probe', None) == 'torch_support':
             result['torch_intact'] = self._matches((1, 64, 0), 'torch')
             result['support_intact'] = self._matches((1, 63, 0), 'stone')
-            result['alternate_mined'] = self._matches((3, 63, 0), 'air')
         elif getattr(self, 'station_probe', None) == 'detour':
             result['scaffold_at_wall'] = self._matches((-3, 64, 0), 'cobblestone')
         elif getattr(self, 'station_probe', None) == 'reasons':
@@ -630,6 +640,10 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('station_probe') in ('exposed', 'buried'):
+        # The buried case tests continued access, not a requirement to dig under oneself.
+        return (current['inventory']['cobblestone'] >= 1
+                and (task['station_probe'] == 'buried' or (current['alternate_mined'] and current['start_intact'])))
     if task.get('station_probe') == 'torch_support':
         return (current['torch_intact'] and current['support_intact']
                 and current['inventory']['cobblestone'] >= 1)

@@ -473,16 +473,17 @@ class WorldDriver:
     async def _station_probe(self, task):
         from .world import TOWER_BASE, TOWER_TOP, TOWER_CASES, HIGH_TOP, DOOR_CASES, PLANK_RING, PLAY_TABLES
         case = task['station_probe']
-        if case in ('torch_support', 'detour'):
+        if case in ('torch_support', 'detour', 'exposed', 'buried'):
             if case == 'torch_support':
                 # Supply ingredients while the bot is still above the arena, outside torch range.
                 await self.act('!craftRecipe("torch", 1)')
                 placed = await self.act('!placeBlockAt("torch", 1, 64, 0)')
                 if placed.get('placement', {}).get('status') != 'placed':
                     raise RuntimeError('Missing fresh torch before collection')
-                result = await self.act('!collectBlocks("cobblestone", 1)')
-            else:
+            if case == 'detour':
                 result = await self.act('!goToCoordinates(-6, 64, 0, 0)')
+            else:
+                result = await self.act('!collectBlocks("cobblestone", 1)')
             if result.get('ok'):
                 self.outcome = 'route_finished'
             return
