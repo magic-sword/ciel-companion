@@ -72,6 +72,39 @@ class PairedStudy(unittest.TestCase):
     def save(self, root, value):
         (root / 'report.json').write_text(json.dumps(value), encoding='utf8')
 
+    def test_wall_memo_audit_checks_actual_input_and_keeps_failures(self):
+        from server.benchmark.wall_memo import audit, COMMON, KNOWLEDGE, SNAPSHOT, WORKSPACES
+        task = 'lab_transfer_wall_six'
+        roots = []
+        for label in ('empty', 'play', 'pond'):
+            root = self.b.parent / label.upper()
+            roots.append([root])
+            name = SNAPSHOT if label == 'play' else 'empty'
+            manifest = dict(self.right['manifest'], workspace=dict(name=name, scope='game', learn=False))
+            if label == 'pond':
+                manifest['wall_control'] = 'pond'
+            trial = dict(self.right['trials'][0], task=task, fixture=dict(wall=dict(holes=[])),
+                         workspace=dict(name=name, scope='game', sha256=WORKSPACES[label]),
+                         status='failed', time_to_goal_seconds=None)
+            trace = root / f'{task}-s1-r0' / 'trace.jsonl'
+            trace.parent.mkdir(parents=True)
+            self.save(root, dict(manifest=manifest, trials=[trial]))
+            hashes = dict(dict.fromkeys(COMMON, 'a' * 64), knowledge=KNOWLEDGE[label])
+            joined = dict(t=0, kind='world_joined', skills=0, knowledge=int(label != 'empty'))
+            first = dict(t=1, kind='first_decision_input', temperature=0.2, sha256=hashes)
+            trace.write_text('\n'.join(map(json.dumps, (joined, first))), encoding='utf8')
+        self.assertEqual([row['status'] for row in audit(*roots)], ['failed'] * 3)
+        for change, error in [({'prompt': 'b' * 64}, 'Mismatched prompt'),
+                              ({'knowledge': KNOWLEDGE['play']}, 'Unexpected workspace'),
+                              ({'system_without_knowledge': ''}, 'Unexpected workspace')]:
+            modified = dict(first, sha256=dict(hashes, **change))
+            trace.write_text('\n'.join(map(json.dumps, (joined, modified))), encoding='utf8')
+            with self.assertRaisesRegex(ValueError, error):
+                audit(*roots)
+        trace.write_text('\n'.join(map(json.dumps, (joined, first, first))), encoding='utf8')
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            audit(*roots)
+
     def test_fixed_replays_match_versions_and_fail_closed_on_inconsistent_evidence(self):
         from server.benchmark.skill_replay import compare_replays
         for root, version in [(self.b, 'a'*64), (self.c, 'b'*64)]:

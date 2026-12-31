@@ -79,7 +79,7 @@ def wall_method(rounds, wall):
                     e['kind'] == 'decision' and e['line'] < goal for e in events))
 
 
-def arm(roots, expected, workspace, *, scope='game', wall_control=None):
+def arm(roots, expected, workspace, *, scope='game', wall_control=None, include_trace=False):
     trials = {}
     hashes = set()
     for root in roots:
@@ -101,6 +101,8 @@ def arm(roots, expected, workspace, *, scope='game', wall_control=None):
             hashes.add(t['workspace']['sha256'])
             trace = root / f'{key[0]}-s{key[1]}-r{key[2]}' / 'trace.jsonl'
             stats = counts(trace)
+            if include_trace:
+                stats['trace'] = trace
             if t['task'].startswith('lab_') and 'removed_items' in t['fixture']:
                 # clear_loose_items verifies zero remaining drops before building the fixture.
                 fixture = t['fixture'].copy()
