@@ -495,6 +495,22 @@ class LoopWorkspaceTests(unittest.IsolatedAsyncioTestCase):
                          [*(a['text'] for a in additions), 'first new note'])
         self.assertEqual(len(model.seen), 2)
 
+    async def test_final_action_reaches_next_inline_decision_only_in_retained_arena(self):
+        for keep in (True, False):
+            collect = act('collectBlocks', 'oak_log', 4)
+            collect['do']['next_think_after'] = 1
+            world, model, loop = self.autonomous('inline', [
+                dict(collect, remember=''), dict(end('done'), remember='')])
+            await loop.open()
+            world.push('action_done', action_id=1, ok=True, summary='last action result')
+            self.assertEqual(await loop.play(max_steps=1), 'step_budget')
+            self.assertIn('last action result', loop.notes)
+            await loop.reflect(reserve_decisions=12, carry_notes=keep)
+            self.assertEqual(await loop.play(), 'done')
+            self.assertEqual(len(model.seen), 2)
+            self.assertEqual(model.seen[-1].count('last action result'), int(keep))
+            self.assertNotIn('last action result', loop.notes)
+
     async def test_optional_history_preserves_recent_decisions_but_clears_proof(self):
         world, model, loop = self.autonomous('inline', [dict(end('done'), remember='')])
         await loop.open()

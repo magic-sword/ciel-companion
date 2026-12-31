@@ -13,6 +13,17 @@ from benchmark import play, play_variants  # noqa: E402
 
 
 class Variants(unittest.IsolatedAsyncioTestCase):
+    def test_record_only_present_direct_result_ids_without_messages(self):
+        trace = Mock()
+        driver = play.PlayDriver('test', trace)
+        driver.loop = SimpleNamespace(history=[dict(role='user', content='SYSTEM: private #1'),
+                                               dict(role='assistant', content='private #2')])
+        for i in (1, 2, 3):
+            driver.record('world_event', event=dict(kind='action_done', action_id=i, summary=f'private #{i}'))
+        driver.record('world_event', event=dict(kind='action_done', action_id=4, in_skill=7, summary='private #1'))
+        driver.record('model_request')
+        trace.assert_called_with('model_request', history_messages=2, action_summaries=[1])
+
     def test_record_available_skill_choices_without_contents(self):
         def option(name):
             return {'properties': {'kind': {'enum': [name]}}}
@@ -181,6 +192,8 @@ class Variants(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(loop.reflect.await_count, 2)
             self.assertEqual([c.kwargs['reserve_decisions'] for c in loop.reflect.await_args_list],
                              [play.PLAY_STEPS if args.carry_history and outcome == 'step_budget' else 0, 0])
+            self.assertEqual([c.kwargs['carry_notes'] for c in loop.reflect.await_args_list],
+                             [keep and args.carry_history and outcome == 'step_budget', False])
             self.assertEqual(manifest['play_conditions']['seconds'], args.play_seconds)
             self.assertEqual(manifest['play_conditions']['keep_arena'], keep)
             self.assertEqual(manifest['play_conditions']['carry_actions'], keep and style != 'baseline')

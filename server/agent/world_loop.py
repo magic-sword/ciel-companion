@@ -842,7 +842,7 @@ class WorldLoop:
             if status in (200, 409):
                 del self.skill_changes[name]
 
-    async def reflect(self, *, reserve_decisions=0):
+    async def reflect(self, *, reserve_decisions=0, carry_notes=False):
         """区切りの振り返り。作業場と思い出を書き、会話の履歴を捨てて作業場から始め直す。
         遊びの実験で判断数の上限に達したときだけ、指定があれば直近の履歴を残す。
         書くことが無い・learn が偽なら、履歴を捨てるだけ。戻り値は world_workspace.Applied か None"""
@@ -887,12 +887,17 @@ class WorldLoop:
                        duplicates=len(self.memos) - len(fresh), over_limit=max(0, len(fresh) - room))
             self.memos.clear()
         await self._restore_failed_skills()
-        self.notes = []
-        if reserve_decisions > 0 and not self.reflect_requested and self.policy.inline and not self.inbox:
+        carry = reserve_decisions > 0 and not self.reflect_requested and self.policy.inline and not self.inbox
+        # The last operation can complete after the final decision has consumed its notes.
+        # Its result still belongs to the next observation if the same arena continues.
+        if not (carry and carry_notes):
+            self.notes = []
+        if carry:
             # Keep the next round's prefix stable: each decision adds an observation and a reply.
             room = MAX_HISTORY - 2 * reserve_decisions
             self.history = self.history[-room:] if room > 0 else []
-            self.trace('history_carried', messages=len(self.history), reserve_decisions=reserve_decisions)
+            self.trace('history_carried', messages=len(self.history), reserve_decisions=reserve_decisions,
+                       pending_notes=len(self.notes))
         else:
             self.history = []
         self.reflect_requested = True

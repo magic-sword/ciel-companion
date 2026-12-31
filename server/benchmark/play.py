@@ -8,6 +8,7 @@
   round. After each round it reflects. The workspace it wrote is saved as a new snapshot.
 """
 import asyncio
+from collections import deque
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -114,12 +115,23 @@ class PlayDriver:
         self.loop = None
         self.decisions = self.reflections = 0
         self.memories = []
+        self.action_summaries = deque(maxlen=40)
 
     def record(self, kind, **data):
+        if kind == 'world_event':
+            event = data.get('event') or {}
+            if (event.get('kind') == 'action_done' and not event.get('in_skill')
+                    and type(event.get('action_id')) is int and isinstance(event.get('summary'), str)
+                    and event['summary'].strip()):
+                self.action_summaries.append((event['action_id'], event['summary']))
         if kind == 'model_request' and data.get('purpose') != 'reflect':
             self.decisions += 1
             if isinstance(getattr(self.loop, 'history', None), list):
                 data['history_messages'] = len(self.loop.history)
+                # Record IDs only, never the messages. A completed command can still be absent.
+                observations = [m['content'] for m in self.loop.history if m['role'] == 'user']
+                data['action_summaries'] = [key for key, text in self.action_summaries
+                                            if any(text in message for message in observations)]
             # Inspect only the operation types submitted for this decision.
             fmt = getattr(self.loop, 'format', None) or {}
             schema = fmt.get('json_schema', {}).get('schema', {})
@@ -253,7 +265,8 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
             carry_next = False
             try:
                 retain = carry_history and outcome == 'step_budget'
-                applied = await asyncio.wait_for(driver.loop.reflect(reserve_decisions=PLAY_STEPS if retain else 0), 240)
+                applied = await asyncio.wait_for(driver.loop.reflect(
+                    reserve_decisions=PLAY_STEPS if retain else 0, carry_notes=keep and retain), 240)
                 carry_next = (carry_actions and outcome == 'step_budget'
                               and (driver.loop.running is not None or driver.loop.running_skill is not None))
             except APITimeoutError:
