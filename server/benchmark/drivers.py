@@ -901,6 +901,7 @@ class LoopDriver:
         for _ in range(20):
             try:
                 await self.loop.open()
+                self.trace('available_actions', names=sorted(a['name'] for a in self.loop.actions))
                 # Before the task clock, like the conversation mode's binding preparation.
                 await self.loop.prepare()
                 return

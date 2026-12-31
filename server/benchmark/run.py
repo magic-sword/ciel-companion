@@ -26,7 +26,7 @@ from . import play_variants
 from .lab import validate_lab, study_tasks
 from .farm import validate as validate_farm
 from .house import validate as validate_house
-from .play import ACTION_SETS, place_workspace, run_play, save_workspace
+from .play import ACTION_SETS, ITEM_ACTION_SETS, place_workspace, run_play, save_workspace
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = Path(__file__).with_name('tasks.json')
@@ -540,7 +540,7 @@ async def run(args, *, clock=time.monotonic):
                                                  partial_edits=task.get('partial_edits', False),
                                                  gate_view=task.get('gate_view'),
                                                  show_neighbors=task.get('show_neighbors'),
-                                                 craft_items=args.actions == 'assisted-items' or task.get('craft_items', False),
+                                                 craft_items=args.actions in ITEM_ACTION_SETS or task.get('craft_items', False),
                                                  drop_terrain=task.get('drop_terrain'), hide_drops=task.get('hide_drops', False))
                             await driver.open()
                             if task.get('study_knowledge'):

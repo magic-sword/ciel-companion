@@ -19,6 +19,11 @@ class ActionSets(unittest.TestCase):
         self.assertTrue({'obtainItem', 'buildHouse', 'buildStructure', 'buildFarm'} <= excluded)
         self.assertEqual(play.ACTION_SETS['all'], [])
 
+    def test_item_sets_change_only_the_craft_quantity_unit(self):
+        self.assertEqual(set(play.ITEM_ACTION_SETS), {'basic-items', 'assisted-items'})
+        for base in ('basic', 'assisted'):
+            self.assertEqual(play.ACTION_SETS[base + '-items'], play.ACTION_SETS[base])
+
 
 class WorkspaceCopies(unittest.TestCase):
     def setUp(self):

@@ -21,6 +21,7 @@ sys.path.insert(0,str(ROOT/'server'))
 from benchmark import play_variants
 from benchmark.lab import scripted_lab_task
 from benchmark.run import provenance, source_hashes, load_tasks
+from benchmark.play import ACTION_SETS
 
 
 def ssh_args():
@@ -267,7 +268,7 @@ if __name__ == '__main__':
     ap.add_argument('--record-view', action='store_true', help='play: sample the dedicated bot camera once per second')
     ap.add_argument('--play-seconds',type=int,default=1800)
     play_variants.add_options(ap)
-    ap.add_argument('--actions',choices=['all','basic','assisted','assisted-items'],default='all',help='loop/play: assisted adds crafting plans to basic')
+    ap.add_argument('--actions',choices=sorted(ACTION_SETS),default='all',help='loop/play: assisted adds crafting plans to basic, -items requests output counts')
     ap.add_argument('--save-workspace',help='play or single lab loop: save a new workspace snapshot')
     ap.add_argument('--task',choices=[t['id'] for t in load_tasks()],action='append',help='May repeat; default gather_logs')
     ap.add_argument('--run',action='append',default=[],help='Pull only this result directory name; may repeat')

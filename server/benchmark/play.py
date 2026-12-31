@@ -31,7 +31,8 @@ ACTION_SETS = {'all': [], 'basic': ['obtainItem', 'chooseOption', 'getCraftingPl
 
 # Keep the recipe plan, including quantities and missing ingredients, but never execute it.
 ACTION_SETS['assisted'] = [a for a in ACTION_SETS['basic'] if a != 'getCraftingPlan']
-ACTION_SETS['assisted-items'] = ACTION_SETS['assisted']
+ITEM_ACTION_SETS = {name + '-items': ACTION_SETS[name] for name in ('basic', 'assisted')}
+ACTION_SETS.update(ITEM_ACTION_SETS)
 
 
 def digest(root: Path, *, game_only=False) -> str | None:
@@ -191,7 +192,7 @@ async def run_play(args, task, world, trace, directory, manifest, *, clock=time.
     diagnostic, = diagnostics(args) or [None]
     driver = PlayDriver(args.world_url, trace, ACTION_SETS[getattr(args, 'actions', 'all')],
                         omit_examples=omit, style=style, single_wait=single_wait, diagnostics=diagnostic,
-                        craft_items=getattr(args, 'actions', 'all') == 'assisted-items')
+                        craft_items=getattr(args, 'actions', 'all') in ITEM_ACTION_SETS)
     repeat_layout = getattr(args, 'repeat_layout', False)
     carry_history = getattr(args, 'carry_history', False)
     carry_actions = keep and style != 'baseline'
