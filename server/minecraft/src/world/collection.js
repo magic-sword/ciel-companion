@@ -1,6 +1,38 @@
 import { awaitInventoryGain } from './inventory-sync.js';
 import { nearbyDrops } from './drops.js';
 
+// Mindcraft asks for one nearest candidate on each collection step. If that
+// would undermine the bot, try the same safety/reservation filter in reach.
+export function preferExposedBlocks(bot, current) {
+  if (!bot.findBlocks) return;
+  const find = bot.findBlocks.bind(bot);
+  bot.findBlocks = options => {
+    const nearest = find(options);
+    const command = current();
+    const item = command?.collection?.[0];
+    if (!item || item === 'water' || item === 'lava' || !nearest.length ||
+        options.count !== 1 || options.maxDistance !== 64 || options.point || typeof options.matching !== 'function') return nearest;
+    const feet = bot.entity.position.floored();
+    const below = p => p.x === feet.x && p.z === feet.z && p.y < feet.y;
+    if (!below(nearest[0])) return nearest;
+
+    const eye = bot.entity.position.offset(0, 1.62, 0);
+    const alternative = find({
+      ...options, maxDistance: 6,
+      matching(block) {
+        if (!block) return false;
+        const pos = block.position;
+        if (!pos) return options.matching(block);
+        return !below(pos) && eye.distanceTo(pos.offset(0.5, 0.5, 0.5)) <= 4.5 &&
+          options.matching(block) && bot.canDigBlock(block) && bot.canSeeBlock(block);
+      }
+    });
+    if (!alternative.length) return nearest;
+    command.exposedChoices = (command.exposedChoices ?? 0) + 1;
+    return alternative;
+  };
+}
+
 // Mindcraft reports blocks worked, not items picked up. Only recognize its pinned log lines.
 export function collectionReport([block, requested], output) {
   const lines = typeof output === 'string' ? output.split(/\r?\n/) : [];

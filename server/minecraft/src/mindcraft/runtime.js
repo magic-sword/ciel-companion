@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Vec3 } from 'vec3';
 import { doorToggle, beginPlacement, placementReport, placementObstacle, PlacedBlocks, protectBuildingRoutes } from '../world/placement.js';
 import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
-import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
+import { preferExposedBlocks, awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
 import { protectCraftMaterials } from '../world/craft-route.js';
 import { awaitSmeltOutput, smeltShortage } from '../world/smelting.js';
@@ -175,6 +175,7 @@ export class MindcraftRunner extends BodyCommands {
     confirmedCrafting(bot);
     protectCraftMaterials(bot, () => this.bot === bot ? this.current?.craft : null);
     protectBuildingRoutes(bot, () => this.bot === bot ? this.current : null);
+    preferExposedBlocks(bot, () => this.bot === bot ? this.current : null);
     if (process.env.CIEL_BENCH_IMMEDIATE_DIG !== '1') {
       syncDirectDig(bot, () => this.bot === bot ? this.current : null);
     }
@@ -459,6 +460,7 @@ export class MindcraftRunner extends BodyCommands {
     if (c.collection) {
       note.collection = collectionReport(c.collection, output);
       if (reserved) note.collection.protected_cells = reserved.count;
+      if (c.exposedChoices) note.collection.exposed_choices = c.exposedChoices;
       if (c.dropSync) note.collection.drop_sync = c.dropSync;
       if (bot === this.bot && bot?.inventory) {
         const pickup = await awaitLastPickup(bot, before, note.collection, c.token.signal);

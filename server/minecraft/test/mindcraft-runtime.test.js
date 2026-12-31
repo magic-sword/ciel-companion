@@ -5,7 +5,7 @@ import { MindcraftRunner, blockedActions, nativeExit } from '../src/mindcraft/ru
 import { EventEmitter } from 'node:events';
 import pf from 'mineflayer-pathfinder';
 import { doorToggle, PlacedBlocks, protectBuildingRoutes, placementReport, placementSummary } from '../src/world/placement.js';
-import { collectionSummary } from '../src/world/collection.js';
+import { preferExposedBlocks, collectionSummary } from '../src/world/collection.js';
 import { Vec3 } from 'vec3';
 import { parseCommand } from '../src/protocol.js';
 import minecraftData from 'minecraft-data';
@@ -326,6 +326,33 @@ test('cancelling an unfinished placement search releases listeners and respects 
   await assert.rejects(stopped, /PathStopped/);
   assert.equal(path.goal, null);
   assert.deepEqual(bot.eventNames(), []);
+});
+
+test('collection prefers a visible reachable candidate over its floor without bypassing exclusions', () => {
+  const floor = new Vec3(0, 62, 0), exposed = new Vec3(3, 63, 0);
+  const blocks = [floor, new Vec3(1, 63, 0), new Vec3(2, 63, 0), exposed, new Vec3(5, 63, 0)]
+    .map(position => ({ name: 'stone', position }));
+  const bot = {
+    entity: { position: new Vec3(0.5, 64, 0.5) },
+    canSeeBlock: b => b.position.x !== 2, canDigBlock: () => true,
+    findBlocks({ matching, count }) {
+      assert.ok(matching({ name: 'stone' }));
+      return blocks.filter(matching).slice(0, count).map(b => b.position);
+    }
+  };
+  let action = { collection: ['cobblestone', 1] };
+  preferExposedBlocks(bot, () => action);
+  const query = { count: 1, maxDistance: 64, matching: b => b.position?.x !== 1 };
+  assert.deepEqual(bot.findBlocks(query), [exposed]);
+  assert.equal(action.exposedChoices, 1);
+  assert.deepEqual(bot.findBlocks({ ...query, count: 2 }), [floor, blocks[2].position]);
+  assert.deepEqual(bot.findBlocks({ ...query, point: floor }), [floor]);
+  action = null;
+  assert.deepEqual(bot.findBlocks(query), [floor]);
+  action = { collection: ['cobblestone', 1] };
+  bot.canDigBlock = b => b.position !== exposed;
+  assert.deepEqual(bot.findBlocks(query), [floor]);
+  assert.equal(action.exposedChoices, undefined);
 });
 
 test('collection excludes the actual support of a surviving upright torch once', () => {
