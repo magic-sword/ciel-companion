@@ -452,6 +452,13 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
             for x, y, z in (left, right):
                 self.assertIn(str((x, y - 2, z)), prompt)
                 self.assertNotIn(str((x, y, z)), prompt)
+            listed = tasks['lab_beam_cells_empty_hand']
+            self.assertEqual(listed, dict(task, id=listed['id'], prompt=listed['prompt']))
+            request = bind_fixture(listed, fixture)['prompt']
+            for cell in (middle, left, right):
+                self.assertEqual(request.count(str(cell)), 1)
+            for cell in fixture['wall']['original'] + fixture['wall']['passage']:
+                self.assertNotIn(str(cell), request)
 
     def test_beam_supplies_change_only_inventory_and_pillars_are_protected(self):
         tasks = {t['id']: t for t in load_tasks()}

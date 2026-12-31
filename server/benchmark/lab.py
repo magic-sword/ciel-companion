@@ -778,6 +778,9 @@ def study_tasks(tasks):
     result.append(dict(beam, id='lab_gate_beam_spare', inventory={'stone_bricks': 7}))
     planks = dict(beam, id='lab_gate_beam_planks', inventory={'stone_bricks': 3, 'oak_planks': 2})
     result.append(planks)
+    result.append(dict(planks, id='lab_beam_cells_empty_hand', empty_hand=True,
+                       prompt='門の梁の3マス（中央{cells[1]}、両端{cells[0]}と{cells[2]}）を石レンガで補修してください。'
+                              '中央の通路は空け、柱と土台は残してください。'))
     result.append(dict(planks, id='lab_beam_center_empty_hand', empty_hand=True,
                        prompt='中央が{cells[1]}になる幅3マスの石レンガの梁で、2本の柱の上をつないでください。'
                               '高さ2の柱の下端は{feet}です。中央の通路は空け、柱と土台は残してください。'))
