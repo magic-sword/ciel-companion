@@ -696,6 +696,7 @@ def study_tasks(tasks):
                        prompt=beam['prompt'].replace('中央の通路は空け', '中央の通路は高さ2マスを空け')))
     for label, show in [('hidden', False), ('shown', True)]:
         result.append(dict(beam, id='lab_beam_neighbors_' + label, show_neighbors=show))
+        result.append(dict(beam, id='lab_beam_headroom_' + label, show_neighbors=show, probe_column='placed'))
     result.append(dict(beam, id='lab_gate_beam_spare', inventory={'stone_bricks': 7}))
     result.append(dict(beam, id='lab_gate_beam_planks', inventory={'stone_bricks': 3, 'oak_planks': 2}))
     position = '## ブロックの位置\n- [fact] 座標はブロック1個分のマスを表す。'
@@ -936,7 +937,13 @@ def neighbor_trial_client(base, show, *, column=False, select=None):
                 p = event.get('placement') or {}
                 if self.observation_count >= len(displays) or event.get('kind') != 'action_done':
                     continue
-                if column:
+                if column == 'placed':
+                    if (event.get('in_skill') is not None or p.get('status') != 'placed'
+                            or p.get('before') != 'air' or not p.get('after') or not p.get('target')):
+                        continue
+                    x, y, z = p['target']
+                    levels = (y - 1, y - 2)
+                elif column:
                     previous, self.previous_miss = self.previous_miss, None
                     if (event.get('in_skill') is not None or p.get('status') != 'not_placed'
                             or p.get('reason') != 'no_support' or p.get('before') != 'air'
@@ -984,6 +991,9 @@ def neighbor_trial_client(base, show, *, column=False, select=None):
                             event['boundary_shown'] = bool(boundary)
                             if boundary:
                                 event['summary'] += '\n' + boundary
+                    elif column == 'placed':
+                        event['summary'] += (f"\n{tuple(p['target'])} は設置前の空気から {p['after']} に変化。"
+                                             + neighbor_note(cells, column=True))
                     else:
                         event['summary'] += neighbor_note(cells, column=column)
                 self.observation_count += 1

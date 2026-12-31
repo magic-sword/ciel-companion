@@ -872,6 +872,33 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('vertical_neighbors', later)
             self.assertEqual(client.check.await_count, 2)
 
+    async def test_headroom_observes_below_first_direct_new_block_in_both_arms(self):
+        from server.benchmark.lab import neighbor_trial_client
+        tasks = {t['id']: t for t in load_tasks()}
+        placed = dict(status='placed', before='air', after='glass', target=[-1, 71, 3])
+        event = dict(kind='action_done', summary='設置確認。', placement=placed)
+
+        class Client:
+            async def events(self, after, wait_ms):
+                return dict(events=[dict(event, in_skill=0), dict(event, placement=dict(placed, before='dirt')),
+                                    dict(event, placement=dict(placed, status='not_placed')), event.copy(), event.copy()])
+
+        for show, label in [(True, 'shown'), (False, 'hidden')]:
+            task = tasks['lab_beam_headroom_' + label]
+            self.assertEqual(task, dict(tasks['lab_gate_beam'], id=task['id'], show_neighbors=show, probe_column='placed'))
+            client = neighbor_trial_client(Client, show, column=task['probe_column'])()
+            client.check = AsyncMock(side_effect=[(200, dict(observed=dict(name=name))) for name in ('air', 'sand')])
+            events = (await client.events(0))['events']
+            self.assertEqual([i for i, e in enumerate(events) if 'neighbors_shown' in e], [3])
+            self.assertEqual(events[3]['vertical_neighbors'], [dict(target=[-1, 70, 3], name='air'),
+                                                               dict(target=[-1, 69, 3], name='sand')])
+            self.assertEqual(client.check.await_count, 2)
+            if show:
+                self.assertIn('設置前の空気から glass に変化', events[3]['summary'])
+                self.assertIn('(-1, 70, 3) は air', events[3]['summary'])
+            else:
+                self.assertEqual(events[3]['summary'], event['summary'])
+
     async def test_vertical_observations_only_change_first_direct_existing_placement_summary(self):
         from server.benchmark.lab import neighbor_trial_client
         tasks = {t['id']: t for t in load_tasks()}
