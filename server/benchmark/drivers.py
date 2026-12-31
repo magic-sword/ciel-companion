@@ -1123,7 +1123,8 @@ class LoopDriver:
                 import world_loop
                 client = models.client_for(world_loop.ROLE, models.create_client(world_loop.ROLE))
                 self.loop.client = first_decision_client(client, self.trace, task['prompt'],
-                                                         greedy=task.get('greedy_first', False), recall=self.recall_probe, wall=wall)
+                                                         greedy=task.get('greedy_first', False), recall=self.recall_probe, wall=wall,
+                                                         current_turn=lambda: self.turn_times[-1])
             self.loop.hear(task['prompt'])
             self.task = asyncio.create_task(self._run())
 
@@ -1276,7 +1277,8 @@ class LoopDriver:
         # Snapshot before cancellation. Do not flush events or change the grader's inputs.
         end = self.loop.last_end
         rest = self.loop._rest
-        self.trace('loop_cutoff', turns=[t.copy() for t in self.turn_times],
+        from copy import deepcopy
+        self.trace('loop_cutoff', turns=deepcopy(self.turn_times),
                    pending=[dict(kind=e['kind'], at=e['t']) for e in self.pending],
                    rest_pending=None if rest is None else not rest.done(),
                    end_at=end[0] if end else None, outcome=end[1] if end else None)

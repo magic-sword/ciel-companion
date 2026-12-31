@@ -1343,7 +1343,9 @@ def attach_loop_timing(decisions, start, cutoff, lines, results, deliveries):
         return round(t - start, 3)
 
     def turn_timing(turn):
-        timing = {stage: offset(t) for stage, t in turn.items()}
+        timing = {stage: offset(t) for stage, t in turn.items() if stage != "inference"}
+        if "inference" in turn:
+            timing["inference"] = turn["inference"]
         timing["cutoff"] = offset(cutoff["t"])
         # This is when the loop saw the result, not when the server changed the world.
         prior = next((r for r in reversed(results) if r[0] <= turn["model_request"]), None)

@@ -376,7 +376,31 @@ def wall_input_hashes(system):
     return dict(knowledge=fingerprint(match.group()), system_without_knowledge=fingerprint(dict(system, content=masked)))
 
 
-def first_decision_client(client, trace, prompt, *, greedy=False, recall=None, wall=False):
+class TimedWallStream:
+    """Observe the same chunks the loop consumes. Never read ahead or retain text."""
+    def __init__(self, stream, turn):
+        self.stream = stream
+        self.turn = turn
+
+    async def __aiter__(self):
+        async for chunk in self.stream:
+            if 'first_chunk' not in self.turn:
+                self.turn['first_chunk'] = time.time()
+            if 'first_content' not in self.turn and chunk.choices and chunk.choices[0].delta.content:
+                self.turn['first_content'] = time.time()
+            usage = getattr(chunk, 'usage', None)
+            if usage is not None:
+                details = getattr(usage, 'prompt_tokens_details', None)
+                self.turn['inference'].update(prompt_tokens=getattr(usage, 'prompt_tokens', None),
+                                               cached_tokens=getattr(details, 'cached_tokens', None),
+                                               completion_tokens=getattr(usage, 'completion_tokens', None))
+            yield chunk
+
+    async def close(self):
+        await self.stream.close()
+
+
+def first_decision_client(client, trace, prompt, *, greedy=False, recall=None, wall=False, current_turn=None):
     """Bind only after prepare, before the first decision."""
     from types import SimpleNamespace
 
@@ -403,6 +427,15 @@ def first_decision_client(client, trace, prompt, *, greedy=False, recall=None, w
             trace('first_decision_input', sha256=parts, temperature=kwargs.get('temperature'))
         if recall is not None:
             recall.record_request(kwargs, trace)
+        if wall and current_turn is not None and kwargs.get('stream'):
+            turn = current_turn()
+            messages = kwargs['messages']
+            turn['inference'] = dict(request=fingerprint(kwargs), prefix=fingerprint(messages[:-1]),
+                                     latest=fingerprint(messages[-1]), latest_chars=len(messages[-1]['content']))
+            turn['dispatch'] = time.time()
+            stream = await client.chat.completions.create(**kwargs)
+            turn['stream_open'] = time.time()
+            return TimedWallStream(stream, turn)
         return await client.chat.completions.create(**kwargs)
 
     return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))

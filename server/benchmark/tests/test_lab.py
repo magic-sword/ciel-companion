@@ -956,6 +956,55 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, 'Wall control'):
             validate_lab(SimpleNamespace(**args), tasks + [dict(id='lab_gate')])
 
+    async def test_wall_timing_preserves_chunks_and_distinguishes_open_and_completed_requests(self):
+        from server.benchmark.lab import first_decision_client, fingerprint
+        from server.benchmark.play_review import attach_loop_timing
+        backend, trace = Mock(), Mock()
+        chunks = [SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text))])
+                  for text in (None, '', 'private response')]
+        usage = SimpleNamespace(prompt_tokens=101, completion_tokens=7,
+                                prompt_tokens_details=SimpleNamespace(cached_tokens=82))
+        chunks.append(SimpleNamespace(choices=[], usage=usage))
+        stream = Mock(__aiter__=Mock(return_value=None), close=AsyncMock())
+
+        async def iterate():
+            for chunk in chunks:
+                yield chunk
+
+        stream.__aiter__.side_effect = iterate
+        backend.chat.completions.create = AsyncMock(return_value=stream)
+        turns = []
+        create = first_decision_client(backend, trace, 'task', wall=True,
+                                       current_turn=lambda: turns[-1]).chat.completions.create
+        for text in ('private first', 'private second'):
+            turns.append(dict(model_request=0))
+            request = dict(messages=[dict(role='system', content='private system'),
+                                     dict(role='user', content=text)], response_format={}, stream=True)
+            response = await create(**request)
+            backend.chat.completions.create.assert_awaited_with(**request)
+            self.assertEqual(turns[-1]['inference']['request'], fingerprint(request))
+            it = aiter(response)
+            self.assertIs(await anext(it), chunks[0])
+            self.assertIn('first_chunk', turns[-1])
+            self.assertNotIn('first_content', turns[-1])
+            if len(turns) == 1:
+                self.assertEqual([x async for x in it], chunks[1:])
+            await response.close()
+        self.assertEqual(stream.close.await_count, 2)
+        first, last = turns
+        self.assertLessEqual(first['dispatch'], first['stream_open'])
+        self.assertLessEqual(first['first_chunk'], first['first_content'])
+        self.assertNotIn('first_content', last)
+        self.assertEqual(first['inference']['cached_tokens'], 82)
+        self.assertNotIn('cached_tokens', last['inference'])
+        self.assertEqual(first['inference']['prefix'], last['inference']['prefix'])
+        self.assertNotEqual(first['inference']['latest'], last['inference']['latest'])
+        self.assertNotIn('private', str(turns))
+        cutoff = dict(t=last['first_chunk'], turns=[last], pending=[])
+        opened = attach_loop_timing([], last['dispatch'], cutoff, [], [], {})
+        self.assertEqual(opened['inference'], last['inference'])
+        self.assertEqual(opened['dispatch'], 0)
+
     async def test_wall_hashes_remove_only_the_knowledge_field(self):
         from server.benchmark.lab import WALL_CONTROL, first_decision_client, wall_input_hashes
         import world_workspace as ws
