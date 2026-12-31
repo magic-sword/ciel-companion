@@ -1007,6 +1007,10 @@ test('actions are checked before they reach the body', () => {
   assert.equal(commandText({ action: 'collectBlocks', args: ['oak_log', 1] }, allowedCommands(['!collectBlocks'])).error, 'unknown_action');
   const docs = worldDocs({ owner: 'Hakase', world: 'w1', version: '1.21.11' });
   assert.match(docs, /collectBlocks\(type: block, num: integer\)/);
+  assert.match(docs, /goToCoordinates\(x: number, y: number, z: number, closeness: number\).*0は指定マス.*1は隣/);
+  assert.match(docs, /placeHere\(type: block or item\).*操作開始時の足元.*切り下げ/);
+  const limited = worldDocs({ blocked: ['!goToCoordinates', '!placeHere'] });
+  assert.doesNotMatch(limited, /goToCoordinates\(|placeHere\(/);
   assert.doesNotMatch(docs, /newAction\(/);
 });
 

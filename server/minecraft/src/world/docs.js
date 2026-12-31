@@ -33,7 +33,12 @@ function command(c) {
     return '- `craftRecipe(recipe_name: item, num: integer)` 指定したレシピを num 回製作する。1回で複数個できる品もある。';
   const params = Object.entries(c.params ?? {});
   const sig = params.map(([name, p]) => `${name}: ${TYPES[p.type] ?? p.type}`).join(', ');
-  const lines = [`- \`${c.name.slice(1)}(${sig})\` ${c.description}`];
+  const signature = `- \`${c.name.slice(1)}(${sig})\` `;
+  if (c.name === '!goToCoordinates')
+    return signature + '指定座標へ移動する。closeness は許容距離（0以上）。0は指定マスを目指し、1は隣のマスでも移動を終える。結果に終了時の足元のマスが入る。';
+  if (c.name === '!placeHere')
+    return signature + '操作開始時の足元のマス（現在の座標の各軸を切り下げた位置）にブロックや松明を1個置く。設置中に体が移動することがある。';
+  const lines = [signature + c.description];
   for (const [name, p] of params) {
     const domain = p.domain ? ` 範囲 ${p.domain[2]?.[0] ?? '['}${p.domain[0]}, ${p.domain[1]}${p.domain[2]?.[1] ?? ')'}` : '';
     lines.push(`  - ${name}：${p.description}${domain}`);
