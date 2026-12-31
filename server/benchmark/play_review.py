@@ -205,6 +205,12 @@ def review(trace: Path, *, workshop=False):
                         kind = "break_block"
                 else:
                     continue
+            elif kind == "world_check":
+                result = e.get("result")
+                if not isinstance(result, dict) or result.get("predicate") != "block_at":
+                    continue
+            elif kind == "model_invalid" and e.get("operation") == "check" and e.get("reason") == "arguments":
+                kind = "invalid_check_arguments"
             elif kind == "world_joined":
                 skill_operations.clear()
                 if not isinstance(e.get("immediate_dig"), bool):
@@ -225,7 +231,18 @@ def review(trace: Path, *, workshop=False):
                     request_line = None
             if isinstance(result.get("at"), (float, int)):
                 event["body_seconds"] = round(result["at"] - start, 3)
-            if kind in SYNC_FIELDS:
+            if kind == "world_check":
+                event["predicate"] = "block_at"
+                args = result.get("args")
+                if isinstance(args, dict) and all(type(args.get(k)) is int for k in "xyz"):
+                    event["target"] = [args[k] for k in "xyz"]
+                for field, source in (("expected", args), ("observed", result.get("observed"))):
+                    name = source.get("name") if isinstance(source, dict) else None
+                    if isinstance(name, str) and re.fullmatch(r"[a-z0-9_]{1,64}", name):
+                        event[field] = name
+                value = result.get("result")
+                event["matches"] = value if type(value) is bool else "unknown"
+            elif kind in SYNC_FIELDS:
                 event["action_id"] = result["action_id"]
                 sync = result[kind]
                 event.update({k: sync[k] for k in SYNC_FIELDS[kind] if k in sync})
@@ -332,6 +349,8 @@ def review(trace: Path, *, workshop=False):
                                 and args[:3] == previous_result["known_table"])
                     previous_result = None
                 event["choice"] = label
+                if choice["kind"] == "check" and choice.get("predicate") == "block_at":
+                    event["predicate"] = "block_at"
                 event.update(furnace_view(e.get("surroundings_before")))
                 if label == "end" and choice.get("outcome") in ("done", "cannot", "waiting_owner"):
                     event["outcome"] = choice["outcome"]
@@ -611,7 +630,7 @@ def wall_placements(rounds, wall):
     counts = Counter()
     for row in rounds:
         for event in row["events"]:
-            if event["kind"] != "placement":
+            if event["kind"] not in ("placement", "world_check"):
                 continue
             target = event.get("target")
             if isinstance(target, list) and len(target) == 3 and all(type(n) is int for n in target):
@@ -619,6 +638,8 @@ def wall_placements(rounds, wall):
                                       if target in wall[k]), "outside")
             else:
                 event["cell"] = "unknown"
+            if event["kind"] == "world_check":
+                continue
             status = event.get("status") or "unknown"
             counts[status] += 1
             if status == "placed":

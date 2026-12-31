@@ -260,6 +260,7 @@ def study_tasks(tasks):
                 prompt='石レンガの門を完成させてください。高さ2の柱は2本とも建っていて、下端は{feet}です。'
                        '両方の柱の上を幅3の梁でつないでください。中央の通路は空け、柱と土台は残してください。')
     result.append(beam)
+    result.append(dict(beam, id='lab_gate_beam_materials', diagnostics='materials'))
     result.append(dict(beam, id='lab_gate_beam_clearance',
                        prompt=beam['prompt'].replace('中央の通路は空け', '中央の通路は高さ2マスを空け')))
     for label, show in [('hidden', False), ('shown', True)]:

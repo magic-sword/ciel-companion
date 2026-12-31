@@ -311,6 +311,8 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
     def test_beam_supplies_change_only_inventory_and_pillars_are_protected(self):
         tasks = {t['id']: t for t in load_tasks()}
         task, spare = tasks['lab_gate_beam'], tasks['lab_gate_beam_spare']
+        visible = tasks['lab_gate_beam_materials']
+        self.assertEqual(dict(task, id=visible['id'], diagnostics='materials'), visible)
         self.assertEqual(dict(task, id=spare['id'], inventory={'stone_bricks': 7}), spare)
         self.assertEqual(task['inventory'], {'stone_bricks': 3})
         clearance = tasks['lab_gate_beam_clearance']

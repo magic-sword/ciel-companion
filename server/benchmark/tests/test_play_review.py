@@ -81,6 +81,26 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([e["outcome"] for e in events[1:4]], ["cannot", "done", "waiting_owner"])
         self.assertNotIn("private", str(events))
 
+    def test_checks_of_existing_blocks_do_not_count_as_placements(self):
+        from server.benchmark.play_review import review, wall_placements
+        path = self.root / "trace.jsonl"
+        wall = dict(original=[[3, 65, 1]], passage=[[3, 65, 0]], holes=[[3, 66, 1]])
+        rows = [dict(kind="decision", do=dict(kind="check", predicate="block_at")),
+                dict(kind="model_invalid", operation="check", reason="arguments", raw="private")]
+        for (x, y, z), matches in zip(wall["original"] + wall["passage"] + wall["holes"], [True, False, "unknown"]):
+            rows.append(dict(kind="world_check", result=dict(predicate="block_at", result=matches,
+                             args=dict(x=x, y=y, z=z, name="stone_bricks"), observed=dict(note="private"))))
+        rows.append(dict(kind="world_check", result=dict(predicate="near_player", args=dict(player="private"))))
+        path.write_text("\n".join(json.dumps(dict(t=i, **r)) for i, r in enumerate(rows)), encoding="utf-8")
+        rounds = review(path)
+        self.assertIsNone(wall_placements(rounds, wall))
+        choice, invalid, *checks = rounds[0]["events"]
+        self.assertEqual(choice["predicate"], "block_at")
+        self.assertEqual(invalid["kind"], "invalid_check_arguments")
+        self.assertEqual([(e["cell"], e["matches"]) for e in checks],
+                         [("original", True), ("passage", False), ("holes", "unknown")])
+        self.assertNotIn("private", str(rounds))
+
     def test_smelt_decision_and_internal_station_use_are_independent(self):
         from server.benchmark.play_review import review
         path = self.root / "trace.jsonl"
