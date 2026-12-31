@@ -49,7 +49,7 @@ export function worldDocs({ blocked = [], craftItems = false, owner = null, worl
   const obtain = commands.some(c => c.name === '!obtainItem')
     ? '\n\n`obtainItem` は、材料・道具・作業台・精錬を含む手順を体が計算して順に進める。方法を選ぶ必要があると、結果の文に選択肢が書かれるので `chooseOption` で選ぶ。'
     : '';
-  const predicates = Object.entries(PREDICATES).map(([name, p]) => `- \`${name}\` ${p.about}。例：\`${p.args}\``).join('\n');
+  const predicates = Object.entries(PREDICATES).map(([name, p]) => `- \`${name}\` ${p.about}。例：\`${JSON.stringify(p.args)}\``).join('\n');
   return `# Minecraft（Java版 ${version}）
 
 あなたはこのワールドにプレイヤーとして入っている体を動かす。${owner ? `持ち主（博士）のプレイヤー名は \`${owner}\`。` : ''}ワールドの識別は \`${world ?? '不明'}\`。

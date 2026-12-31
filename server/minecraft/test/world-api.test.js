@@ -20,7 +20,7 @@ import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport
 import { EventLog } from '../src/world/events.js';
 import { worldId } from '../src/world-id.js';
 import { Workspace } from '../src/world/workspace.js';
-import { check } from '../src/world/checks.js';
+import { check, PREDICATES } from '../src/world/checks.js';
 import { useVersion } from '../src/vendor/mindcraft/src/utils/mcdata.js';
 
 useVersion('1.21.11');
@@ -1000,6 +1000,28 @@ test('events: later events only, long-poll wakes, dropped ranges are reported', 
   assert.equal(r.dropped, true);
   assert.equal(log.since(4).events.length, 0);
   assert.equal(log.since(4).next, 4);
+});
+
+test('all check examples in the served docs parse as JSON and run', () => {
+  const lines = worldDocs().split('\n');
+  for (const name of Object.keys(PREDICATES)) {
+    const line = lines.find(s => s.startsWith('- `' + name + '` '));
+    const args = JSON.parse(line.split('`')[3]);
+    const reply = check(fakeBot(), { predicate: name, args });
+    assert.ok(reply.check_id, name);
+  }
+});
+
+test('inventory checks follow the active player slots once the furnace window is ready', () => {
+  const bot = fakeBot();
+  const have = item => check(bot, { predicate: 'inventory_at_least', args: { item, count: 1 } });
+  bot.currentWindow = { items: () => [{ name: 'glass', count: 3 }] };
+  assert.equal(have('oak_log').observed.count, 8);
+  bot.currentWindow.close = () => {};
+  assert.equal(have('oak_log').result, false);
+  assert.equal(have('glass').observed.count, 3);
+  bot.currentWindow = null;
+  assert.equal(have('oak_log').observed.count, 8);
 });
 
 test('checks read only the world, and say unknown when they cannot see', () => {
