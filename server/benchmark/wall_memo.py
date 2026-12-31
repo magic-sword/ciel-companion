@@ -112,6 +112,7 @@ def audit(empty, play, pond, *, repeats=(), seeds=None):
                                  decisions_total=stats['decisions'], actions=stats['actions'],
                                  placements=json.dumps(wall['placements']), verified=wall['verified_line'],
                                  completion_observed=trial.get('completion_observed'),
+                                 open_request=json.dumps(window['open_request'] if window else None),
                                  after_goal_decisions=json.dumps(window['decisions'] if window else None),
                                  trace=trace.as_posix()))
     return rows

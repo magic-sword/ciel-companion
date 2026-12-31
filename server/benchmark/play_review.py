@@ -1342,8 +1342,7 @@ def attach_loop_timing(decisions, start, cutoff, lines, results, deliveries):
     def offset(t):
         return round(t - start, 3)
 
-    for entry in decisions:
-        i, turn = by_line[entry["line"]]
+    def turn_timing(turn):
         timing = {stage: offset(t) for stage, t in turn.items()}
         timing["cutoff"] = offset(cutoff["t"])
         # This is when the loop saw the result, not when the server changed the world.
@@ -1359,12 +1358,22 @@ def attach_loop_timing(decisions, start, cutoff, lines, results, deliveries):
                 timing[stage + "_polled"] = offset(deliveries[key])
             elif key in pending:
                 timing[stage + "_unpolled"] = True
+        return timing
+
+    for entry in decisions:
+        i, turn = by_line[entry["line"]]
+        timing = turn_timing(turn)
         if i == len(turns) - 1:
             timing["rest_pending"] = cutoff["rest_pending"]
             if (entry["choice"] == "end" and cutoff["end_at"] is not None
                     and cutoff["end_at"] >= turn["decision"] and cutoff["outcome"] == entry.get("outcome")):
                 timing["end_at"] = offset(cutoff["end_at"])
         entry["timing"] = timing
+
+    # A request can straddle goal verification or follow an explicit check.
+    # Its age is a lower bound, not a completed inference duration.
+    if turns and "decision" not in turns[-1] and "model_response" not in turns[-1]:
+        return turn_timing(turns[-1])
 
 
 def after_goal(path, trial, grace):
@@ -1486,12 +1495,13 @@ def after_goal(path, trial, grace):
             response = entry.pop("_response_time")
             entry["next_request_line"] = next((line for line, t in requests if t >= response
                                                and (not next_line or t <= times[next_line])), None)
+    open_request = None
     if last["kind"] == "loop_cutoff":
-        attach_loop_timing(decisions, start["t"], last, lines, results, deliveries)
+        open_request = attach_loop_timing(decisions, start["t"], last, lines, results, deliveries)
     return {"after_goal": dict(verified_line=start_line, last_execution_line=last_line,
                                recorded_seconds=round(last["t"] - start["t"], 3),
                                report_grace=grace, completion_observed=trial.get("completion_observed"),
-                               decisions=decisions, calls=calls, actions=list(actions.values()))}
+                               decisions=decisions, open_request=open_request, calls=calls, actions=list(actions.values()))}
 
 
 def after_goal_counts(trials):

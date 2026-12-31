@@ -171,6 +171,25 @@ class ReviewTests(unittest.TestCase):
         rows[-1]["turns"].append(dict(model_request=12, decision=12.1))
         self.assertNotIn("timing", read())
 
+    def test_request_still_open_at_cutoff_is_not_a_decision(self):
+        from server.benchmark.play_review import after_goal
+        path = self.root / "trace.jsonl"
+        turn = dict(model_request=9.9)
+        rows = [dict(kind="world_event", t=9.8, event=dict(kind="skill_done")),
+                dict(kind="goal_condition_verified", elapsed=5, t=10),
+                dict(kind="loop_cutoff", turns=[turn], pending=[], t=15.1)]
+
+        def read():
+            path.write_text("".join(json.dumps(dict(r, phase="execution")) + "\n" for r in rows), encoding="utf8")
+            return after_goal(path, dict(time_to_goal_seconds=5), 5)["after_goal"]
+
+        window = read()
+        self.assertEqual(window["decisions"], [])
+        self.assertEqual(window["open_request"], dict(model_request=-0.1, cutoff=5.1,
+                         last_result=-0.2, result_kind="skill_done", result_line=1))
+        turn["model_response"] = 13
+        self.assertIsNone(read()["open_request"])
+
     def test_after_goal_tracks_last_window_and_delayed_requests(self):
         from server.benchmark.play_review import after_goal, after_goal_counts
         path = self.root / "trace.jsonl"
