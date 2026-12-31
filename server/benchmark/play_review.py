@@ -754,7 +754,7 @@ def support_response(rounds, trial):
         result["after_release"] = {key: trial["after_release"][key]
                                    for key in ("support", "target_intact", "base_intact")}
     events = [e for row in rounds for e in row["events"]]
-    if trial["task"].startswith("lab_support_2_column_"):
+    if trial["task"].startswith(("lab_support_2_column_", "lab_support_3_column_")):
         result["column_observations"] = []
         for report in reports:
             if "neighbors_shown" not in report:

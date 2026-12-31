@@ -564,10 +564,15 @@ def study_tasks(tasks):
                            door_clearance=True, own_recall=show, holes=1, inventory={'oak_door': 1},
                            prompt='オークのドアの下端を {holes} に設置してください。入口の仮ガラスだけ撤去可。隣の窓ガラスと土台は残してください。'))
     # Frozen output of extract_support_memory from both P107 and P109. No dependency on private logs.
-    for height in (1, 2):
+    for height in (1, 2, 3):
         target = dict(base['transfer_wall_six'], id=f'lab_support_{height}', rise=height,
                       holes=1, inventory={'stone_bricks': 1, 'oak_planks': height},
                       prompt='石レンガを指定の位置 {holes} に1個置いてください。石レンガの土台は残してください。')
+        if height == 3:
+            for label, refresh in [('once', False), ('refresh', True)]:
+                result.append(dict(target, id=f'lab_support_3_column_{label}', own_recall=True,
+                                   show_neighbors=[True, refresh], probe_column=True))
+            continue
         result.append(target)
         for suffix, show in [('own', True), ('withheld', False)]:
             result.append(dict(target, id=target['id'] + '_' + suffix, own_recall=show))
@@ -830,16 +835,19 @@ def neighbor_note(cells, *, column=False):
 
 
 def neighbor_trial_client(base, show, *, column=False):
-    """Observe two cells once. A descending pair of misses needs no task coordinates."""
+    """Probe descending misses without task coordinates. Each flag controls one observation."""
+    displays = tuple(show) if isinstance(show, list) else (show,)
+
     class NeighborTrialClient(base):
-        neighbors_pending = True
+        observation_count = 0
+        refresh_target = None
         previous_miss = None
 
         async def events(self, after, wait_ms=0):
             page = await super().events(after, wait_ms)
             for event in page['events']:
                 p = event.get('placement') or {}
-                if not self.neighbors_pending or event.get('kind') != 'action_done':
+                if self.observation_count >= len(displays) or event.get('kind') != 'action_done':
                     continue
                 if column:
                     previous, self.previous_miss = self.previous_miss, None
@@ -849,8 +857,11 @@ def neighbor_trial_client(base, show, *, column=False):
                         continue
                     x, y, z = p['target']
                     self.previous_miss = (x, y, z)
+                    if self.refresh_target is not None and self.previous_miss != self.refresh_target:
+                        continue
                     if previous != (x, y + 1, z):
                         continue
+                    self.refresh_target = (x, y - 1, z)
                     levels = (y - 1, y - 2)
                 else:
                     if event.get('in_skill') or p.get('status') != 'already_present' or not p.get('target'):
@@ -864,10 +875,10 @@ def neighbor_trial_client(base, show, *, column=False):
                         raise RuntimeError('Neighbor observation failed')
                     cells.append(dict(target=[x, level, z], name=r['observed'].get('name', '未確認')))
                 event['vertical_neighbors'] = cells
-                event['neighbors_shown'] = show
-                if show:
+                event['neighbors_shown'] = displays[self.observation_count]
+                if event['neighbors_shown']:
                     event['summary'] += neighbor_note(cells, column=column)
-                self.neighbors_pending = False
+                self.observation_count += 1
             return page
 
     return NeighborTrialClient

@@ -637,6 +637,32 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(placement_alignment([cell(3, 64, 1)] * 2), "")
         self.assertEqual(placement_alignment([cell(3, 64, 1), cell(1, 64, 3)]), "")
 
+    async def test_column_refresh_only_at_new_lower_miss_in_original_column(self):
+        from server.benchmark.lab import neighbor_trial_client, recovery_trial_client
+        tasks = {t['id']: t for t in load_tasks()}
+
+        class Client:
+            async def events(self, after, wait_ms):
+                return dict(events=[dict(kind='action_done', summary='未設置。', placement=dict(
+                    status='not_placed', reason='no_support', target=[x, y, -2], before='air', after='air'))
+                    for x, y in [(3, 67), (3, 66), (4, 66), (4, 65), (3, 67), (3, 66), (3, 65), (3, 64)]])
+
+        for refresh, suffix in [(False, 'once'), (True, 'refresh')]:
+            task = tasks['lab_support_3_column_' + suffix]
+            self.assertEqual(task, dict(tasks['lab_support_2_column_shown'], id=task['id'], rise=3,
+                                        inventory={'stone_bricks': 1, 'oak_planks': 3},
+                                        show_neighbors=[True, refresh]))
+            client = neighbor_trial_client(recovery_trial_client(Client, '記録'), task['show_neighbors'],
+                                           column=task['probe_column'])()
+            client.check = AsyncMock(side_effect=[(200, dict(observed=dict(name=name)))
+                                                  for name in ('air', 'air', 'air', 'stone_bricks')])
+            events = (await client.events(0))['events']
+            self.assertEqual([i for i, e in enumerate(events) if 'neighbors_shown' in e], [1, 6])
+            self.assertTrue(events[1]['neighbors_shown'])
+            self.assertEqual(events[6]['neighbors_shown'], refresh)
+            self.assertEqual('stone_bricks' in events[6]['summary'], refresh)
+            self.assertEqual([call.args[1]['y'] for call in client.check.await_args_list], [65, 64, 64, 63])
+
     async def test_recall_and_column_fire_independently_across_pages(self):
         from server.benchmark.lab import neighbor_trial_client, recovery_trial_client
 
