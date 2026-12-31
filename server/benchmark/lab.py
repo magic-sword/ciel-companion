@@ -222,7 +222,7 @@ def support_examples(events):
                    note_sha256=hashlib.sha256(note.encode()).hexdigest())
 
 
-async def match_support(examples, placement, check):
+async def match_support(examples, placement, check, *, fallback=False, checks=None):
     if (placement.get('status') != 'not_placed' or placement.get('reason') != 'no_support'
             or placement.get('before') != 'air' or placement.get('after') != 'air'
             or not placement.get('item')):
@@ -239,11 +239,15 @@ async def match_support(examples, placement, check):
         status, result = await check('inventory_at_least', args)
         if status != 200 or type(result.get('result')) is not bool:
             raise RuntimeError('Cannot verify support inventory')
+        if checks is not None:
+            checks.append(dict(args, available=result['result']))
         if result['result']:
             return example
+    if fallback and ranked:
+        return ranked[0]
 
 
-def load_support_search(live):
+def load_support_search(live, *, mode="search"):
     recordings = [_workshop(SUPPORT_PLAY.parent / ('smoke-play-blocked-' + run), name, sha)
                   for run, name, sha in EARLIER_WORKSHOPS]
     recordings.append(_workshop(SUPPORT_PLAY, SUPPORT_SNAPSHOT, SUPPORT_TRACE_SHA, live))
@@ -251,8 +255,13 @@ def load_support_search(live):
                 for events, source in recordings for hit in support_examples(events)]
     evidence = dict(recordings=[source for _, source in recordings], examples=examples)
 
+    # In the paired transfer study both arms check stock on the first eligible failure only.
+    checks = evidence['checks'] = []
+
     async def lookup(placement, check):
-        match = await match_support(examples, placement, check)
+        if checks and mode != 'search':
+            return
+        match = await match_support(examples, placement, check, fallback=mode == 'transfer', checks=checks)
         if match is not None:
             evidence['selected'] = match
             return support_memories(match['item'], match['support'])['relative']
@@ -502,7 +511,8 @@ def study_tasks(tasks):
         result.append(dict(target, id=target['id'] + '_recall', play_recovery='trigger'))
         result.append(dict(target, id=target['id'] + '_search', play_recovery='search'))
         alternate = dict(target, inventory={'stone_bricks': 1, 'birch_planks': height})
-        for suffix, mode in [('birch', 'off'), ('birch_search', 'search')]:
+        for suffix, mode in [('birch', 'off'), ('birch_search', 'search'),
+                             ('birch_once', 'once'), ('birch_transfer', 'transfer')]:
             result.append(dict(alternate, id=target['id'] + '_' + suffix, play_recovery=mode))
         # P109 direct placements, lines 42/50/64 and 72/83/94.
         for label, lower, upper in [('wood', 'oak_planks', 'oak_stairs'), ('glass', 'glass', 'oak_planks')]:

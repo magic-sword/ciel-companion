@@ -154,6 +154,34 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await client.events(2))['events'][0]['summary'], 'failed')
         self.assertEqual(client.checks, 2)
 
+    async def test_birch_transfer_checks_once_in_both_arms_without_rewriting_memory(self):
+        from unittest.mock import patch
+        from server.benchmark import lab
+        tasks = {t['id']: t for t in load_tasks()}
+        for rise in (1, 2):
+            base = tasks[f'lab_support_{rise}_birch']
+            for mode in ('transfer', 'once'):
+                name = base['id'] + '_' + mode
+                self.assertEqual(tasks[name], dict(base, id=name, play_recovery=mode))
+
+        async def unavailable(predicate, args):
+            self.assertEqual((predicate, args), ('inventory_at_least', dict(item='oak_planks', count=1)))
+            return 200, dict(result=False)
+
+        miss = dict(item='stone_bricks', before='air', after='air', status='not_placed', reason='no_support')
+        example = dict(item='oak_stairs', support='oak_planks')
+        for mode in ('transfer', 'once'):
+            with patch.object(lab, '_workshop', return_value=([], dict(trace_sha256='test'))), patch.object(
+                    lab, 'support_examples', return_value=[example]):
+                lookup, evidence = lab.load_support_search(None, mode=mode)
+            self.assertIsNone(await lookup(dict(miss, reason='occupied_station'), unavailable))
+            expected = lab.support_memories('oak_stairs', 'oak_planks')['relative'] if mode == 'transfer' else None
+            self.assertEqual(await lookup(miss, unavailable), expected)
+            self.assertIsNone(await lookup(miss, unavailable))
+            self.assertEqual(evidence['checks'], [dict(item='oak_planks', count=1, available=False)])
+            self.assertEqual('selected' in evidence, mode == 'transfer')
+        self.assertIsNone(await lab.match_support([], miss, unavailable, fallback=True))
+
     def test_play_recovery_preserves_original_and_rejects_mismatched_sources(self):
         import hashlib
         import json
