@@ -424,6 +424,24 @@ class ReviewTests(unittest.TestCase):
             dict(line=5, item="birch_planks", visible_count=1)])
         self.assertNotIn("next_item", response)
 
+    def test_support_placements_use_the_fixture_base_and_exclude_later_edits(self):
+        from server.benchmark.play_review import support_response
+        wall = dict(holes=[[4, 72, 3]], original=[[4, 69, 3]])
+        trial = dict(task="lab_support_2_birch_transfer", time_to_goal_seconds=30,
+                     fixture=dict(wall=wall))
+        board = dict(kind="placement", target=[4, 70, 3], item="birch_planks", status="placed",
+                     before="air", after="birch_planks")
+        miss = dict(board, target=[4, 72, 3], item="stone_bricks", status="not_placed",
+                    reason="no_support", after="air")
+        events = [board, miss, dict(board, target=[5, 70, 3]), dict(board, after="air"),
+                  dict(board, before="stone"), board, dict(board, target=[4, 71, 3]),
+                  dict(kind="goal_condition_verified", elapsed=30), board]
+        rows = [dict(events=[dict(e, line=i) for i, e in enumerate(events, 1)])]
+        result = support_response(rows, trial)["support_response"]
+        self.assertEqual(result["support_levels"], 2)
+        self.assertEqual(result["support_placements"], [
+            dict(line=6, item="birch_planks", level=1), dict(line=7, item="birch_planks", level=2)])
+
     def test_support_reporting_window_starts_at_last_verified_goal(self):
         from server.benchmark.play_review import review, support_response
         path = self.root / "trace.jsonl"

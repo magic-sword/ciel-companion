@@ -708,7 +708,8 @@ def support_response(rounds, trial):
     """Index placement reports around the first failed target, independently of final scoring."""
     if not trial.get("task", "").startswith("lab_support_") or not rounds:
         return {}
-    goals = ((trial.get("fixture") or {}).get("wall") or {}).get("holes", [])
+    wall = (trial.get("fixture") or {}).get("wall") or {}
+    goals = wall.get("holes", [])
     if len(goals) != 1:
         return {}
     target = goals[0]
@@ -738,6 +739,21 @@ def support_response(rounds, trial):
             result["completion_observed"] = trial.get("completion_observed")
     if failed is not None:
         result["failure_line"] = reports[failed]["line"]
+        # A successful placement report proves a change at that moment, not a surviving stack.
+        bases = [b for b in wall.get("original", []) if isinstance(b, (list, tuple)) and len(b) == 3
+                 and b[0] == x and b[2] == z and type(b[1]) is int and b[1] < y]
+        if len(bases) == 1:
+            floor = bases[0][1]
+            levels = [[x, h, z] for h in range(floor + 1, y)]
+            result["support_levels"] = len(levels)
+            result["support_placements"] = [
+                dict(line=e["line"], item=e["item"], level=e["target"][1] - floor)
+                for e in reports[failed + 1:]
+                if ("verified_line" not in result or e["line"] < result["verified_line"])
+                and e.get("status") == "placed" and e.get("before") == "air"
+                and e.get("item") and e.get("after") == e["item"]
+                and e.get("target") in levels]
+
         # A choice can fail before the server emits any placement report.
         result["placement_choices"] = [
             dict(line=e["line"], item=e["placement_item"],
