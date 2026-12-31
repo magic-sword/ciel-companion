@@ -156,6 +156,7 @@ def support_memories(target, support, *, wording='id'):
     retry = f'その真下に {support} を置き、元の位置に {target} を置けた。'
     texts = dict(miss=miss, reason=reason, retry=miss + retry, relative=reason + retry,
                  order=reason + retry.replace('その真下に', 'その後に'),
+                 material=f'{support} を支えに使うと {target} を置けた。',
                  success=f'{support} を置き、その真上に {target} を置けた。')
     return {key: f'## play\n- [fact] {text}\n' for key, text in texts.items()}
 
@@ -285,7 +286,7 @@ def load_support_search(live, *, mode='search', wording='id'):
     return support_lookup(recordings, mode=mode, wording=wording)
 
 
-def support_lookup(recordings, *, mode='search', wording='id', show=True):
+def support_lookup(recordings, *, mode='search', wording='id', show=True, detail='relative'):
     examples = [dict(hit, trace_sha256=source['trace_sha256'])
                 for events, source in recordings for hit in support_examples(events)]
     evidence = dict(recordings=[source for _, source in recordings], examples=examples)
@@ -302,7 +303,7 @@ def support_lookup(recordings, *, mode='search', wording='id', show=True):
                 evidence['withheld'] = match
                 return
             evidence['selected'] = match
-            note = support_memories(match['item'], match['support'], wording=wording)['relative']
+            note = support_memories(match['item'], match['support'], wording=wording)[detail]
             evidence['shown_sha256'] = hashlib.sha256(note.encode()).hexdigest()
             return note
 
@@ -572,6 +573,9 @@ def study_tasks(tasks):
             for depth in (2, 4):
                 result.append(dict(target, id=f'lab_support_3_column_first_{depth}', own_recall=True,
                                    show_neighbors=depth, probe_column='first'))
+            for detail in ('order', 'material'):
+                result.append(dict(target, id=f'lab_support_3_column_first_4_{detail}', own_recall=True,
+                                   show_neighbors=4, probe_column='first', recall_detail=detail))
             result.append(dict(target, id='lab_support_3_column_first_4_withheld', own_recall=False,
                                show_neighbors=4, probe_column='first'))
             for label, refresh in [('once', False), ('refresh', True)]:

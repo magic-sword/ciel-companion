@@ -338,6 +338,21 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(note, tasks['lab_support_1_relative']['study_knowledge']
                                  if show and name == 'mine' else None)
                 self.assertIsNone(await lookup(miss, check))
+            for detail in ('order', 'material'):
+                task = tasks['lab_support_3_column_first_4_' + detail]
+                self.assertEqual(task, dict(tasks['lab_support_3_column_first_4'], id=task['id'], recall_detail=detail))
+                lookup, evidence = lab.support_lookup([recording], mode='once', detail=detail)
+                check = AsyncMock(return_value=(200, dict(result=True)))
+                note = await lookup(miss, check)
+                self.assertEqual(note, tasks['lab_support_1_' + detail]['study_knowledge'])
+                self.assertNotIn('真下', note)
+                self.assertEqual('元の位置' in note, detail == 'order')
+                self.assertIn('oak_planks', note)
+                self.assertIn('oak_stairs', note)
+                self.assertEqual(evidence['shown_sha256'], hashlib.sha256(note.encode()).hexdigest())
+                self.assertNotEqual(evidence['shown_sha256'], evidence['selected']['note_sha256'])
+                self.assertIsNone(await lookup(miss, check))
+                self.assertEqual(check.await_count, 1)
             trace.write_bytes(b'')
             with self.assertRaisesRegex(ValueError, 'trace'):
                 lab.workspace_recording(live, 'mine', results=root)

@@ -589,7 +589,8 @@ async def run(args, *, clock=time.monotonic):
                             if 'own_recall' in task and not task.get('door_clearance'):
                                 recording = workspace_recording(LIVE, args.workspace)
                                 recall_note, result['recovery_source'] = support_lookup(
-                                    [recording], mode='once', show=task['own_recall'])
+                                    [recording], mode='once', show=task['own_recall'],
+                                    detail=task.get('recall_detail', 'relative'))
                             elif task.get('play_recovery') == 'trigger':
                                 recall_note, result['recovery_source'] = load_play_recovery(LIVE)
                             elif task.get('play_recovery') in ('search', 'once', 'transfer'):
