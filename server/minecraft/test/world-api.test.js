@@ -440,6 +440,7 @@ test('distant break waits for a matching drop without moving or waiting on the a
   assert.equal(await pending, 42);
   assert.equal(command.dropSync.appeared, 1);
   assert.equal(command.dropSync.item, 'cobblestone');
+  assert.equal(command.removalDrop.getDroppedItem().name, 'cobblestone');
   assert.equal(command.directDrop, undefined);
   assert.equal(bot.listenerCount('itemDrop'), 0);
 });

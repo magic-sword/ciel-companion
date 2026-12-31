@@ -1,4 +1,5 @@
 import { Vec3 } from 'vec3';
+import { droppedItem } from './drops.js';
 import { hasRoute } from './craft-route.js';
 import { blockSources } from '../vendor/mindcraft/src/agent/library/skills.js';
 
@@ -116,14 +117,17 @@ function reservePost(bot, cap, item, excluded) {
   }
 }
 
-// Track only confirmed placements on the current connection. Mindcraft checks
+// Track confirmed placements and the latest direct removal. Mindcraft checks
 // reserved boxes when choosing collection targets, not for explicit edits.
 export class PlacedBlocks {
   cells = new Map();
 
   constructor(bot) {
     this.bot = bot;
-    bot.on('respawn', () => this.cells.clear());
+    bot.on('respawn', () => {
+      this.cells.clear();
+      this.removal = null;
+    });
     bot.on('blockUpdate', (old, next) => {
       const pos = next?.position ?? old?.position;
       if (!pos || !this.cells.size) return;
@@ -134,6 +138,35 @@ export class PlacedBlocks {
 
   record(report) {
     if (report.status === 'placed') this.cells.set(report.target.join(','), report);
+  }
+
+  rememberRemoval(target, drop) {
+    this.removal = drop ? { center: new Vec3(...target), drop } : null;
+  }
+
+  // While the removed item is still loose, also spare neighbouring caps
+  // supported by exposed posts, even if they predate this connection.
+  reserveNeighbours(sources, excluded) {
+    if (!this.removal) return;
+    const { center, drop } = this.removal;
+    const bot = this.bot;
+    if (bot.entities?.[drop.id] !== drop || drop.isValid === false) {
+      this.removal = null;
+      return;
+    }
+    const item = droppedItem(drop)?.name;
+    if (!sources.includes(item) || drop.position.distanceTo(bot.entity.position) > 8 ||
+        center.distanceTo(bot.entity.position) > 8 || bot.blockAt(center)?.name !== 'air') return;
+    for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const cap = center.offset(dx, 0, dz);
+      if (bot.blockAt(cap)?.name !== item) continue;
+      const size = excluded.size;
+      reservePost(bot, cap, item, excluded);
+      if (excluded.size > size) {
+        const cell = [cap.x, cap.y, cap.z];
+        excluded.set(cell.join(','), cell);
+      }
+    }
   }
 
   reserve(block) {
@@ -163,6 +196,7 @@ export class PlacedBlocks {
         }
       }
     }
+    this.reserveNeighbours(sources, excluded);
     if (!excluded.size) return;
     const boxes = Array.from(excluded.values(), target => ({ min: target, max: target }));
     const original = bot.reserved;

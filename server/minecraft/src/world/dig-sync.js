@@ -107,7 +107,10 @@ async function waitForDrop(bot, command, item, center, dig, limitMs) {
     const reason = typeof outcome === 'string' ? outcome : 'appeared';
     if (reason === 'appeared' && command.collection) command.directDrop = outcome;
     const stats = command.dropSync ??= { appeared: 0, timeout: 0, cancelled: 0, ms: 0 };
-    if (reason === 'appeared' && command.breakAt) stats.item = item;
+    if (reason === 'appeared' && command.breakAt) {
+      stats.item = item;
+      command.removalDrop = outcome;
+    }
     stats[reason]++;
     stats.ms += Math.round(performance.now() - start);
     return result;

@@ -131,6 +131,6 @@ export function actionSummary(id, report, { changed, output }) {
 export function collectionSummary({ collection: c }) {
   const reason = c.reason === 'missing_tool' ? `、道具不足（${c.tool ?? '種類不明'}）`
     : c.reason === 'no_nearby_block' ? (c.protected_cells ? '、周囲に採集できる対象なし' : '、周囲に対象なし') : '';
-  const protectedCells = c.protected_cells ? `、設置物とその支えのうち${c.protected_cells}マスを採集対象から除外` : '';
+  const protectedCells = c.protected_cells ? `、構造物とその支えのうち${c.protected_cells}マスを採集対象から除外` : '';
   return `${c.block} の採集報告 ${c.reported ?? '不明'}/${c.requested}${reason}${protectedCells}`;
 }

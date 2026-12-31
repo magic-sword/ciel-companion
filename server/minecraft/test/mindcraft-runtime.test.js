@@ -402,6 +402,38 @@ test('collection excludes the actual support of a surviving upright torch once',
   assert.equal(built.reserve('cobblestone'), undefined);
 });
 
+test('loose material from a direct edit temporarily protects adjacent supported caps only', () => {
+  const name = 'stone_bricks';
+  const drop = { id: 9, position: new Vec3(0.13, 64, 3.65), getDroppedItem: () => ({ name }) };
+  const bot = Object.assign(new EventEmitter(), {
+    entities: { 9: drop }, entity: { position: new Vec3(0.5, 64, 0.5) },
+    blockAt: p => {
+      const post = Math.abs(p.x) === 1 && p.z === 3 && p.y <= 66 && p.y >= 63;
+      const floating = p.x === 0 && p.z === 2 && p.y === 66;
+      const spare = p.x === -4 && p.z === 0 && p.y === 64;
+      return { position: p, name: post || floating || spare ? name : p.y < 64 ? 'stone' : 'air' };
+    }
+  });
+  const built = new PlacedBlocks(bot);
+  const target = [0, 66, 3];
+  assert.equal(built.reserve(name), undefined);
+  built.rememberRemoval(target, drop);
+  assert.equal(built.reserve('oak_log'), undefined);
+  const held = built.reserve(name);
+  assert.deepEqual(bot.reserved.map(box => box.min),
+    [-1, 1].flatMap(x => [65, 64, 63, 66].map(y => [x, y, 3])));
+  held.release();
+  assert.equal(bot.reserved, undefined);
+  drop.position.z = 12;
+  assert.equal(built.reserve(name), undefined);
+  drop.position.z = 3;
+  bot.entities[9] = { ...drop };
+  assert.equal(built.reserve(name), undefined);
+  built.rememberRemoval(target, bot.entities[9]);
+  bot.emit('respawn');
+  assert.equal(built.reserve(name), undefined);
+});
+
 test('collection protects an existing post and one footing only while its placed cap survives', () => {
   const cells = new Map();
   const bot = Object.assign(new EventEmitter(), {
@@ -461,7 +493,7 @@ test('only confirmed self-placements are reserved during collection', async () =
   await collectBlock(bot, plank.name, 1);
   assert.match(bot.output, /No oak_planks nearby/);
   assert.match(collectionSummary({ collection: { block: plank.name, requested: 1,
-    reason: 'no_nearby_block', protected_cells: 1 } }), /設置物とその支えのうち1マス/);
+    reason: 'no_nearby_block', protected_cells: 1 } }), /構造物とその支えのうち1マス/);
   reserved.release();
   assert.equal(bot.reserved, existing);
   bot.emit('blockUpdate', plank, { name: 'air', position });

@@ -464,6 +464,7 @@ export class MindcraftRunner extends BodyCommands {
       if (bot === this.bot && !c.token.cancelled)
         note.movement = { destination: c.destination, feet: feetCell(bot) };
     }
+    if (c.breakAt && bot === this.bot) this.placedBlocks?.rememberRemoval(c.breakAt, c.removalDrop);
     if (c.breakAt && c.dropSync) {
       note.break_drop_sync = c.dropSync;
     } else if (c.breakAt && bot === this.bot && bot?.inventory) {
