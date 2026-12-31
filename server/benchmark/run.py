@@ -305,6 +305,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
             current['door_attempted'] = door_attempted
         if tower:
             current['route_verified'] = attempted
+        if task.get('station_probe') == 'move_place' and driver.completed_at is not None:
+            current['move_placement'] = driver.move_placement
         if replay and driver.completed_at is not None:
             current['placement_checks'] = await asyncio.to_thread(world.check_placements, trace.execution())
         now = clock()
@@ -414,6 +416,8 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
                 reason = 'replay_preserved'
             elif passed and tower:
                 reason = 'tower_preserved' if task['station_probe'] == 'high' else 'tower_built'
+            elif passed and task.get('station_probe') == 'move_place':
+                reason = 'move_placement_verified'
             elif passed and task.get('place_here'):
                 reason = 'placement_verified'
             elif passed and task.get('handoff') == 'give':

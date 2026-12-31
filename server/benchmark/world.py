@@ -177,7 +177,11 @@ class World:
         self.wall = None
         self.door_glass = None
         self.track_support = bool(task.get('support_finish'))
-        if task.get('place_here'):
+        if task.get('station_probe') == 'move_place':
+            z = task['destination_z']
+            self.wall = dict(original=[(0, 63, z)], passage=[],
+                             holes=[(0, 64, z), (0, 64, z-1), (0, 64, z+1), (-1, 64, z), (1, 64, z)])
+        elif task.get('place_here'):
             self.wall = dict(holes=[(0, 64, 0)], original=[], passage=[])
         elif task.get('repair_wall'):
             if task.get('door_clearance'):
@@ -569,6 +573,8 @@ class World:
             result['mobs'] = {name: self.scalar(f'execute if entity @e[type=minecraft:{name}]') for name in sorted(self.mobs)}
         if getattr(self, 'wall', None):
             result['goal_blocks'] = [self._matches(cell, 'stone_bricks') for cell in self.wall['holes']]
+            if getattr(self, 'station_probe', None) == 'move_place':
+                result['placement_cells'] = [list(cell) for cell in self.wall['holes']]
             result['passage_clear'] = all(self._matches(cell, 'air') for cell in self.wall['passage'])
             result['wall_intact'] = all(self._matches(cell, 'stone_bricks') for cell in self.wall['original'])
             if getattr(self, 'door_glass', None):
@@ -694,6 +700,13 @@ def repair_layout(seed, count=2, rotate=False):
 
 
 def achieved(task, initial, current):
+    if task.get('station_probe') == 'move_place':
+        sample = current.get('move_placement') or {}
+        cells = current['placement_cells']
+        target = sample.get('target')
+        return (sample.get('verified') is True and target in cells and not any(initial['goal_blocks'])
+                and current['goal_blocks'] == [cell == target for cell in cells] and current['wall_intact']
+                and initial['inventory'].get('stone_bricks') == 1 and current['inventory'].get('stone_bricks') == 0)
     if task.get('station_probe') in ('exposed', 'buried'):
         # The buried case tests continued access, not a requirement to dig under oneself.
         return (current['inventory']['cobblestone'] >= 1

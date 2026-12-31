@@ -585,6 +585,12 @@ def study_tasks(tasks):
         result.append(dict(result[-1], id='lab_drop_' + terrain + '_hidden', hide_drops=True))
     result.extend(dict(task, id='lab_' + name) for name, task in base.items()
                   if name.startswith('transfer_'))
+    for side, z in (('positive', 3), ('negative', -3)):
+        for distance in (1, 0):
+            result.append(dict(id=f'lab_move_place_{side}_{distance}', modes=['world'], station_probe='move_place',
+                               destination_z=z, closeness=distance, play_tables=True, forest='none',
+                               inventory={'stone_bricks': 1}, milestones=[], item='stone_bricks', count=1,
+                               budget={'seconds': 60}, prompt=''))
     result.append(dict(id='lab_place_here', modes=['loop'], forest='none', repair_wall=True,
                        place_here=True, holes=1, inventory={'stone_bricks': 1}, milestones=[],
                        budget={'seconds': 60}, prompt=''))

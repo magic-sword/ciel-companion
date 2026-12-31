@@ -2,9 +2,9 @@
 import asyncio
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
-from server.benchmark.drivers import LoopDriver
+from server.benchmark.drivers import LoopDriver, WorldDriver
 from server.benchmark.mindcraft_tasks import progress
 from server.benchmark.navigation import task_items
 from server.benchmark.run import bind_fixture, evaluate, grade_handoff, load_tasks
@@ -134,6 +134,46 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
         self.world.scalar = Mock(return_value=0)
         with self.assertRaisesRegex(RuntimeError, 'isolation'):
             self.world.snapshot([])
+
+    async def test_move_place_verifies_report_against_actual_changed_cell(self):
+        tasks = [t for t in load_tasks() if t.get('station_probe') == 'move_place']
+        self.assertEqual({(t['destination_z'], t['closeness']) for t in tasks},
+                         {(3, 1), (-3, 1), (3, 0), (-3, 0)})
+        for task in tasks:
+            self.blocks.clear()
+            z, distance = task['destination_z'], task['closeness']
+            def setup_scalar(cmd, **kwargs):
+                if cmd in ('data get entity Ciel_Debug Inventory', 'clear Ciel_Debug minecraft:stone_bricks 0'):
+                    return 1
+                return self.scalar(cmd, **kwargs)
+            with patch('server.benchmark.world.check_isolation', return_value=0), patch.object(
+                    self.world, 'scalar', setup_scalar):
+                self.world.reset(task, 7101)
+            items = task_items(task)
+            initial = dict(self.world.snapshot(items), inventory={'stone_bricks': 1})
+            driver = WorldDriver('', Mock())
+            feet = [0, 64, z - distance]
+            pos = dict(x=0.5, y=64, z=z + 0.1)
+            driver.call = AsyncMock(return_value=(200, dict(connected=True, pos=pos)))
+            target = [0, 64, z]
+            driver.act = AsyncMock(side_effect=[
+                dict(ok=True, movement=dict(destination=target, feet=feet)),
+                dict(ok=True, placement=dict(target=target, status='placed', item='stone_bricks',
+                                             before='air', after='stone_bricks'))])
+            await driver._station_probe(task)
+            self.assertEqual([c.args[0] for c in driver.act.await_args_list],
+                             [f'!goToCoordinates(0, 64, {z}, {distance})', '!placeHere("stone_bricks")'])
+            sample = driver.move_placement
+            self.assertEqual(sample['feet'], feet)
+            self.assertEqual(sample['observed'], [0.5, 64, z + 0.1])
+            self.blocks[tuple(target)] = 'minecraft:stone_bricks'
+            final = dict(self.world.snapshot(items), move_placement=sample)
+            self.assertTrue(achieved(task, initial, final))
+            self.assertFalse(achieved(task, initial, dict(final, inventory=initial['inventory'])))
+            for change in (dict(verified=False), dict(target=[1, 64, z])):
+                self.assertFalse(achieved(task, initial, dict(final, move_placement=dict(sample, **change))))
+            self.blocks[1, 64, z] = 'minecraft:stone_bricks'
+            self.assertFalse(achieved(task, initial, dict(self.world.snapshot(items), move_placement=sample)))
 
     def test_place_here_requires_the_original_cell_and_one_consumed_block(self):
         task = next(t for t in load_tasks() if t['id'] == 'lab_place_here')

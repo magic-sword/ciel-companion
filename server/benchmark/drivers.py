@@ -491,9 +491,32 @@ class WorldDriver:
             await self.act('!goToCoordinates(-4, 64, 0, 0)')
         self.outcome = 'door_attempted'
 
+    async def _move_place(self, task):
+        z, distance = task['destination_z'], task['closeness']
+        move = await self.act(f'!goToCoordinates(0, 64, {z}, {distance})')
+        status, seen = await self.call('GET', '/observe')
+        if status != 200 or not seen.get('connected'):
+            raise RuntimeError('Missing observation after movement')
+        pos = [seen['pos'][axis] for axis in 'xyz']
+        placed = await self.act('!placeHere("stone_bricks")')
+        movement = move.get('movement') or {}
+        feet = movement.get('feet')
+        report = placed.get('placement') or {}
+        target = report.get('target')
+        verified = (move.get('ok') is True and movement.get('destination') == [0, 64, z]
+                    and isinstance(feet, list) and len(feet) == 3 and all(type(n) is int for n in feet)
+                    and placed.get('ok') is True and report.get('status') == 'placed'
+                    and report.get('before') == 'air' and report.get('after') == report.get('item') == 'stone_bricks'
+                    and isinstance(target, list) and len(target) == 3 and all(type(n) is int for n in target))
+        self.move_placement = dict(destination=[0, 64, z], closeness=distance, feet=feet,
+                                   observed=pos, target=target, verified=verified)
+        self.trace('move_placement', **self.move_placement)
+
     async def _station_probe(self, task):
         from .world import TOWER_BASE, TOWER_TOP, TOWER_CASES, HIGH_TOP, DOOR_CASES, PLANK_RING, PLAY_TABLES
         case = task['station_probe']
+        if case == 'move_place':
+            return await self._move_place(task)
         if case == 'heat':
             await self.act('!smeltItem("sand", 1)')
             status, seen = await self.call('GET', '/observe')
