@@ -33,6 +33,18 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(checks, [dict(target=[1, 64, 0], item='oak_planks', matches=True),
                                   dict(target=[2, 64, 0], item='stone_bricks', matches=False)])
 
+    def test_bricks_transfer_requires_the_finished_product_without_recipe_hints(self):
+        from server.benchmark.world import achieved
+        task = next(t for t in load_tasks() if t['id'] == 'lab_transfer_bricks')
+        self.assertNotIn('study_knowledge', task)
+        self.assertEqual(task['prompt'], '石レンガを4個作ってください。')
+        self.assertTrue(task['play_tables'])
+        self.assertEqual(task['inventory'], dict(cobblestone=12, coal=1, wooden_pickaxe=1))
+        initial = dict(inventory=task['inventory'])
+        for n in (0, 3, 4):
+            current = dict(inventory=dict(stone=4, furnace=1, stone_bricks=n))
+            self.assertEqual(achieved(task, initial, current), n == 4)
+
     def test_cobblestone_probe_leaves_knowledge_to_the_selected_workspace(self):
         task = next(t for t in load_tasks() if t['id'] == 'lab_cobblestone')
         self.assertNotIn('study_knowledge', task)

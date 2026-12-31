@@ -124,6 +124,10 @@ def study_tasks(tasks):
         result.append(dict(id='lab_sticks_' + label, modes=['loop'], handoff=label,
                            forest='none', inventory={'oak_planks': 2}, item='stick', count=4,
                            milestones=[], budget={'seconds': 60}, prompt=prompt))
+    result.append(dict(id='lab_transfer_bricks', modes=['loop'], forest='none', play_tables=True,
+                       inventory={'cobblestone': 12, 'coal': 1, 'wooden_pickaxe': 1},
+                       item='stone_bricks', count=4, milestones=['furnace', 'stone'],
+                       budget={'seconds': 120}, prompt='石レンガを4個作ってください。'))
     result.append(dict(id='lab_cobblestone', modes=['loop'], forest='near',
                        ores={'coal_ore': 1, 'iron_ore': 1}, inventory={'stone_pickaxe': 1},
                        item='cobblestone', count=3, milestones=['coal', 'raw_iron'],
