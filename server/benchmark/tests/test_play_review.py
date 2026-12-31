@@ -12,6 +12,69 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_after_goal_does_not_count_previous_action_finishing(self):
+        from server.benchmark.play_review import after_goal, after_goal_counts
+        path = self.root / "trace.jsonl"
+        wall = dict(holes=[[3, 66, 0]], original=[[3, 63, 0]])
+        trial = dict(time_to_goal_seconds=10, fixture=dict(wall=wall))
+        rows = [dict(kind="goal_condition_verified", elapsed=10),
+                dict(kind="world_event", event=dict(kind="action_done", action_id=3)),
+                dict(kind="decision", do=dict(kind="act", action="breakBlockAt", args=[3, 64, 0])),
+                dict(kind="world_event", event=dict(kind="action_accepted", action_id=4)),
+                dict(kind="world_event", event=dict(kind="action_started", action_id=4))]
+        path.write_text("".join(json.dumps(dict(phase="execution", t=i, **r)) + "\n"
+                                for i, r in enumerate(rows)), encoding="utf8")
+        counts = after_goal_counts([after_goal(path, trial, 5)])
+        self.assertEqual(counts["break_cells"], {"between_base_and_goal": 1})
+        self.assertEqual(counts["actions"], dict(accepted_line=1, action_started_line=1, action_done_line=0))
+
+    def test_after_goal_tracks_last_window_and_delayed_requests(self):
+        from server.benchmark.play_review import after_goal, after_goal_counts
+        path = self.root / "trace.jsonl"
+        trial = dict(time_to_goal_seconds=10, completion_observed=True, fixture=dict(wall=dict(holes=[[1, 2, 3]])))
+        check = dict(kind="check", predicate="block_at", args=dict(x=1, y=2, z=3, name="glass"))
+        reply = dict(predicate="block_at", args=check["args"], result=True)
+        rows = [
+            dict(kind="goal_condition_verified", elapsed=5),
+            dict(kind="decision", do=dict(kind="end", outcome="done")),
+            dict(kind="goal_condition_verified", elapsed=10),
+            dict(kind="decision", do=check),
+            dict(kind="world_check", result=reply),
+            dict(kind="agent_event", event=dict(kind="model_request", role="mind", t=3.5)),
+            dict(kind="agent_event", event=dict(kind="model_request", role="mind", t=5.5)),
+            dict(kind="decision", do=dict(kind="end", outcome="done")),
+            dict(kind="game_call", name="minecraft_work_step", arguments=dict(command="breakBlockAt(1, 2, 3)")),
+            dict(kind="decision", phase="cleanup", do=check),
+        ]
+
+        def read():
+            path.write_text("".join(json.dumps(dict({"phase": "execution", "t": i}, **r)) + "\n"
+                                    for i, r in enumerate(rows)), encoding="utf8")
+            return after_goal(path, trial, 5)
+
+        result = read()
+        window = result["after_goal"]
+        self.assertEqual((window["verified_line"], window["last_execution_line"]), (3, 9))
+        first, end = window["decisions"]
+        self.assertEqual((first["next_request_line"], first["next_decision_line"]), (7, 8))
+        self.assertTrue(first["matches"] and first["goal_cell"])
+        self.assertEqual(end["outcome"], "done")
+        counts = after_goal_counts([result, {}])
+        self.assertEqual(counts["calls"], {"breakBlockAt": 1})
+        self.assertEqual(counts["done"], 1)
+        self.assertEqual(counts["checks"]["next_decision"], 1)
+        del rows[6:]
+        window = read()["after_goal"]
+        first, = window["decisions"]
+        self.assertIsNone(first["next_request_line"])
+        self.assertIsNone(first["next_decision_line"])
+        self.assertEqual(first["remaining_recorded_seconds"], 1)
+        self.assertTrue(window["completion_observed"])
+        rows[4]["result"] = dict(reply, args=dict(x=2, y=2, z=3, name="glass"))
+        self.assertNotIn("matches", read()["after_goal"]["decisions"][0])
+        trial["time_to_goal_seconds"] = 5
+        self.assertEqual(read(), {})
+
     def test_craft_evidence_splits_shortages_and_followups_at_measured_gain(self):
         from server.benchmark.play_review import craft_evidence
         trial = {"task": "lab_transfer_bricks_stone_furnace"}

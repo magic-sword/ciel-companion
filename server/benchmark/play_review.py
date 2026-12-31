@@ -1011,6 +1011,132 @@ def history_boundaries(trace):
     return boundaries
 
 
+def wall_cell(wall, coords):
+    if not isinstance(coords, list) or len(coords) != 3 or not all(type(x) is int for x in coords):
+        return None
+    if coords in wall.get("original", []):
+        return "original"
+    if coords in wall.get("holes", []):
+        return "goal"
+    x, y, z = coords
+    if any(base[0] == x and base[2] == z and base[1] < y for base in wall.get("original", [])) and any(
+            goal[0] == x and goal[2] == z and y < goal[1] for goal in wall.get("holes", [])):
+        return "between_base_and_goal"
+    return "other"
+
+
+def after_goal(path, trial, grace):
+    """Index the final verified window. A missing next decision is not an explicit stop."""
+    elapsed = trial.get("time_to_goal_seconds")
+    if elapsed is None or not path.is_file():
+        return {}
+    window = []
+    with path.open(encoding="utf8") as stream:
+        for line, raw in enumerate(stream, 1):
+            row = json.loads(raw)
+            if row.get("phase") != "execution":
+                continue
+            if row["kind"] == "goal_condition_verified":
+                window.clear()
+                if row.get("elapsed") != elapsed:
+                    continue
+            elif not window:
+                continue
+            window.append((line, row))
+    if not window:
+        return {}
+
+    start_line, start = window[0]
+    last_line, last = window[-1]
+    wall = (trial.get("fixture") or {}).get("wall") or {}
+    goals = wall.get("holes", [])
+    decisions, requests, times, calls, actions = [], [], {}, [], {}
+    pending = None
+    for line, row in window:
+        kind = row["kind"]
+        if kind == "agent_event":
+            event = row.get("event") or {}
+            # The polling loop can receive earlier requests after a check has returned.
+            if (event.get("kind") == "model_request" and event.get("role") == "mind"
+                    and isinstance(event.get("t"), (int, float)) and start["t"] <= event["t"] <= last["t"]):
+                requests.append((line, event["t"]))
+        elif kind == "decision":
+            do = row.get("do") or {}
+            choice = do.get("kind")
+            times[line] = row["t"]
+            entry = dict(line=line, seconds=round(row["t"] - start["t"], 3), choice=choice)
+            decisions.append(entry)
+            pending = None
+            if choice == "act":
+                entry["action"] = do.get("action")
+                if wall and entry["action"] == "breakBlockAt":
+                    entry["cell"] = wall_cell(wall, do.get("args"))
+            elif choice == "end":
+                entry["outcome"] = do.get("outcome")
+            elif choice == "check":
+                args = do.get("args") or {}
+                entry["predicate"] = do.get("predicate")
+                if entry["predicate"] == "block_at" and isinstance(args, dict):
+                    entry["goal_cell"] = [args.get(k) for k in "xyz"] in goals
+                pending = (entry, args)
+        elif kind == "world_event":
+            event = row.get("event") or {}
+            action_id = event.get("action_id")
+            if type(action_id) is int and event.get("in_skill") is None:
+                if event.get("kind") == "action_accepted":
+                    actions[action_id] = dict(action_id=action_id, accepted_line=line)
+                elif action_id in actions and event.get("kind") in ("action_started", "action_done"):
+                    actions[action_id][event["kind"] + "_line"] = line
+        elif kind == "game_call" and row.get("name") in ("world_query", "minecraft_work_step"):
+            command = (row.get("arguments") or {}).get("command", "")
+            action = command.split("(", 1)[0] if isinstance(command, str) else ""
+            if re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", action):
+                calls.append(dict(line=line, action=action, kind=row["name"]))
+        elif kind == "world_check" and pending:
+            entry, args = pending
+            result = row.get("result") or {}
+            if result.get("predicate") == entry["predicate"] and result.get("args") == args:
+                entry["response_line"] = line
+                entry["matches"] = result.get("result")
+                entry["response_seconds"] = round(row["t"] - start["t"], 3)
+                entry["remaining_recorded_seconds"] = round(last["t"] - row["t"], 3)
+                entry["_response_time"] = row["t"]
+                pending = None
+
+    for i, entry in enumerate(decisions):
+        if entry["choice"] != "check":
+            continue
+        next_line = decisions[i + 1]["line"] if i + 1 < len(decisions) else None
+        entry["next_decision_line"] = next_line
+        if "_response_time" in entry:
+            response = entry.pop("_response_time")
+            entry["next_request_line"] = next((line for line, t in requests if t >= response
+                                               and (not next_line or t <= times[next_line])), None)
+    return {"after_goal": dict(verified_line=start_line, last_execution_line=last_line,
+                               recorded_seconds=round(last["t"] - start["t"], 3),
+                               report_grace=grace, completion_observed=trial.get("completion_observed"),
+                               decisions=decisions, calls=calls, actions=list(actions.values()))}
+
+
+def after_goal_counts(trials):
+    """Keep trial, decision, check and call denominators separate."""
+    windows = [trial["after_goal"] for trial in trials if "after_goal" in trial]
+    choices = [d for window in windows for d in window["decisions"]]
+    checks = [d for d in choices if d["choice"] == "check"]
+    return dict(windows=len(windows), no_decision=sum(not w["decisions"] for w in windows),
+                completion_observed=sum(w["completion_observed"] is True for w in windows),
+                decisions=dict(Counter(d["choice"] for d in choices)),
+                done=sum(d.get("outcome") == "done" for d in choices),
+                calls=dict(Counter(c["action"] for w in windows for c in w["calls"])),
+                break_cells=dict(Counter(d["cell"] for d in choices if d.get("cell"))),
+                actions={key: sum(key in a for w in windows for a in w["actions"])
+                         for key in ("accepted_line", "action_started_line", "action_done_line")},
+                checks=dict(requested=len(checks), answered=sum("response_line" in d for d in checks),
+                            matched=sum(d.get("matches") is True for d in checks),
+                            next_request=sum(bool(d.get("next_request_line")) for d in checks),
+                            next_decision=sum(bool(d.get("next_decision_line")) for d in checks)))
+
+
 def export(root: Path):
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     m = report["manifest"]
@@ -1045,9 +1171,13 @@ def export(root: Path):
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
                                     "placements": wall_placements(rounds, wall),
                                     **support_response(rounds, trial),
+                                    **(after_goal(path, trial, (m.get("limits") or {}).get("report_grace"))
+                                       if m["mode"] == "loop" else {}),
                                     **({"gate_recovery": recovery} if recovery else {}),
                                     **mining_evidence(rounds, trial), **craft_evidence(rounds, trial), **evidence,
                                     "rounds": rounds, "skills": skill_activity(rounds) if rounds is not None else None})
+        if m["mode"] == "loop":
+            index["after_goal_counts"] = after_goal_counts(index["trials"])
     return index
 
 
