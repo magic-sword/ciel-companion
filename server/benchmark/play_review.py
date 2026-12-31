@@ -546,6 +546,8 @@ def play_activity(trace, rounds):
     """Match exact consecutive direct commands without publishing their arguments."""
     pairs = defaultdict(list)
     counts = Counter()
+    direct = {}
+    placements = defaultdict(Counter)
     previous = None
     boundary_events = []
     round_by_line = {}
@@ -564,6 +566,22 @@ def play_activity(trace, rounds):
             elif kind in ("round_stop", "round_carry", "arena_retained"):
                 boundary_events.append({"line": line, "kind": kind,
                                         **{k: e[k] for k in ("action_id", "run_id") if k in e}})
+            if kind in ("fixture", "world_joined", "world_left"):
+                direct.clear()
+            if kind == "world_act" and type(e.get("action_id")) is int:
+                direct[e["action_id"]] = (e.get("command") or "").startswith(("placeBlockAt(", "placeHere("))
+            if kind == "world_event":
+                action = e.get("event") or {}
+                if action.get("kind") == "action_done":
+                    action_id = action.get("action_id")
+                    issued = type(action_id) is int and direct.pop(action_id, False)
+                    report = action.get("placement")
+                    if isinstance(report, dict):
+                        source = "skill" if action.get("in_skill") is not None else "direct" if issued else "unmatched"
+                        status = report.get("status")
+                        if status not in ("placed", "already_present", "not_placed"):
+                            status = "unknown"
+                        placements[source][status] += 1
             if kind in ("fixture", "world_joined", "skill", "world_refused", "world_left"):
                 previous = None
             if kind == "model_request" and e.get("purpose") != "reflect":
@@ -595,6 +613,7 @@ def play_activity(trace, rounds):
     return {"direct_starts": counts["started"], "continued": counts["world_continued"],
             "already_done": counts["world_already_done"],
             "repeated_pairs": repeated, "across_rounds": across, "boundaries": boundary_events,
+            **({"placement_reports": {k: dict(v) for k, v in placements.items()}} if placements else {}),
             "availability": {flag: {"observed": counts[flag + "_observed"], "enabled": counts[flag]}
                              for flag in ("can_write_skill", "can_run_skill") if counts[flag + "_observed"]},
             "skills": skill_activity(rounds)}

@@ -664,6 +664,21 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(activity['boundaries'][2]['reset_seconds'], 1.25)
         self.assertEqual(activity['boundaries'][2]['seed'], 7101)
 
+    def test_placement_reports_link_direct_starts_only_within_the_session(self):
+        from server.benchmark.play_review import play_activity
+        path = self.root / 'trace.jsonl'
+        start = dict(kind='world_act', command='placeBlockAt("private", 3, 64, 1)', action_id=1)
+        def done(status, **fields):
+            return dict(kind='world_event', event=dict(kind='action_done', action_id=1,
+                        placement=dict(status=status), **fields))
+        rows = [start, dict(kind='round_carry'), done('placed'), done('placed'),
+                start, dict(kind='world_joined'), done('private'), done('not_placed', in_skill=2),
+                dict(start, command='placeHere("stone")'), done('already_present')]
+        path.write_text('\n'.join(map(json.dumps, rows)), encoding='utf8')
+        reports = play_activity(path, [])['placement_reports']
+        self.assertEqual(reports, dict(direct=dict(placed=1, already_present=1), skill=dict(not_placed=1),
+                                       unmatched=dict(placed=1, unknown=1)))
+
     def test_repeated_commands_and_skill_edits_are_separate(self):
         (self.root / 'report.json').write_text(json.dumps({'manifest': {'mode': 'play'}}))
         first = dict(kind='world_act', command='collectBlocks("private", 3)')
