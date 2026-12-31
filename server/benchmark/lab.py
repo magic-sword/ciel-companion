@@ -573,6 +573,8 @@ def study_tasks(tasks):
             for depth in (2, 4):
                 result.append(dict(target, id=f'lab_support_3_column_first_{depth}', own_recall=True,
                                    show_neighbors=depth, probe_column='first'))
+            result.append(dict(target, id='lab_support_3_column_first_4_boundary', own_recall=True,
+                               show_neighbors=4, probe_column='first_boundary'))
             result.append(dict(target, id='lab_support_3_column_first_4_bottom', own_recall=True,
                                show_neighbors=4, probe_column='first_bottom'))
             for detail in ('order', 'material'):
@@ -845,9 +847,20 @@ def neighbor_note(cells, *, column=False):
     return label + '、'.join(f"{tuple(cell['target'])} は {cell['name']}" for cell in cells) + '。'
 
 
+def vertical_boundaries(cells):
+    """Describe adjacent cells only. A block name does not establish reach or placeability."""
+    edges = []
+    for above, below in zip(cells, cells[1:]):
+        x, y, z = above['target']
+        if (above['name'] == 'air' and below['target'] == [x, y - 1, z]
+                and below['name'] not in ('air', '未確認', None, '')):
+            edges.append(f"{tuple(below['target'])} の {below['name']} のすぐ上は {tuple(above['target'])} の空気。")
+    return ''.join(edges)
+
+
 def neighbor_trial_client(base, show, *, column=False):
     """Probe without task coordinates. First-miss trials vary depth, later ones vary visibility."""
-    first = column in ('first', 'first_bottom')
+    first = column in ('first', 'first_bottom', 'first_boundary')
     if first:
         if type(show) is not int or show not in (2, 4):
             raise ValueError('Expected two or four visible cells on the first miss')
@@ -904,6 +917,11 @@ def neighbor_trial_client(base, show, *, column=False):
                             visible.reverse()
                         event['displayed_y'] = [cell['target'][1] for cell in visible]
                         event['summary'] += '\n' + neighbor_note(visible, column=True)
+                        if column == 'first_boundary':
+                            boundary = vertical_boundaries(visible)
+                            event['boundary_shown'] = bool(boundary)
+                            if boundary:
+                                event['summary'] += '\n' + boundary
                     else:
                         event['summary'] += neighbor_note(cells, column=column)
                 self.observation_count += 1

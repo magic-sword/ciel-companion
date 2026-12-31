@@ -652,6 +652,17 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(placement_alignment([cell(3, 64, 1)] * 2), "")
         self.assertEqual(placement_alignment([cell(3, 64, 1), cell(1, 64, 3)]), "")
 
+    def test_vertical_boundaries_only_describe_observed_adjacent_cells(self):
+        from server.benchmark.lab import vertical_boundaries
+        cells = [dict(target=[1, 70-i, 2], name=name)
+                 for i, name in enumerate(('air', 'dirt', 'air', 'stone'))]
+        self.assertEqual(vertical_boundaries(cells),
+                         '(1, 69, 2) の dirt のすぐ上は (1, 70, 2) の空気。'
+                         '(1, 67, 2) の stone のすぐ上は (1, 68, 2) の空気。')
+        self.assertEqual(vertical_boundaries([cells[0], cells[3]]), '')
+        self.assertEqual(vertical_boundaries([cells[0], dict(cells[1], name='未確認')]), '')
+        self.assertEqual(vertical_boundaries([cells[0], dict(cells[1], target=[2, 69, 2])]), '')
+
     async def test_first_miss_probes_same_four_cells_and_only_displays_selected_depth(self):
         from server.benchmark.lab import neighbor_trial_client, recovery_trial_client
         tasks = {t['id']: t for t in load_tasks()}
@@ -664,7 +675,7 @@ class Lab(unittest.IsolatedAsyncioTestCase):
 
         control = tasks['lab_support_3_column_first_4_withheld']
         self.assertEqual(control, dict(tasks['lab_support_3_column_first_4'], id=control['id'], own_recall=False))
-        for depth, suffix in [(2, ''), (4, ''), (4, '_bottom')]:
+        for depth, suffix in [(2, ''), (4, ''), (4, '_bottom'), (4, '_boundary')]:
             task = tasks[f'lab_support_3_column_first_{depth}{suffix}']
             self.assertEqual(task, dict(tasks['lab_support_3_column_once'], id=task['id'],
                                         show_neighbors=depth, probe_column='first' + suffix))
@@ -677,13 +688,15 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(first['vertical_neighbors']), 4)
             self.assertEqual(first['visible_depth'], depth)
             self.assertEqual([c['target'][1] for c in first['vertical_neighbors']], [78, 77, 76, 75])
-            displayed = [75, 76, 77, 78] if suffix else [78, 77, 76, 75][:depth]
+            displayed = [75, 76, 77, 78] if suffix == '_bottom' else [78, 77, 76, 75][:depth]
             self.assertEqual(first['displayed_y'], displayed)
             offsets = [first['summary'].index(f'(-2, {y}, 4)') for y in displayed]
             self.assertEqual(offsets, sorted(offsets))
             self.assertIn('経験', first['summary'])
             self.assertEqual('dirt' in first['summary'], depth == 4)
-            self.assertEqual(first['summary'].count('(-2,'), depth)
+            listing = next(line for line in first['summary'].splitlines() if '下方の観測' in line)
+            self.assertEqual(listing.count('(-2,'), depth)
+            self.assertEqual('dirt のすぐ上は (-2, 76, 4) の空気。' in first['summary'], suffix == '_boundary')
             self.assertNotIn('vertical_neighbors', second)
 
     async def test_column_refresh_only_at_new_lower_miss_in_original_column(self):
