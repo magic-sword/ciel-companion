@@ -4,7 +4,7 @@ import json
 import re
 import time
 
-from .play import SNAPSHOTS
+from .play import SNAPSHOTS, digest
 from .play_variants import place_features
 
 
@@ -154,7 +154,7 @@ def support_memories(target, support):
     return {key: f'## play\n- [fact] {text}\n' for key, text in texts.items()}
 
 
-def extract_support_memory(events, *, mode):
+def _support_record(events, mode):
     from .play_review import support_recoveries
     hits = support_recoveries(events)
     if len(hits) != 1:
@@ -164,7 +164,36 @@ def extract_support_memory(events, *, mode):
     if (any(e.get('in_skill') is not None for e in (miss, support, retry))
             or any(not e.get('item') or e.get('after') != e['item'] for e in (support, retry))):
         raise ValueError('Expected direct, verified placements')
-    return support_memories(miss['item'], support['item'])[mode]
+    return support_memories(miss['item'], support['item'])[mode], hits[0]['lines']
+
+
+def extract_support_memory(events, *, mode):
+    return _support_record(events, mode)[0]
+
+
+SUPPORT_SNAPSHOT = 'spontaneous-workshop-109-stocked109'
+SUPPORT_PLAY = SNAPSHOTS.parent / 'results/smoke-play-blocked-1798673582343036302'
+SUPPORT_TRACE_SHA = '39a6354aa01e5efc8bf0c479ecc9a9315492a8d03fbf110c786eb9f15d5b74f8'
+
+
+def add_play_recovery(live):
+    """Append only on the trial copy made from the same recorded play session."""
+    from .play_review import review
+    manifest = json.loads((SUPPORT_PLAY / 'report.json').read_text(encoding='utf8'))['manifest']
+    saved = manifest['workspace']['saved']
+    if (manifest['mode'] != 'play' or manifest['completion'] != 'complete'
+            or saved['name'] != SUPPORT_SNAPSHOT or saved['game_sha256'] != digest(live)):
+        raise ValueError('Play record and trial workspace differ')
+    path = SUPPORT_PLAY / 'trace.jsonl'
+    if hashlib.sha256(path.read_bytes()).hexdigest() != SUPPORT_TRACE_SHA:
+        raise ValueError('Unexpected play trace')
+    events = [e for r in review(path, workshop=True) for e in r['events']]
+    note, lines = _support_record(events, 'relative')
+    knowledge = live / 'minecraft/KNOWLEDGE.md'
+    original = knowledge.read_bytes()
+    knowledge.write_bytes(original + b'\n' + note.encode())
+    return dict(source=saved['game_sha256'], trace_sha256=SUPPORT_TRACE_SHA,
+                lines=lines, note_sha256=hashlib.sha256(note.encode()).hexdigest())
 
 
 def stack_memory(base, top):
@@ -372,6 +401,8 @@ def study_tasks(tasks):
                       holes=1, inventory={'stone_bricks': 1, 'oak_planks': height},
                       prompt='石レンガを指定の位置 {holes} に1個置いてください。石レンガの土台は残してください。')
         result.append(target)
+        result.append(dict(target, id=target['id'] + '_saved', play_recovery=False))
+        result.append(dict(target, id=target['id'] + '_recovery', play_recovery=True))
         # P109 direct placements, lines 42/50/64 and 72/83/94.
         for label, lower, upper in [('wood', 'oak_planks', 'oak_stairs'), ('glass', 'glass', 'oak_planks')]:
             result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=stack_memory(lower, upper)))
@@ -494,6 +525,10 @@ def validate_lab(args, tasks):
                 args.mode == 'loop' and args.workspace == GATE_SNAPSHOT and args.workspace_scope == 'game'
                 and not args.save_workspace):
             raise ValueError('Beam description requires the frozen gate workspace without export')
+        if any('play_recovery' in t for t in tasks) and not (
+                args.mode == 'loop' and args.workspace == SUPPORT_SNAPSHOT and args.workspace_scope == 'game'
+                and not args.save_workspace):
+            raise ValueError('Play recovery requires the original play snapshot without export')
         if any(t.get('study_knowledge') for t in tasks) and not (
                 args.mode == 'loop' and args.workspace == 'empty' and args.workspace_scope == 'game'
                 and not args.save_workspace):

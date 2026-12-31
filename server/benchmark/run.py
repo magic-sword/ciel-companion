@@ -24,7 +24,7 @@ from .navigation import evaluate_navigation, validate_navigation, task_items, pr
 from .distractors import configuration as distractor_configuration
 from .mindcraft_tasks import expand as expand_mindcraft, progress as inventory_progress
 from . import play_variants
-from .lab import validate_lab, study_tasks, describe_beam_copy
+from .lab import validate_lab, study_tasks, describe_beam_copy, add_play_recovery
 from .farm import validate as validate_farm
 from .house import validate as validate_house
 from .play import ACTION_SETS, ITEM_ACTION_SETS, place_workspace, run_play, save_workspace
@@ -538,10 +538,12 @@ async def run(args, *, clock=time.monotonic):
                         if args.workspace:
                             # Every trial starts from the same copy: trials do not learn from each other.
                             description = task.get('describe_beam')
+                            edit = partial(describe_beam_copy, mode=description) if description else None
+                            if task.get('play_recovery'):
+                                edit = add_play_recovery
                             result['workspace'] = place_workspace(
                                 args.workspace, args.workspace_scope, study_knowledge=task.get('study_knowledge'),
-                                study_edit=partial(describe_beam_copy, mode=description)
-                                if description else None)
+                                study_edit=edit)
                         async with asyncio.timeout(min(args.setup_seconds,available)):
                             fixture = await asyncio.to_thread(world.reset, task, seed)
                             trial_task = bind_fixture(task, fixture)
@@ -561,9 +563,13 @@ async def run(args, *, clock=time.monotonic):
                                                  craft_items=args.actions in ITEM_ACTION_SETS or task.get('craft_items', False),
                                                  drop_terrain=task.get('drop_terrain'), hide_drops=task.get('hide_drops', False))
                             await driver.open()
-                            if task.get('study_knowledge'):
+                            knowledge = task.get('study_knowledge')
+                            if task.get('play_recovery') is not None:
+                                from .play import LIVE
+                                knowledge = (LIVE / 'minecraft/KNOWLEDGE.md').read_text(encoding='utf8')
+                            if knowledge:
                                 import world_workspace as ws
-                                expected_items = ws.parse_knowledge(task['study_knowledge'])
+                                expected_items = ws.parse_knowledge(knowledge)
                                 if not expected_items or driver.loop.book.items != expected_items:
                                     raise RuntimeError('Study knowledge was not loaded')
                             # Startup preparation happens while binding, before the task clock starts.

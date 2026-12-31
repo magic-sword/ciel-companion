@@ -55,6 +55,54 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 extract_support_memory(events[:2] + [dict(events[2], **change)], mode='relative')
 
+    def test_play_recovery_preserves_original_and_rejects_mismatched_sources(self):
+        import hashlib
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from server.benchmark import lab
+        from server.benchmark.play import digest, place_workspace
+        tasks = {t['id']: t for t in load_tasks()}
+        args = SimpleNamespace(mode='loop', workspace=lab.SUPPORT_SNAPSHOT, workspace_scope='game', save_workspace=None)
+        for name, enabled in [('saved', False), ('recovery', True)]:
+            task = tasks['lab_support_1_' + name]
+            self.assertEqual(task, dict(tasks['lab_support_1'], id=task['id'], play_recovery=enabled))
+            validate_lab(args, [task])
+            with self.assertRaises(ValueError):
+                validate_lab(SimpleNamespace(**{**vars(args), 'save_workspace': 'another'}), [task])
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            relative = Path('minecraft/KNOWLEDGE.md')
+            saved = root / lab.SUPPORT_SNAPSHOT
+            (saved / relative).parent.mkdir(parents=True)
+            original = b'## play\n- [hypothesis] old\n'
+            (saved / relative).write_bytes(original)
+            info = dict(name=saved.name, game_sha256=digest(saved))
+            manifest = dict(mode='play', completion='complete', workspace=dict(saved=info))
+            (root / 'report.json').write_text(json.dumps(dict(manifest=manifest)), encoding='utf8')
+            events = [dict(t=0, kind='fixture')]
+            for i, (item, y) in enumerate([('oak_stairs', 68), ('oak_planks', 67), ('oak_stairs', 68)], 1):
+                p = dict(item=item, target=[3, y, 5], after=item, status='placed')
+                if i == 1:
+                    p.update(after='air', status='not_placed', reason='no_support')
+                events.append(dict(t=i, kind='world_event', event=dict(kind='action_done', action_id=i, placement=p)))
+            trace = root / 'trace.jsonl'
+            trace.write_text('\n'.join(map(json.dumps, events)), encoding='utf8')
+            live = root / 'live'
+            with patch.object(lab, 'SUPPORT_PLAY', root), patch.object(
+                    lab, 'SUPPORT_TRACE_SHA', hashlib.sha256(trace.read_bytes()).hexdigest()):
+                result = place_workspace(saved.name, 'game', live=live, snapshots=root, study_edit=lab.add_play_recovery)
+                self.assertEqual(result['study_edit']['lines'], [2, 3, 4])
+                self.assertEqual((saved / relative).read_bytes(), original)
+                note = tasks['lab_support_1_relative']['study_knowledge'].encode()
+                self.assertEqual((live / relative).read_bytes(), original + b'\n' + note)
+                with self.assertRaisesRegex(ValueError, 'differ'):
+                    lab.add_play_recovery(live)
+                trace.write_bytes(b'')
+                with self.assertRaisesRegex(ValueError, 'trace'):
+                    place_workspace(saved.name, 'game', live=live, snapshots=root, study_edit=lab.add_play_recovery)
+
     def test_placement_history_is_bound_to_one_complete_run(self):
         from server.benchmark.lab import last_placements
         start = dict(kind='skill', name='gate', version='a', run_id=1)
