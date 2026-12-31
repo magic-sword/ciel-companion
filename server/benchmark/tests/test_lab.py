@@ -1021,7 +1021,8 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             task = tasks['lab_beam_collect_' + supply]
             validate_lab(SimpleNamespace(mode='world', seed=[7101], workspace=None, save_workspace=None), [task])
             driver = WorldDriver('test', Mock())
-            driver.call = AsyncMock(side_effect=[(200, dict(inventory=task['inventory'])), (200, dict(result=True))])
+            stock = (200, dict(inventory=task['inventory']))
+            driver.call = AsyncMock(side_effect=[stock, (200, dict(result=False)), stock] + [(200, dict(result=True))]*7)
             reports = [dict(placement=dict(item='stone_bricks', target=[x, 66, 3], before='air',
                                            after='stone_bricks', status='placed')) for x in (-1, 1, 0)]
             collection = dict(block='stone_bricks', reported=1) if supply == 'outside' else dict(
