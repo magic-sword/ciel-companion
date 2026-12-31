@@ -1026,7 +1026,8 @@ class LoopDriver:
                 import world_loop
                 from .lab import first_decision_client
                 client = models.client_for(world_loop.ROLE, models.create_client(world_loop.ROLE))
-                self.loop.client = first_decision_client(client, self.trace, task['prompt'])
+                self.loop.client = first_decision_client(client, self.trace, task['prompt'],
+                                                         greedy=task.get('greedy_first', False))
             self.loop.hear(task['prompt'])
             self.task = asyncio.create_task(self._run())
 

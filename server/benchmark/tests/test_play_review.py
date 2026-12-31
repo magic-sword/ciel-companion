@@ -175,12 +175,13 @@ class ReviewTests(unittest.TestCase):
     def test_first_request_export_accepts_only_named_digests(self):
         from server.benchmark.play_review import review
         path = self.root / "trace.jsonl"
-        hashes = dict(request="a"*64, system="b"*64, prompt="private", extra="c"*64)
-        rows = [dict(kind="first_decision_input", t=i, sha256=h)
+        hashes = dict(request="a"*64, system="b"*64, without_temperature="d"*64, prompt="private", extra="c"*64)
+        rows = [dict(kind="first_decision_input", t=i, sha256=h, temperature=0.0)
                 for i, h in enumerate((hashes, {"request": "private"}, None))]
         path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf8")
         [event] = review(path)[0]["events"]
-        self.assertEqual(event["sha256"], dict(request="a"*64, system="b"*64))
+        self.assertEqual(event["sha256"], dict(request="a"*64, system="b"*64, without_temperature="d"*64))
+        self.assertEqual(event["temperature"], 0.0)
         self.assertNotIn("private", str(event))
 
     def test_cursor_counts_require_fixed_samples_until_last_probe(self):

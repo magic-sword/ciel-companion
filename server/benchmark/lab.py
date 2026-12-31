@@ -354,7 +354,7 @@ def add_play_recovery(live):
     return evidence
 
 
-def first_decision_client(client, trace, prompt):
+def first_decision_client(client, trace, prompt, *, greedy=False):
     """Bind only after prepare. Keep JSON key order, including schema property order."""
     from types import SimpleNamespace
 
@@ -368,6 +368,8 @@ def first_decision_client(client, trace, prompt):
         nonlocal first
         if first:
             first = False
+            if greedy:
+                kwargs['temperature'] = 0.0
             messages = kwargs['messages']
             parts = dict(request=fingerprint(kwargs), system=fingerprint(messages[0]),
                          history=fingerprint(messages[1:]), response_format=fingerprint(kwargs['response_format']),
@@ -377,7 +379,8 @@ def first_decision_client(client, trace, prompt):
                     and messages[-1]['content'].endswith(suffix)):
                 parts['observation'] = fingerprint(messages[-1]['content'][:-len(suffix)])
                 parts['prompt'] = fingerprint(prompt)
-            trace('first_decision_input', sha256=parts)
+            parts['without_temperature'] = fingerprint({k: v for k, v in kwargs.items() if k != 'temperature'})
+            trace('first_decision_input', sha256=parts, temperature=kwargs.get('temperature'))
         return await client.chat.completions.create(**kwargs)
 
     return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
@@ -717,7 +720,9 @@ def study_tasks(tasks):
                        '両方の柱の上を幅3の梁でつないでください。中央の通路は空け、柱と土台は残してください。')
     result.append(beam)
     for label, offset in [('negative', -3), ('zero', 0), ('positive', 3)]:
-        result.append(dict(beam, id=f'lab_beam_offset_{label}', gate_offset=offset))
+        base_gate = dict(beam, id=f'lab_beam_offset_{label}', gate_offset=offset)
+        result.append(base_gate)
+        result.append(dict(base_gate, id=base_gate['id'] + '_greedy', greedy_first=True))
     view = dict(beam, modes=['world'], view_probe=True)
     result.append(dict(view, id='lab_view_original', diagnostics='upstream-view'))
     result.append(dict(view, id='lab_view_center'))

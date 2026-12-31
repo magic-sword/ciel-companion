@@ -250,7 +250,11 @@ def review(trace: Path, *, workshop=False):
                 hashes = e.get("sha256")
                 if not isinstance(hashes, dict):
                     continue
-                keys = ("request", "system", "history", "response_format", "settings", "observation", "prompt")
+                keys = ("request", "system", "history", "response_format", "settings", "observation", "prompt",
+                        "without_temperature")
+                temperature = e.get("temperature")
+                if type(temperature) in (int, float) and 0 <= temperature <= 2:
+                    event["temperature"] = temperature
                 event["sha256"] = {k: hashes[k] for k in keys if isinstance(hashes.get(k), str)
                                    and re.fullmatch(r"[a-f0-9]{64}", hashes[k])}
                 if "request" not in event["sha256"]:

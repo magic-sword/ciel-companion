@@ -872,6 +872,31 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('vertical_neighbors', later)
             self.assertEqual(client.check.await_count, 2)
 
+    async def test_greedy_gate_changes_only_first_decision_temperature(self):
+        from server.benchmark.lab import first_decision_client
+        tasks = {t['id']: t for t in load_tasks()}
+        for offset in ('negative', 'zero', 'positive'):
+            name = 'lab_beam_offset_' + offset
+            self.assertEqual(tasks[name + '_greedy'], dict(tasks[name], id=name + '_greedy', greedy_first=True))
+
+        records = []
+        for greedy in (False, True):
+            backend, trace = Mock(), Mock()
+            backend.chat.completions.create = AsyncMock()
+            create = first_decision_client(backend, trace, 'task', greedy=greedy).chat.completions.create
+            request = dict(messages=[dict(role='system', content='sys'), dict(role='user', content='seen\n\n博士：task')],
+                           response_format={'type': 'json_schema'}, temperature=0.2, stream=True)
+            await create(**request)
+            await create(**request)
+            one, two = backend.chat.completions.create.await_args_list
+            self.assertEqual(one.kwargs, dict(request, temperature=0.0 if greedy else 0.2))
+            self.assertEqual(two.kwargs, request)
+            trace.assert_called_once()
+            self.assertEqual(trace.call_args.kwargs['temperature'], one.kwargs['temperature'])
+            records.append(trace.call_args.kwargs['sha256'])
+        control, treatment = records
+        self.assertEqual({k for k in control if control[k] != treatment[k]}, {'request', 'settings'})
+
     async def test_decision_hashes_preserve_request_and_separate_input_changes(self):
         from server.benchmark.lab import first_decision_client
         backend = Mock()
@@ -898,7 +923,10 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                               ({'prompt': 'new'}, {'history', 'prompt'}), ({'temperature': 0}, {'settings'}),
                               ({'schema': {'b': 2, 'a': 1}}, {'response_format'})]:
             other = await capture(**args)
-            self.assertEqual({k for k in base if base[k] != other[k]}, changed | {'request'})
+            expected = changed | {'request'}
+            if 'temperature' not in args:
+                expected.add('without_temperature')
+            self.assertEqual({k for k in base if base[k] != other[k]}, expected)
         self.assertNotIn('observation', await capture(suffix=False))
 
     async def test_view_along_pillars_distinguishes_ray_hit_from_requested_cell(self):
