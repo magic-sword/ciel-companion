@@ -673,6 +673,12 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                 for n in (1, 3, 4):
                     self.assertEqual(achieved(task, base, dict(inventory=dict(glass=n))), n == 4)
 
+    def test_fuel_recovery_adds_only_nearby_trees_to_cold_layout(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        for suffix in ('', '_view'):
+            name = 'lab_heat_wood' + suffix
+            self.assertEqual(tasks[name], dict(tasks['lab_heat_cold' + suffix], id=name, forest='near'))
+
     async def test_hot_furnace_requires_a_second_batch_without_spare_coal(self):
         from server.benchmark.world import achieved
         task = next(t for t in load_tasks() if t['id'] == 'lab_station_heat')
