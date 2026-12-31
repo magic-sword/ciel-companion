@@ -141,16 +141,20 @@ def furnace_view_tasks():
             yield dict(heat_task, id='lab_heat_' + layout + suffix, diagnostics=views[suffix])
 
 
-def support_memory(target, support, *, relative):
-    """A past observation, not a rule about how the current task should be solved."""
+def support_memories(target, support):
+    """Hold the failed attempt fixed while varying the reason and subsequent repair."""
     if not all(re.fullmatch(r'[a-z0-9_]{1,64}', item) for item in (target, support)):
         raise ValueError('Unexpected block name')
-    relation = 'その真下に' if relative else 'その後に'
-    return (f'## play\n- [fact] {target} は支え不足で置けなかった。'
-            f'{relation} {support} を置き、元の位置に {target} を置けた。\n')
+    miss = f'{target} は置けなかった。'
+    reason = f'{target} は支え不足で置けなかった。'
+    retry = f'その真下に {support} を置き、元の位置に {target} を置けた。'
+    texts = dict(miss=miss, reason=reason, retry=miss + retry, relative=reason + retry,
+                 order=reason + retry.replace('その真下に', 'その後に'),
+                 success=f'{support} を置き、その真上に {target} を置けた。')
+    return {key: f'## play\n- [fact] {text}\n' for key, text in texts.items()}
 
 
-def extract_support_memory(events, *, relative):
+def extract_support_memory(events, *, mode):
     from .play_review import support_recoveries
     hits = support_recoveries(events)
     if len(hits) != 1:
@@ -160,7 +164,7 @@ def extract_support_memory(events, *, relative):
     if (any(e.get('in_skill') is not None for e in (miss, support, retry))
             or any(not e.get('item') or e.get('after') != e['item'] for e in (support, retry))):
         raise ValueError('Expected direct, verified placements')
-    return support_memory(miss['item'], support['item'], relative=relative)
+    return support_memories(miss['item'], support['item'])[mode]
 
 
 def stack_memory(base, top):
@@ -371,8 +375,7 @@ def study_tasks(tasks):
         # P109 direct placements, lines 42/50/64 and 72/83/94.
         for label, lower, upper in [('wood', 'oak_planks', 'oak_stairs'), ('glass', 'glass', 'oak_planks')]:
             result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=stack_memory(lower, upper)))
-        for label in ('order', 'relative'):
-            note = support_memory('oak_stairs', 'oak_planks', relative=label == 'relative')
+        for label, note in support_memories('oak_stairs', 'oak_planks').items():
             result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=note))
     gate = dict(base['transfer_wall_six'], gate=True, holes=7, inventory={'stone_bricks': 7})
     for suffix, geometry in [('', '柱の下端を{feet}として、左右に高さ2の柱を立て、その上に幅3の梁を渡し'),

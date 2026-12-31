@@ -35,12 +35,25 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                         target=[-45, y, 96], item=item, after=item)
         events = [dict(step(1, 72, 'oak_stairs'), status='not_placed', reason='no_support', after='air'),
                   step(2, 71, 'oak_planks'), step(3, 72, 'oak_stairs')]
-        note = extract_support_memory(events, relative=True)
-        self.assertEqual(note.replace('その真下に', 'その後に'), extract_support_memory(events, relative=False))
+        note = extract_support_memory(events, mode='relative')
+        self.assertEqual(note.replace('その真下に', 'その後に'), extract_support_memory(events, mode='order'))
         self.assertNotRegex(note, r'[0-9]')
+        tasks = {t['id']: t for t in load_tasks()}
+        for mode in ('miss', 'reason', 'retry', 'relative', 'success', 'order'):
+            observed = extract_support_memory(events, mode=mode)
+            for rise in (1, 2):
+                base = tasks[f'lab_support_{rise}']
+                name = base['id'] + '_' + mode
+                self.assertEqual(tasks[name], dict(base, id=name, study_knowledge=observed))
+            self.assertEqual('支え不足' in observed, mode in ('reason', 'relative', 'order'))
+            self.assertEqual('oak_planks' in observed, mode not in ('reason', 'miss'))
+            self.assertEqual('置けなかった' in observed, mode != 'success')
+        for with_reason, without in [('reason', 'miss'), ('relative', 'retry')]:
+            self.assertEqual(extract_support_memory(events, mode=with_reason).replace('支え不足で', ''),
+                             extract_support_memory(events, mode=without))
         for change in [dict(in_skill=1), dict(after='air'), dict(arena=2)]:
             with self.assertRaises(ValueError):
-                extract_support_memory(events[:2] + [dict(events[2], **change)], relative=True)
+                extract_support_memory(events[:2] + [dict(events[2], **change)], mode='relative')
 
     def test_placement_history_is_bound_to_one_complete_run(self):
         from server.benchmark.lab import last_placements
