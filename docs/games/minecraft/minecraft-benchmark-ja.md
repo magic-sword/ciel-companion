@@ -594,6 +594,12 @@ Pop-Location
 
 `manifest.support_recall` は提示条件、試行の `recovery_source` は参照元・判定理由・空きの深さ・所持照会・選択した行番号と候補文ハッシュを記録する。操作結果の `play_recovery_shown` と次の判断の `action_summaries` も照合する。
 
+#### 梁の撤去と採集の固定再生
+
+専用環境の `world --task lab_beam_collect_none --task lab_beam_collect_outside --seed 7101 --failure-streak 6 --run-seconds 600` で、7322と同じ +Z の門を使う。ボット側で持ち物、柱の上端、梁の空気、外の石レンガの有無が一致したら、梁の両端、中央の順に石レンガを置き、中央だけを座標指定で破壊する。空気を確認後、collectBlocks で石レンガ1個を指定する。評価器から採集処理に保護位置を渡さない。
+
+両端と柱・土台、中央の空気、通路を維持する。none は採集対象なしの報告、outside は外の (-4,64,0) の撤去と1個の採集報告も必要。操作終了後に再照合し、既設の欠損位置は missing_original に残す。この課題の repair_verified は中央を空けたままの状態を指す。進捗は両端と中央、柱・土台と通路、外の空気の3条件の達成割合。pickup_dig、pickup_drop、pickup_notice、所持数を照らし合わせる。落下物の通知は同じ個体で重複し得る。自動採集の対象選択が評価対象で、所持増加は別記する。
+
 #### 経験文以外の推論入力の照合
 
 `lab_beam_retain_bare` と `lab_beam_retain_pickaxe` は梁3マスの依頼で木のツルハシの有無を比較する。`lab_beam_below_pickaxe` では「中央の通路」を「梁の下の通路」に変更。いずれも空手で開始し、体を解放した後にサーバーで梁3マス、通路6マス、柱と土台6マスを再確認する。実行中の最終観測は final、解放後は after_release。解放後に条件が崩れた成功試行は beam_changed で失敗とし、修復数と進捗を再計算する。実行中の失敗を解放後の状態で救済しない。
