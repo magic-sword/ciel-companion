@@ -24,7 +24,7 @@ from .navigation import evaluate_navigation, validate_navigation, task_items, pr
 from .distractors import configuration as distractor_configuration
 from .mindcraft_tasks import expand as expand_mindcraft, progress as inventory_progress
 from . import play_variants
-from .lab import (validate_lab, study_tasks, describe_beam_copy, add_play_recovery, load_play_recovery,
+from .lab import (WALL_CONTROL, validate_lab, study_tasks, describe_beam_copy, add_play_recovery, load_play_recovery,
                   load_support_search, workspace_recording, support_lookup, read_stack_evidence, read_support_evidence)
 from .farm import validate as validate_farm
 from .house import validate as validate_house
@@ -568,6 +568,9 @@ async def run(args, *, clock=time.monotonic):
                 'workspace':{'name':args.workspace,'scope':args.workspace_scope,'learn':args.mode == 'play'} if args.workspace else None,
                 'actions':{'set':args.actions,'excluded':ACTION_SETS[args.actions]},
                 **provenance()}
+    wall_control = getattr(args, 'wall_control', False)
+    if wall_control:
+        manifest['wall_control'] = 'pond'
     existing = args.support_recall in ('existing-shown', 'existing-withheld')
     if args.support_recall:
         manifest['support_recall'] = args.support_recall
@@ -620,6 +623,7 @@ async def run(args, *, clock=time.monotonic):
                     try:
                         safe_release = False
                         recall_note = support_select = None
+                        knowledge = WALL_CONTROL if wall_control else task.get('study_knowledge')
                         if args.workspace:
                             # Every trial starts from the same copy: trials do not learn from each other.
                             description = task.get('describe_beam')
@@ -627,7 +631,7 @@ async def run(args, *, clock=time.monotonic):
                             if task.get('play_recovery') == 'initial':
                                 edit = add_play_recovery
                             result['workspace'] = place_workspace(
-                                args.workspace, args.workspace_scope, study_knowledge=task.get('study_knowledge'),
+                                args.workspace, args.workspace_scope, study_knowledge=knowledge,
                                 study_edit=edit)
                             if args.support_recall:
                                 from . import support_recall
@@ -676,7 +680,6 @@ async def run(args, *, clock=time.monotonic):
                                                  craft_items=args.actions in ITEM_ACTION_SETS or task.get('craft_items', False),
                                                  drop_terrain=task.get('drop_terrain') or task.get('beam_pickup'), hide_drops=task.get('hide_drops', False))
                             await driver.open()
-                            knowledge = task.get('study_knowledge')
                             if task.get('play_recovery') is not None:
                                 knowledge = (LIVE / 'minecraft/KNOWLEDGE.md').read_text(encoding='utf8')
                             if knowledge:
@@ -773,6 +776,7 @@ def parser():
     ap.add_argument('--list',action='store_true')
     ap.add_argument('--mode',choices=['body','conversation','world','loop','play'],default='body')
     ap.add_argument('--workspace',help='Saved workspace (data/workspaces/<name>) or "empty", copied fresh before each trial')
+    ap.add_argument('--wall-control', action='store_true', help='Use a synthetic pond memo in an empty wall trial')
     ap.add_argument('--support-recall', choices=['shown', 'withheld', 'existing-shown', 'existing-withheld'],
                     help='loop: select placement memories from observed blocks and stock')
     ap.add_argument('--workspace-scope',choices=['all','game','game-no-skills'],default='all',help='game: leave out the world folders, as in another world')

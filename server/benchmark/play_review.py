@@ -251,7 +251,7 @@ def review(trace: Path, *, workshop=False):
                 if not isinstance(hashes, dict):
                     continue
                 keys = ("request", "system", "history", "response_format", "settings", "observation", "prompt",
-                        "without_temperature")
+                        "without_temperature", "knowledge", "system_without_knowledge")
                 temperature = e.get("temperature")
                 if type(temperature) in (int, float) and 0 <= temperature <= 2:
                     event["temperature"] = temperature

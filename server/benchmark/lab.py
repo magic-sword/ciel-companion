@@ -102,6 +102,10 @@ COMPACT_VIEWS = ('compact', 'status', *MASKED_VIEWS)
 
 # Verbatim hypotheses from spontaneous-workshop-69-control. The test pins the source digest.
 _P69_HEADER = '# 作業場の知識\n\n## play\n'
+WALL_TASKS = {'lab_transfer_wall_four', 'lab_transfer_wall_six'}
+# Synthetic control. Match P109's topic, tag, date and 37-character text.
+WALL_CONTROL = _P69_HEADER + '- [hypothesis] 拠点の近くに色とりどりの花が咲く草原と小さな池がある。魚を探してみたいな。（2026-12-31）\n'
+
 _P69_SURFACE = '- [hypothesis] gold_oreとiron_oreが地表付近にある。鉱石探しの拠点にできるかもしれない。（2026-12-31）\n'
 _P69_IRON = '- [hypothesis] iron_oreにはstone_pickaxe以上が必要。wooden_pickaxeでは採れない。（2026-12-31）\n'
 _P69_GOLD = '- [hypothesis] gold_oreにはiron_pickaxe以上が必要。raw_ironを精錬してiron_pickaxeを作る必要あり。（2026-12-31）\n'
@@ -360,7 +364,19 @@ def fingerprint(value):
     return hashlib.sha256(encoded.encode('utf8')).hexdigest()
 
 
-def first_decision_client(client, trace, prompt, *, greedy=False, recall=None):
+def wall_input_hashes(system):
+    """Mask only the single play entry or empty marker, without changing the request."""
+    text = system.get('content', '')
+    pattern = r'知っていること：(?:まだ無い。|\nK1 \[hypothesis\] play：[^\n]+)(?=\n\n技：まだ無い。)'
+    matches = list(re.finditer(pattern, text))
+    if len(matches) != 1:
+        return {}
+    match, = matches
+    masked = text[:match.start()] + '<knowledge>' + text[match.end():]
+    return dict(knowledge=fingerprint(match.group()), system_without_knowledge=fingerprint(dict(system, content=masked)))
+
+
+def first_decision_client(client, trace, prompt, *, greedy=False, recall=None, wall=False):
     """Bind only after prepare, before the first decision."""
     from types import SimpleNamespace
 
@@ -381,6 +397,8 @@ def first_decision_client(client, trace, prompt, *, greedy=False, recall=None):
                     and messages[-1]['content'].endswith(suffix)):
                 parts['observation'] = fingerprint(messages[-1]['content'][:-len(suffix)])
                 parts['prompt'] = fingerprint(prompt)
+            if wall:
+                parts.update(wall_input_hashes(messages[0]))
             parts['without_temperature'] = fingerprint({k: v for k, v in kwargs.items() if k != 'temperature'})
             trace('first_decision_input', sha256=parts, temperature=kwargs.get('temperature'))
         if recall is not None:
@@ -889,6 +907,10 @@ def scripted_lab_task(task):
 
 def validate_lab(args, tasks):
     lab = [task['id'].startswith('lab_') for task in tasks]
+    if getattr(args, 'wall_control', False) and not (
+            args.mode == 'loop' and args.workspace == 'empty' and args.workspace_scope == 'game'
+            and not args.save_workspace and tasks and all(t['id'] in WALL_TASKS for t in tasks)):
+        raise ValueError('Wall control requires wall transfer tasks and an empty game workspace without export')
     if getattr(args, 'support_recall', None):
         other = {'own_recall', 'play_recovery', 'study_knowledge', 'show_neighbors', 'gate_view', 'describe_beam', 'explicit_existing'}
         if (args.mode != 'loop' or not args.workspace or args.workspace == 'empty'

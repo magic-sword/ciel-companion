@@ -79,13 +79,14 @@ def wall_method(rounds, wall):
                     e['kind'] == 'decision' and e['line'] < goal for e in events))
 
 
-def arm(roots, expected, workspace, *, scope='game'):
+def arm(roots, expected, workspace, *, scope='game', wall_control=None):
     trials = {}
     hashes = set()
     for root in roots:
         report = read(root / 'report.json')
         m = report['manifest']
-        if (m.get('support_recall') or condition(m) != expected or m['mode'] != 'loop' or m['policy'] != 'practical-v1'
+        if (m.get('wall_control') != wall_control or m.get('support_recall')
+                or condition(m) != expected or m['mode'] != 'loop' or m['policy'] != 'practical-v1'
                 or m['completion'] != 'complete' or m['workspace'] !=
                 {'name': workspace, 'scope': scope, 'learn': False}):
             raise ValueError(f'Incompatible or incomplete run: {root}')

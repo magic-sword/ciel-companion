@@ -1111,13 +1111,14 @@ class LoopDriver:
         elif task.get('sample_skill'):
             self.task = asyncio.create_task(self._reread_trial(task))
         else:
-            if self.recall_probe is not None or (task.get('gate') and task.get('existing_pillars')):
+            from .lab import WALL_TASKS, first_decision_client
+            wall = task.get('id') in WALL_TASKS
+            if wall or self.recall_probe is not None or (task.get('gate') and task.get('existing_pillars')):
                 import models
                 import world_loop
-                from .lab import first_decision_client
                 client = models.client_for(world_loop.ROLE, models.create_client(world_loop.ROLE))
                 self.loop.client = first_decision_client(client, self.trace, task['prompt'],
-                                                         greedy=task.get('greedy_first', False), recall=self.recall_probe)
+                                                         greedy=task.get('greedy_first', False), recall=self.recall_probe, wall=wall)
             self.loop.hear(task['prompt'])
             self.task = asyncio.create_task(self._run())
 

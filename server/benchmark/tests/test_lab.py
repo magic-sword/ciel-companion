@@ -941,6 +941,41 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, 'Unverified'):
             await existing_count_client(Client)().events(0)
 
+    def test_wall_control_is_only_available_for_isolated_transfer_trials(self):
+        from server.benchmark.lab import WALL_CONTROL, WALL_TASKS
+        import world_workspace as ws
+        memo, = ws.parse_knowledge(WALL_CONTROL)
+        self.assertEqual((memo.topic, memo.tag, len(memo.text)), ('play', 'hypothesis', 37))
+        tasks = [t for t in load_tasks() if t['id'] in WALL_TASKS]
+        self.assertEqual(len(tasks), 2)
+        args = dict(mode='loop', workspace='empty', workspace_scope='game', save_workspace=None, wall_control=True)
+        validate_lab(SimpleNamespace(**args), tasks)
+        for change in (dict(workspace='saved'), dict(mode='play'), dict(workspace_scope='all'), dict(save_workspace='x')):
+            with self.assertRaisesRegex(ValueError, 'Wall control'):
+                validate_lab(SimpleNamespace(**{**args, **change}), tasks)
+        with self.assertRaisesRegex(ValueError, 'Wall control'):
+            validate_lab(SimpleNamespace(**args), tasks + [dict(id='lab_gate')])
+
+    async def test_wall_hashes_remove_only_the_knowledge_field(self):
+        from server.benchmark.lab import WALL_CONTROL, first_decision_client, wall_input_hashes
+        import world_workspace as ws
+        results = []
+        for memo in ('', WALL_CONTROL):
+            book = ws.Workbook(available=True, items=ws.parse_knowledge(memo))
+            system = dict(role='system', content='header\n' + ws.render(book))
+            request = dict(messages=[system, dict(role='user', content='here\n\n博士：task')], response_format={})
+            trace, backend = Mock(), Mock()
+            backend.chat.completions.create = AsyncMock()
+            await first_decision_client(backend, trace, 'task', wall=True).chat.completions.create(**request)
+            backend.chat.completions.create.assert_awaited_once_with(**request)
+            hashes = trace.call_args.kwargs['sha256']
+            self.assertNotIn('池', str(hashes))
+            results.append(hashes)
+            altered = dict(system, content='other' + system['content'])
+            self.assertNotEqual(wall_input_hashes(altered)['system_without_knowledge'], hashes['system_without_knowledge'])
+        self.assertEqual({k for k in results[0] if results[0][k] != results[1][k]},
+                         {'request', 'without_temperature', 'system', 'knowledge'})
+
     async def test_greedy_gate_changes_only_first_decision_temperature(self):
         from server.benchmark.lab import first_decision_client
         tasks = {t['id']: t for t in load_tasks()}

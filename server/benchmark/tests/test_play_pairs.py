@@ -3,11 +3,19 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from server.benchmark.play_pairs import compare
 
 
 class WallMethod(unittest.TestCase):
+    def test_pond_control_is_not_an_empty_baseline(self):
+        from server.benchmark.play_pairs import arm
+        root = Path("trial")
+        with patch('server.benchmark.play_pairs.read', return_value=dict(manifest=dict(wall_control='pond'))):
+            with self.assertRaisesRegex(ValueError, 'Incompatible'):
+                arm([root], {}, 'empty')
+
     def test_links_observed_placements_and_separates_post_goal_decisions(self):
         from server.benchmark.play_pairs import wall_method
         wall = dict(holes=[[1, 64, 3], [2, 64, 3]])
