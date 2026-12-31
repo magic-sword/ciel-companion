@@ -72,7 +72,8 @@ def wall_method(rounds, wall):
             entry['call_line'] = run['line']
             # The review links only a matching skill name and version.
             if run.get('source_event') in ('skill_written', 'skill_restored'):
-                entry.update(source=run['source_event'], source_line=run['source_line'])
+                entry.update(source=run['source_event'], source_line=run['source_line'],
+                             version=run['version'])
         places.append(entry)
     return dict(placements=places, verified_line=goal,
                 decisions_before_verification=None if goal is None else sum(

@@ -16,13 +16,24 @@ class WallMethod(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Incompatible'):
                 arm([root], {}, 'empty')
 
+    def test_wall_method_requires_coverage_and_skill_provenance(self):
+        from server.benchmark.wall_memo import method
+        wall = dict(holes=[[1, 2, 3], [4, 5, 6]])
+        direct = dict(hole=0, method='direct')
+        skill = dict(hole=1, method='skill', source='skill_written')
+        self.assertEqual(method([direct, direct], wall), 'incomplete')
+        self.assertEqual(method([direct, skill], wall), 'mixed')
+        self.assertEqual(method([direct, dict(direct, hole=1)], wall), 'direct')
+        self.assertEqual(method([skill, dict(skill, hole=0)], wall), 'new_skill')
+        self.assertEqual(method([skill, dict(skill, hole=0, source=None)], wall), 'unverified')
+
     def test_links_observed_placements_and_separates_post_goal_decisions(self):
         from server.benchmark.play_pairs import wall_method
         wall = dict(holes=[[1, 64, 3], [2, 64, 3]])
         placed = dict(kind='placement', status='placed', item='stone_bricks', target=wall['holes'][1])
         rows = [dict(events=[
             dict(kind='decision', line=1), dict(placed, line=2),
-            dict(kind='skill', run_id=7, line=5, source_event='skill_written', source_line=4),
+            dict(kind='skill', run_id=7, line=5, version='d' * 64, source_event='skill_written', source_line=4),
             dict(placed, in_skill=7, line=6, target=wall['holes'][0]),
             dict(placed, in_skill=8, line=7, status='already_present'),
             dict(placed, in_skill=8, line=8, target=[9, 64, 3]),
@@ -32,7 +43,7 @@ class WallMethod(unittest.TestCase):
         self.assertEqual(result['decisions_before_verification'], 1)
         self.assertEqual(result['placements'], [
             dict(line=2, method='direct', hole=1),
-            dict(line=6, method='skill', hole=0, call_line=5, source='skill_written', source_line=4),
+            dict(line=6, method='skill', hole=0, call_line=5, source='skill_written', source_line=4, version='d' * 64),
             dict(line=9, method='skill', hole=1)])
         self.assertIsNone(wall_method([], wall)['decisions_before_verification'])
 
@@ -72,8 +83,8 @@ class PairedStudy(unittest.TestCase):
     def save(self, root, value):
         (root / 'report.json').write_text(json.dumps(value), encoding='utf8')
 
-    def test_wall_memo_audit_checks_actual_input_and_keeps_failures(self):
-        from server.benchmark.wall_memo import audit, COMMON, KNOWLEDGE, SNAPSHOT, WORKSPACES
+    def wall_reports(self):
+        from server.benchmark.wall_memo import COMMON, KNOWLEDGE, SNAPSHOT, WORKSPACES
         task = 'lab_transfer_wall_six'
         roots = []
         for label in ('empty', 'play', 'pond'):
@@ -89,10 +100,54 @@ class PairedStudy(unittest.TestCase):
             trace = root / f'{task}-s1-r0' / 'trace.jsonl'
             trace.parent.mkdir(parents=True)
             self.save(root, dict(manifest=manifest, trials=[trial]))
-            hashes = dict(dict.fromkeys(COMMON, 'a' * 64), knowledge=KNOWLEDGE[label])
+            hashes = dict(dict.fromkeys(COMMON, 'a' * 64), knowledge=KNOWLEDGE[label], request=KNOWLEDGE[label])
             joined = dict(t=0, kind='world_joined', skills=0, knowledge=int(label != 'empty'))
             first = dict(t=1, kind='first_decision_input', temperature=0.2, sha256=hashes)
             trace.write_text('\n'.join(map(json.dumps, (joined, first))), encoding='utf8')
+        return roots, trace, joined, first
+
+    def test_wall_memo_repeats_require_new_trials_with_identical_requests(self):
+        from server.benchmark.wall_memo import audit
+        roots, trace, joined, first = self.wall_reports()
+        from shutil import copytree
+        again = [copytree(root, root.with_name(root.name + '_2')) for root, in roots]
+        rows = audit(*roots, repeats=[again], seeds=[1])
+        self.assertEqual([r['batch'] for r in rows], [1] * 3 + [2] * 3)
+        with self.assertRaisesRegex(ValueError, 'Missing requested seed'):
+            audit(*roots, repeats=[again], seeds=[1, 2])
+        with self.assertRaisesRegex(ValueError, 'Reused trial'):
+            audit(*roots, repeats=[[root for root, in roots]])
+        changed = dict(first, sha256=dict(first['sha256'], request='c' * 64))
+        copy = again[-1] / trace.parent.name / trace.name
+        copy.write_text('\n'.join(map(json.dumps, (joined, changed))), encoding='utf8')
+        with self.assertRaisesRegex(ValueError, 'Mismatched request'):
+            audit(*roots, repeats=[again])
+        report = json.loads((again[0] / 'report.json').read_text())
+        report['manifest']['limits'] = dict(report_grace=10)
+        self.save(again[0], report)
+        with self.assertRaisesRegex(ValueError, 'Mismatched limits'):
+            audit(*roots, repeats=[again])
+
+    def test_end_decision_does_not_imply_completion_observed(self):
+        from server.benchmark.wall_memo import audit
+        roots, trace, joined, first = self.wall_reports()
+        root = roots[-1][0]
+        report = json.loads((root / 'report.json').read_text())
+        report['trials'][0].update(time_to_goal_seconds=3, completion_observed=False, status='passed')
+        self.save(root, report)
+        with self.assertRaisesRegex(ValueError, 'ambiguous verification'):
+            audit(*roots)
+        goal = dict(t=4, elapsed=3, phase='execution', kind='goal_condition_verified')
+        decision = dict(t=8, phase='execution', kind='decision', do=dict(kind='end', outcome='done'))
+        trace.write_text('\n'.join(map(json.dumps, (joined, first, goal, decision))), encoding='utf8')
+        row = audit(*roots)[-1]
+        self.assertIs(row['completion_observed'], False)
+        self.assertEqual(json.loads(row['after_goal_decisions'])[0]['outcome'], 'done')
+
+    def test_wall_memo_audit_checks_actual_input_and_keeps_failures(self):
+        from server.benchmark.wall_memo import audit, KNOWLEDGE
+        roots, trace, joined, first = self.wall_reports()
+        hashes = first['sha256']
         self.assertEqual([row['status'] for row in audit(*roots)], ['failed'] * 3)
         for change, error in [({'prompt': 'b' * 64}, 'Mismatched prompt'),
                               ({'knowledge': KNOWLEDGE['play']}, 'Unexpected workspace'),
