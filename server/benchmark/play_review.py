@@ -205,7 +205,7 @@ def review(trace: Path, *, workshop=False):
                         kind = "break_block"
                 else:
                     continue
-            elif kind == "goal_condition_verified":
+            elif kind in ("goal_condition_verified", "supported_placement"):
                 if not isinstance(e.get("elapsed"), (float, int)):
                     continue
             elif kind == "world_check":
@@ -234,7 +234,7 @@ def review(trace: Path, *, workshop=False):
                     request_line = None
             if isinstance(result.get("at"), (float, int)):
                 event["body_seconds"] = round(result["at"] - start, 3)
-            if kind == "goal_condition_verified":
+            if kind in ("goal_condition_verified", "supported_placement"):
                 event["elapsed"] = e["elapsed"]
             elif kind == "world_check":
                 event["predicate"] = "block_at"
@@ -734,29 +734,42 @@ def support_response(rounds, trial):
     if "after_release" in trial:
         result["after_release"] = {key: trial["after_release"][key]
                                    for key in ("support", "target_intact", "base_intact")}
-    # The server may observe the target before its corresponding action_done arrives.
+    events = [e for row in rounds for e in row["events"]]
+    # The server can observe the target before its action_done. Only match an unambiguous result.
+    placed = [reports[i] for i in attempts if reports[i].get("status") == "placed"
+              and reports[i].get("after") == "stone_bricks"]
+
+    def decisions_after(line, until=None):
+        decisions = []
+        for event in events:
+            if event["kind"] != "decision" or event["line"] <= line or (until and event["line"] >= until):
+                continue
+            decision = {k: event[k] for k in ("line", "choice", "outcome", "action_summaries") if k in event}
+            coords = event.get("target")
+            if coords is not None:
+                decision["cell"] = "goal" if coords == target else "below" if coords == below else "other"
+            if (len(placed) == 1 and placed[0].get("in_skill") is None
+                    and type(placed[0].get("action_id")) is int and "action_summaries" in decision):
+                decision["goal_summary_visible"] = placed[0]["action_id"] in decision["action_summaries"]
+            decisions.append(decision)
+        return decisions
+
     # A target subsequently lost and rebuilt starts a new reporting window.
     elapsed = trial.get("time_to_goal_seconds")
     if elapsed is not None:
-        events = [e for row in rounds for e in row["events"]]
         verified = next((e for e in reversed(events) if e["kind"] == "goal_condition_verified"
                          and e.get("elapsed") == elapsed), None)
         if verified:
             result["verified_line"] = verified["line"]
-            result["later_decisions"] = [
-                {key: e[key] for key in ("line", "choice", "outcome", "action_summaries", "target") if key in e}
-                for e in events if e["kind"] == "decision" and e["line"] > verified["line"]]
-            # Match only an unambiguous direct placement. A later result can arrive after verification.
-            placed = [reports[i] for i in attempts if reports[i].get("status") == "placed"
-                      and reports[i].get("after") == "stone_bricks"]
-            for decision in result["later_decisions"]:
-                coords = decision.pop("target", None)
-                if coords is not None:
-                    decision["cell"] = "goal" if coords == target else "below" if coords == below else "other"
-                if (len(placed) == 1 and placed[0].get("in_skill") is None
-                        and type(placed[0].get("action_id")) is int and "action_summaries" in decision):
-                    decision["goal_summary_visible"] = placed[0]["action_id"] in decision["action_summaries"]
+            result["later_decisions"] = decisions_after(verified["line"])
             result["completion_observed"] = trial.get("completion_observed")
+    supported = trial.get("time_to_supported_placement")
+    if supported is not None:
+        first = next((e for e in events if e["kind"] == "supported_placement"
+                      and e.get("elapsed") == supported), None)
+        if first:
+            result["supported_line"] = first["line"]
+            result["finish_decisions"] = decisions_after(first["line"], result.get("verified_line"))
     if failed is not None:
         result["failure_line"] = reports[failed]["line"]
         # A successful placement report proves a change at that moment, not a surviving stack.

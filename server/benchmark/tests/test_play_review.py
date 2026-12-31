@@ -465,6 +465,24 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse(decisions[1]["goal_summary_visible"])
         self.assertNotIn("goal_summary_visible", decisions[2])
 
+    def test_support_removal_decisions_are_separate_from_reporting(self):
+        from server.benchmark.play_review import review, support_response
+        path = self.root / "trace.jsonl"
+        rows = [dict(kind="supported_placement", elapsed=3),
+                dict(kind="decision", do=dict(kind="act", action="breakBlockAt", args=[3, 64, 0])),
+                dict(kind="goal_condition_verified", elapsed=7),
+                dict(kind="decision", do=dict(kind="end", outcome="done"))]
+        path.write_text("\n".join(json.dumps(dict(t=i, **r)) for i, r in enumerate(rows)), encoding="utf8")
+        trial = dict(task="lab_support_1_birch_planks_remove", fixture=dict(wall=dict(holes=[[3, 65, 0]])),
+                     time_to_supported_placement=3, time_to_goal_seconds=7)
+        result = support_response(review(path), trial)["support_response"]
+        self.assertEqual(result["finish_decisions"], [dict(line=2, choice="breakBlockAt", cell="below")])
+        self.assertEqual(result["later_decisions"], [dict(line=4, choice="end", outcome="done")])
+        trial["time_to_goal_seconds"] = None
+        result = support_response(review(path), trial)["support_response"]
+        self.assertNotIn("later_decisions", result)
+        self.assertEqual([e["line"] for e in result["finish_decisions"]], [2, 4])
+
     def test_support_reporting_window_starts_at_last_verified_goal(self):
         from server.benchmark.play_review import review, support_response
         path = self.root / "trace.jsonl"
