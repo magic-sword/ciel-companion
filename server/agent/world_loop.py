@@ -32,16 +32,38 @@ MAX_HISTORY = 40
 ARG = {'anyOf': [{'type': 'string'}, {'type': 'number'}, {'type': 'boolean'}]}
 
 
-def make_schema(actions, skills=(), coding=True, predicates=None, editable=None):
+def check_options(checks, forms):
+    """Use only the primitive fields declared by the game. Older worlds send names alone."""
+    if not isinstance(forms, dict) or not forms.keys() <= set(checks):
+        raise ValueError('Invalid world check arguments')
+
+    def option(names, args):
+        return {'type': 'object', 'properties': {
+            'kind': {'const': 'check'}, 'predicate': {'enum': names}, 'args': args},
+            'required': ['kind', 'predicate', 'args'], 'additionalProperties': False}
+
+    legacy = [name for name in checks if name not in forms]
+    options = [option(legacy, {'type': 'string'})] if legacy else []
+    for name, variants in forms.items():
+        if not isinstance(variants, list) or not variants:
+            raise ValueError('Invalid world check variants')
+        for fields in variants:
+            if not isinstance(fields, dict) or any(
+                    not isinstance(k, str) or not k.strip() or v not in ('string', 'integer', 'number', 'boolean')
+                    for k, v in fields.items()):
+                raise ValueError('Invalid world check fields')
+            options.append(option([name], {'type': 'object', 'additionalProperties': False,
+                                           'properties': {k: {'type': v} for k, v in fields.items()},
+                                           'required': list(fields)}))
+    return options
+
+
+def make_schema(actions, skills=(), coding=True, predicates=None, editable=None, check_args=None):
     """決定の形。動く・調べる操作の名前は、世界が出す一覧（/actions）から閉じた選択肢にする。
     作業場に技があれば、技を動かす `skill`・中身を読む `read_skill` を足す。coding なら技を書く `write_skill` も。"""
     names = sorted({a['name'] for a in actions}) or ['none']
     checks = PREDICATES if predicates is None else predicates
-    check = [{
-        'type': 'object', 'properties': {'kind': {'const': 'check'}, 'predicate': {'enum': checks},
-                                        'args': {'type': 'string'}},
-        'required': ['kind', 'predicate', 'args'], 'additionalProperties': False,
-    }] if checks else []
+    check = check_options(checks, {} if check_args is None else check_args)
     known = sorted(set(skills))
     skill = ([{'type': 'object', 'properties': {'kind': {'const': 'skill'}, 'name': {'enum': known},
                                                 'args': {'type': 'string'}},
@@ -87,7 +109,9 @@ def make_schema(actions, skills=(), coding=True, predicates=None, editable=None)
 def _strict(schema):
     """OpenAI の strict 形式（const は enum に）。ローカルにも同じ形を渡す。"""
     if isinstance(schema, dict):
-        out = {k: _strict(v) for k, v in schema.items()}
+        # Field names supplied by games can themselves be schema keywords.
+        out = {k: ({name: _strict(field) for name, field in v.items()} if k == 'properties'
+                   else _strict(v)) for k, v in schema.items()}
         if 'const' in out:
             out['type'], out['enum'] = 'string', [out.pop('const')]
         if 'enum' in out and 'type' not in out:
@@ -104,7 +128,7 @@ def response_format(schema):
 
 def decode_do(d, schema):
     jsonschema.validate(d, schema['properties']['do'])
-    if d['kind'] == 'check':
+    if d['kind'] == 'check' and isinstance(d['args'], str):
         args = json.loads(d['args'] or '{}')
         if not isinstance(args, dict):
             raise ValueError('check args must be an object')
@@ -182,6 +206,7 @@ class WorldClient:
         self.join_key = join_key
         self.token = None
         self.predicates = None
+        self.check_args = {}
         self.speech_terms = ()
         self.capabilities = None
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(40, connect=5), trust_env=False)
@@ -230,6 +255,7 @@ class WorldClient:
                 raise RuntimeError('world leave unconfirmed')
             self.token = None
         self.predicates = self.capabilities = None
+        self.check_args = {}
         self.speech_terms = ()
 
     async def observe(self):
@@ -237,6 +263,7 @@ class WorldClient:
 
     async def actions(self):
         self.predicates = None
+        self.check_args = {}
         self.speech_terms = ()
         self.capabilities = None
         status, r = await self._call('GET', '/actions')
@@ -257,6 +284,9 @@ class WorldClient:
             if not isinstance(checks, list) or any(not isinstance(n, str) or not n.strip() for n in checks):
                 raise ValueError('Invalid world checks')
             self.predicates = list(dict.fromkeys(checks))
+        if 'check_args' in r:
+            check_options(self.predicates or [], r['check_args'])
+            self.check_args = r['check_args']
         self.speech_terms = speech_vocabulary.terms(r.get('speech_vocabulary')) if self.token else ()
         return r['actions']
 
@@ -409,6 +439,7 @@ class WorldLoop:
     def _reschema(self):
         self.schema = make_schema(self.actions, [s.name for s in self.book.skills], self.coding and self.has_skills,
                                   getattr(self.world, 'predicates', None),
+                                  check_args=getattr(self.world, 'check_args', None),
                                   editable=self.edit_source[0] if self.edit_source else None)
         if self.playing:
             self.policy.extend(self.schema, self.learn and self.book.available)

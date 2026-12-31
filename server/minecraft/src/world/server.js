@@ -363,6 +363,7 @@ export function createWorldApi(deps) {
     if (m === 'GET' && (p === '/docs' || p === '/api.md')) return [200, deps.docs(exclusions(mine), mine?.craftItems), 'text/markdown; charset=utf-8'];
     // 操作の一覧をデータで（呼ぶ側が決定の形を閉じた選択肢にできるように）。説明は /docs
     if (m === 'GET' && p === '/actions') return [200, {
+      check_args: Object.fromEntries(Object.entries(PREDICATES).map(([name, p]) => [name, p.forms])),
       checks: Object.keys(PREDICATES), capabilities: deps.workspace?.available ? ['workspace', 'skills'] : [],
       actions: allowed(mine).map(c => ({ name: c.name.slice(1), query: c.query,
       params: Object.entries(c.params ?? {}).map(([name, q]) => ({ name, type: q.type })) })) }];

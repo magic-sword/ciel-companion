@@ -410,6 +410,50 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('落下物 ×2', world_loop.describe(seen))
         self.assertNotIn('落下物', world_loop.describe(dict(seen, connected=False)))
 
+    async def test_typed_check_is_sent_once_as_an_object(self):
+        decision = check('glass', 4)
+        decision['do']['args'] = {'item': 'glass', 'count': 4}
+        world, model, loop, _ = self.make([decision, end('done')])
+        world.predicates = ['inventory_at_least']
+        world.check_args = {'inventory_at_least': [{'item': 'string', 'count': 'integer'}]}
+        await loop.open()
+        loop.hear('ガラスの数を確認して')
+        self.assertEqual(await asyncio.wait_for(loop.run(), 2), 'done')
+        self.assertEqual(world.checks, [('inventory_at_least', {'item': 'glass', 'count': 4})])
+        self.assertEqual(len(model.seen), 2)
+
+    async def test_check_forms_are_closed_and_reset_with_world_actions(self):
+        client = world_loop.WorldClient('http://example.invalid')
+        self.addAsyncCleanup(client.close)
+        forms = {'near': [{'x': 'number'}, {'x': 'number', 'y': 'number'}]}
+        client._call = AsyncMock(side_effect=[
+            (200, dict(actions=[], checks=['near', 'old'], check_args=forms)),
+            (200, dict(actions=[], checks=['near'])),
+        ])
+        await client.actions()
+        schema = world_loop.make_schema([], predicates=client.predicates, check_args=client.check_args)
+        def decode(name, args):
+            return world_loop.decode_do(dict(kind='check', predicate=name, args=args), schema)
+        self.assertEqual(decode('old', '{"x":1}')['args'], {'x': 1})
+        for args in ({'x': 1.5}, {'x': 1, 'y': 2}):
+            self.assertEqual(decode('near', args)['args'], args)
+        for args in ({}, {'x': True}, {'x': 1, 'z': 2}, '{"x":1}'):
+            with self.assertRaises(world_loop.jsonschema.ValidationError):
+                decode('near', args)
+        await client.actions()
+        self.assertEqual(client.check_args, {})
+        for bad in (None, {'extra': [{}]}, {'near': []}, {'near': [{'x': 'object'}]}):
+            client._call = AsyncMock(return_value=(200, dict(actions=[], checks=['near'], check_args=bad)))
+            with self.assertRaises(ValueError):
+                await client.actions()
+
+    def test_check_arg_names_are_not_schema_keywords(self):
+        schema = world_loop.make_schema([], predicates=['compare'],
+            check_args={'compare': [{'const': 'integer', 'enum': 'string'}]})
+        strict = world_loop.response_format(schema)['json_schema']['schema']
+        value = dict(do=dict(kind='check', predicate='compare', args={'const': 4, 'enum': 'item'}), say='')
+        world_loop.jsonschema.validate(value, strict)
+
     async def test_checks_are_scoped_to_world_actions(self):
         client = world_loop.WorldClient('http://example.invalid')
         self.addAsyncCleanup(client.close)

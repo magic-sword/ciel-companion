@@ -11,6 +11,7 @@ const round = v => Math.round(v * 10) / 10;
 
 export const PREDICATES = {
   inventory_at_least: {
+    forms: [{ item: 'string', count: 'integer' }],
     about: '持ち物に item が count 個以上ある',
     args: {item: "oak_log", count: 8},
     run(bot, a) {
@@ -21,6 +22,8 @@ export const PREDICATES = {
     },
   },
   near_position: {
+    forms: [{ x: 'number', y: 'number', z: 'number', distance: 'number' },
+            { x: 'number', z: 'number', distance: 'number' }],
     about: '体が (x, y, z) から distance ブロック以内にいる。y を省くと高さを見ない',
     args: {x: 10, y: 64, z: -5, distance: 2},
     run(bot, a) {
@@ -31,6 +34,7 @@ export const PREDICATES = {
     },
   },
   near_player: {
+    forms: [{ player: 'string', distance: 'number' }, { distance: 'number' }],
     about: '体がプレイヤー（省くと持ち主）から distance ブロック以内にいる。見えていなければ unknown',
     args: {player: "Hakase", distance: 3},
     run(bot, a, ctx) {
@@ -43,6 +47,7 @@ export const PREDICATES = {
     },
   },
   block_at: {
+    forms: [{ x: 'integer', y: 'integer', z: 'integer', name: 'string' }],
     about: '(x, y, z) のブロックが name である。読み込まれていない所は unknown',
     args: {x: 10, y: 64, z: -5, name: "crafting_table"},
     run(bot, a) {
@@ -53,6 +58,7 @@ export const PREDICATES = {
     },
   },
   height_at_least: {
+    forms: [{ y: 'number' }],
     about: '体の足の高さ（y）が y 以上',
     args: {y: 80},
     run(bot, a) {
@@ -62,6 +68,7 @@ export const PREDICATES = {
     },
   },
   health_at_least: {
+    forms: [{ value: 'number' }],
     about: '体力が value 以上（最大20）',
     args: {value: 10},
     run(bot, a) {

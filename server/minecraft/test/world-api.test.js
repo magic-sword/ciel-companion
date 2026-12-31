@@ -72,7 +72,10 @@ test('docs and health need no token; everything else does', async () => {
   try {
     assert.equal((await w.call('GET', '/docs')).text, '# docs');
     assert.equal((await w.call('GET', '/health')).json.joined, false);
-    const { actions, checks, capabilities } = (await w.call('GET', '/actions')).json;
+    const { actions, checks, check_args, capabilities } = (await w.call('GET', '/actions')).json;
+    assert.deepEqual(Object.keys(check_args), checks);
+    assert.deepEqual(check_args.inventory_at_least, [{ item: 'string', count: 'integer' }]);
+    assert.ok(check_args.near_player.some(fields => !('player' in fields)));
     assert.ok(checks.includes('inventory_at_least'));
     assert.deepEqual(capabilities, ['workspace', 'skills']);
     assert.deepEqual(actions.find(a => a.name === 'collectBlocks'), { name: 'collectBlocks', query: false, params: [{ name: 'type', type: 'BlockName' }, { name: 'num', type: 'int' }] });
@@ -1007,6 +1010,9 @@ test('all check examples in the served docs parse as JSON and run', () => {
   for (const name of Object.keys(PREDICATES)) {
     const line = lines.find(s => s.startsWith('- `' + name + '` '));
     const args = JSON.parse(line.split('`')[3]);
+    assert.ok(PREDICATES[name].forms.some(fields =>
+      Object.keys(fields).length === Object.keys(args).length &&
+      Object.entries(fields).every(([key, type]) => type === 'integer' ? Number.isInteger(args[key]) : typeof args[key] === type)), name);
     const reply = check(fakeBot(), { predicate: name, args });
     assert.ok(reply.check_id, name);
   }
