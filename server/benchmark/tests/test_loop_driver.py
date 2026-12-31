@@ -29,6 +29,18 @@ class LoopDriverTests(unittest.TestCase):
         driver.record('decision', do=dict(kind='end'))
         self.assertNotIn('action_summaries', trace[-1])
 
+    def test_visible_break_result_without_summary_does_not_export_its_text(self):
+        from server.agent.world_facts import event_fact
+        trace = Trace()
+        driver = LoopDriver('', trace)
+        event = dict(kind='action_done', action_id=4, ok=True, output='private block result')
+        driver.loop = SimpleNamespace(history=[dict(role='user', content=event_fact(event, 'owner'))])
+        driver.action_summaries.render = lambda e: event_fact(e, 'owner')
+        driver.record('world_event', event=event)
+        driver.record('model_request')
+        driver.record('decision', do=dict(kind='end'))
+        self.assertEqual(trace[-1], dict(kind='decision', do=dict(kind='end'), action_summaries=[4]))
+
     def test_the_loop_records_map_onto_the_scorer(self):
         trace = Trace()
         d = LoopDriver(world_url='http://127.0.0.1:8776', trace=trace)

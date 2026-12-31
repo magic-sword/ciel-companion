@@ -107,14 +107,17 @@ def summary(root: Path) -> dict:
 class ActionSummaries:
     """Keep recent direct results locally. Export only IDs visible at inference start."""
 
-    def __init__(self):
+    def __init__(self, render=None):
         self.recent = deque(maxlen=40)
+        self.render = render
 
     def remember(self, event):
-        if (event.get('kind') == 'action_done' and not event.get('in_skill')
-                and type(event.get('action_id')) is int and isinstance(event.get('summary'), str)
-                and event['summary'].strip()):
-            self.recent.append((event['action_id'], event['summary']))
+        if (event.get('kind') != 'action_done' or event.get('in_skill')
+                or type(event.get('action_id')) is not int):
+            return
+        text = self.render(event) if self.render else event.get('summary')
+        if isinstance(text, str) and text.strip():
+            self.recent.append((event['action_id'], text))
 
     def visible(self, loop):
         if not isinstance(getattr(loop, 'history', None), list):

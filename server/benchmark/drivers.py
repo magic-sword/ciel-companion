@@ -924,6 +924,8 @@ class LoopDriver:
         if self.gate_view in ('hidden', *COMPACT_VIEWS):
             client_type = gate_trial_client(client_type, self.gate_view)
         client = client_type(self.url, diagnostics=self.diagnostics, craft_items=self.craft_items)
+        # Break actions can have output but no summary. Match the same fact the loop sees.
+        self.action_summaries.render = lambda event: world_loop.event_fact(event, self.loop.owner)
         self.loop = world_loop.WorldLoop(client, instructions, trace=self.record, learn=False,
                                          exclude=self.exclude, partial_edits=self.partial_edits)
         for _ in range(20):
