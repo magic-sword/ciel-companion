@@ -732,6 +732,36 @@ def wall_placements(rounds, wall):
     return dict(counts) if counts else None
 
 
+def column_activity(path, trial):
+    """Index movement credit before the final goal, without modifying the scoring clock."""
+    if not trial["task"].startswith("lab_support_3_column_") or not path.is_file():
+        return {}
+    from .policy import Progress
+    initial = trial.get("initial") or {}
+    if "position" not in initial:
+        return {}
+    cells = {Progress.cell(initial)}
+    moves, decisions = [], []
+    elapsed = trial.get("time_to_goal_seconds")
+    with path.open(encoding="utf8") as stream:
+        for line, raw in enumerate(stream, 1):
+            event = json.loads(raw)
+            if event.get("phase") != "execution":
+                continue
+            if event["kind"] == "decision":
+                decisions.append(line)
+            if event["kind"] != "observation":
+                continue
+            if elapsed is not None and event["elapsed"] >= elapsed:
+                break
+            cell = Progress.cell(event["state"])
+            if cell not in cells:
+                cells.add(cell)
+                moves.append(dict(line=line, elapsed=event["elapsed"]))
+    return {"column_activity": dict(new_cells=moves, decision_lines=decisions,
+                                    last_progress_seconds=trial.get("last_progress_seconds"))}
+
+
 def column_progress(placements, levels, events, target, verified_line):
     """Count the initial bottom-up plank sequence. Never infer a surviving stack or a world change."""
     prefix = []
@@ -1215,6 +1245,7 @@ def export(root: Path):
             index["trials"].append({"name": name, **{k: trial.get(k) for k in fields},
                                     "placements": wall_placements(rounds, wall),
                                     **support_response(rounds, trial),
+                                    **column_activity(path, trial),
                                     **(after_goal(path, trial, (m.get("limits") or {}).get("report_grace"))
                                        if m["mode"] == "loop" else {}),
                                     **({"gate_recovery": recovery} if recovery else {}),

@@ -467,6 +467,23 @@ class ReviewTests(unittest.TestCase):
         rows.append(dict(kind="gate_sample", line=4))
         self.assertIsNone(gate_recovery(rounds, wall))
 
+    def test_column_activity_excludes_visited_cells_and_after_goal_movement(self):
+        from server.benchmark.play_review import column_activity
+        trial = dict(task="lab_support_3_column_first_4", initial=dict(position=[0, 64, 0]),
+                     time_to_goal_seconds=6, last_progress_seconds=6)
+        path = self.root / "trace.jsonl"
+        rows = [dict(kind="decision")]
+        rows.extend(dict(kind="observation", state=dict(position=[x, 64, 0]), elapsed=i)
+                    for i, x in enumerate([0, 1, -1, -2, 0, 2, 4, 6], 1))
+        rows.append(dict(kind="decision"))
+        path.write_text("\n".join(json.dumps(dict(phase="execution", **e)) for e in rows), encoding="utf8")
+        self.assertEqual(column_activity(path, trial)["column_activity"], dict(
+            new_cells=[dict(line=4, elapsed=3)], decision_lines=[1], last_progress_seconds=6))
+        trial["time_to_goal_seconds"] = None
+        activity = column_activity(path, trial)["column_activity"]
+        self.assertEqual(activity["decision_lines"], [1, 10])
+        self.assertEqual([m["elapsed"] for m in activity["new_cells"]], [3, 6, 7, 8])
+
     def test_column_progress_separates_scaffold_material_choice_and_final_score(self):
         from server.benchmark.play_review import column_progress
         target = [0, 67, 3]
