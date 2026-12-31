@@ -175,11 +175,16 @@ class World:
         floor = DEEP_FLOOR if deep else 60
         self.navigation = task.get('navigation')
         self.wall = None
+        self.door_glass = None
         self.track_support = bool(task.get('support_finish'))
         if task.get('place_here'):
             self.wall = dict(holes=[(0, 64, 0)], original=[], passage=[])
         elif task.get('repair_wall'):
-            if task.get('dense_row'):
+            if task.get('door_clearance'):
+                x, z = (3, 0) if seed % 2 else (0, 3)
+                self.wall = dict(original=[(x, 63, z)], holes=[(x, 64, z)], passage=[])
+                self.door_glass = [(x, 65, z), (x + int(x == 0), 65, z + int(z == 0))]
+            elif task.get('dense_row'):
                 # All 16 floor cells are closer than the row, from the initial position.
                 self.wall = dict(original=[(x, 63, z) for x in range(-2, 2) for z in range(-2, 2)],
                                  holes=[(x, 64, 3) if seed % 2 else (3, 64, x) for x in (1, 2, 3)],
@@ -359,6 +364,11 @@ class World:
                 name = 'stone_bricks' if group == 'original' else 'air'
                 if not all(self._matches(cell, name) for cell in cells):
                     raise RuntimeError('Fixture wall placement failed')
+        if self.door_glass:
+            for x, y, z in self.door_glass:
+                self._write(f'setblock {x} {y} {z} minecraft:glass')
+                if not self._matches((x, y, z), 'glass'):
+                    raise RuntimeError('Door glass fixture failed')
         route = build_route(self, task) if study and task.get('first_target') else None
         if study:
             self.removed_items = clear_loose_items(self)
@@ -466,6 +476,7 @@ class World:
                 **({'furnace_ticks': remaining, 'furnace_cell': self.furnace_cell} if self.fixed_furnace and task.get('furnace_heat') else {}),
                 **({'play_tables': PLAY_TABLES} if task.get('play_tables') else {}),
                 **({'wall': self.wall} if self.wall else {}),
+                **({'door_glass': self.door_glass} if self.door_glass else {}),
                 **({'farm': self.farm} if self.farm else {}),
                 **({'house': {k: v for k, v in self.house.items() if k != 'goal_layouts'}} if self.house else {}),
                 **({'mobs': [[name, x, 64, z] for name, x, z in mobs]} if mobs else {})}
@@ -559,6 +570,11 @@ class World:
             result['goal_blocks'] = [self._matches(cell, 'stone_bricks') for cell in self.wall['holes']]
             result['passage_clear'] = all(self._matches(cell, 'air') for cell in self.wall['passage'])
             result['wall_intact'] = all(self._matches(cell, 'stone_bricks') for cell in self.wall['original'])
+            if getattr(self, 'door_glass', None):
+                upper, window = self.door_glass
+                result['window_intact'] = self._matches(window, 'glass')
+                result['goal_blocks'] = [self._matches(self.wall['holes'][0], 'oak_door[half=lower]')
+                                         and self._matches(upper, 'oak_door[half=upper]')]
             if getattr(self, 'track_support', False):
                 result['support'] = self.support_material()
         if getattr(self, 'farm', None):
@@ -747,6 +763,8 @@ def achieved(task, initial, current):
                 and initial['inventory'].get('stone_bricks') == 1
                 and current['inventory'].get('stone_bricks') == 0)
     if task.get('repair_wall'):
+        if task.get('door_clearance') and current.get('window_intact') is not True:
+            return False
         if task.get('support_finish'):
             wanted = {'retain': 'birch_planks', 'remove': 'air'}[task['support_finish']]
             if not current.get('supported_placement') or current.get('support') != wanted:

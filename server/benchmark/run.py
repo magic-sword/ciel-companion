@@ -586,7 +586,7 @@ async def run(args, *, clock=time.monotonic):
                             result['workspace'] = place_workspace(
                                 args.workspace, args.workspace_scope, study_knowledge=task.get('study_knowledge'),
                                 study_edit=edit)
-                            if 'own_recall' in task:
+                            if 'own_recall' in task and not task.get('door_clearance'):
                                 recording = workspace_recording(LIVE, args.workspace)
                                 recall_note, result['recovery_source'] = support_lookup(
                                     [recording], mode='once', show=task['own_recall'])
@@ -598,6 +598,11 @@ async def run(args, *, clock=time.monotonic):
                         async with asyncio.timeout(min(args.setup_seconds,available)):
                             fixture = await asyncio.to_thread(world.reset, task, seed)
                             trial_task = bind_fixture(task, fixture)
+                            if task.get('door_clearance'):
+                                from . import door_recall
+                                recording = workspace_recording(LIVE, args.workspace, reader=door_recall.read_examples)
+                                recall_note, result['recovery_source'] = door_recall.lookup(
+                                    recording, fixture['wall']['holes'][0], show=task['own_recall'])
                             items = task_items(task)
                             initial = await asyncio.to_thread(world.snapshot, items)
                             expected = {item:task['inventory'].get(item,0) for item in initial['inventory']}

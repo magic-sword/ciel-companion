@@ -192,7 +192,7 @@ EARLIER_WORKSHOPS = (
 )
 
 
-def _workshop(path, name, sha, live=None):
+def _workshop(path, name, sha, live=None, *, reader=None):
     from .play_review import review
     manifest = json.loads((path / 'report.json').read_text(encoding='utf8'))['manifest']
     saved = manifest['workspace']['saved']
@@ -202,7 +202,7 @@ def _workshop(path, name, sha, live=None):
     trace = path / 'trace.jsonl'
     if hashlib.sha256(trace.read_bytes()).hexdigest() != sha:
         raise ValueError('Play trace changed')
-    events = [e for r in review(trace, workshop=True) for e in r['events']]
+    events = reader(trace) if reader else [e for r in review(trace, workshop=True) for e in r['events']]
     return events, dict(source=saved['game_sha256'], trace_sha256=sha)
 
 
@@ -253,7 +253,7 @@ async def match_support(examples, placement, check, *, fallback=False, checks=No
         return ranked[0]
 
 
-def workspace_recording(live, name, *, results=SNAPSHOTS.parent / 'results'):
+def workspace_recording(live, name, *, reader=None, results=SNAPSHOTS.parent / 'results'):
     """Resolve one play by save name, even when several snapshots have the same empty digest."""
     matches = []
     for path in results.glob('*/trace.jsonl'):
@@ -274,7 +274,7 @@ def workspace_recording(live, name, *, results=SNAPSHOTS.parent / 'results'):
         sha = legacy.get((path.name, name))
     if not sha:
         raise ValueError('Saved play lacks a trace digest')
-    events, source = _workshop(path, name, sha, live)
+    events, source = _workshop(path, name, sha, live, reader=reader)
     return events, dict(source, run=path.name, workspace=name)
 
 
@@ -335,7 +335,7 @@ def inventory_order_client(base, first, trace):
 
 
 def recovery_trial_client(base, note):
-    """Expose the same past observation only at the first direct support failure."""
+    """Expose a past observation only at the matching direct failure."""
     class RecoveryTrialClient(base):
         pending = True
 
@@ -344,7 +344,8 @@ def recovery_trial_client(base, note):
             for event in page['events']:
                 placement = event.get('placement') or {}
                 if (not self.pending or event.get('kind') != 'action_done' or event.get('in_skill') is not None
-                        or placement.get('status') != 'not_placed' or placement.get('reason') != 'no_support'):
+                        or placement.get('status') != 'not_placed'
+                        or placement.get('reason') != getattr(note, 'reason', 'no_support')):
                     continue
                 memory = await note(placement, self.check) if callable(note) else note
                 if not memory:
@@ -558,6 +559,10 @@ def study_tasks(tasks):
         result.append(dict(base['transfer_wall_six'], id='lab_row_' + mode.replace('-', '_'),
                            dense_row=True, diagnostics=mode, holes=3, inventory={'stone_bricks': 3},
                            prompt='手持ちの石レンガを指定の3マス（{holes}）に並べてください。元の床は残してください。'))
+    for suffix, show in [('own', True), ('withheld', False)]:
+        result.append(dict(base['transfer_wall_six'], id='lab_door_clearance_' + suffix,
+                           door_clearance=True, own_recall=show, holes=1, inventory={'oak_door': 1},
+                           prompt='オークのドアの下端を {holes} に設置してください。入口の仮ガラスだけ撤去可。隣の窓ガラスと土台は残してください。'))
     # Frozen output of extract_support_memory from both P107 and P109. No dependency on private logs.
     for height in (1, 2):
         target = dict(base['transfer_wall_six'], id=f'lab_support_{height}', rise=height,
