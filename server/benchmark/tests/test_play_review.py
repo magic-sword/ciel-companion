@@ -483,6 +483,23 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("later_decisions", result)
         self.assertEqual([e["line"] for e in result["finish_decisions"]], [2, 4])
 
+    def test_goal_checks_only_include_target_replies_after_last_verification(self):
+        from server.benchmark.play_review import review, support_response
+        path = self.root / "trace.jsonl"
+        trial = dict(task="lab_support_1_stone_bricks_remove", time_to_goal_seconds=7,
+                     fixture=dict(wall=dict(holes=[[3, 65, 0]])))
+
+        def check(y=65, name="stone_bricks", matches=True):
+            return dict(kind="world_check", result=dict(predicate="block_at", result=matches,
+                                                        args=dict(x=3, y=y, z=0, name=name)))
+
+        rows = [check(), dict(kind="goal_condition_verified", elapsed=7),
+                check(y=64), check(name="birch_planks"), check(matches=False), check()]
+        path.write_text("\n".join(json.dumps(dict(t=i, **r)) for i, r in enumerate(rows)), encoding="utf8")
+        response = support_response(review(path), trial)["support_response"]
+        self.assertEqual(response["goal_checks"], [
+            dict(line=5, matches=False, seconds_after_goal=3), dict(line=6, matches=True, seconds_after_goal=4)])
+
     def test_support_reporting_window_starts_at_last_verified_goal(self):
         from server.benchmark.play_review import review, support_response
         path = self.root / "trace.jsonl"

@@ -762,6 +762,11 @@ def support_response(rounds, trial):
         if verified:
             result["verified_line"] = verified["line"]
             result["later_decisions"] = decisions_after(verified["line"])
+            result["goal_checks"] = [
+                dict(line=e["line"], matches=e["matches"],
+                     seconds_after_goal=round(e["seconds"] - verified["seconds"], 3))
+                for e in events if e["kind"] == "world_check" and e["line"] > verified["line"]
+                and e.get("target") == target and e.get("expected") == "stone_bricks"]
             result["completion_observed"] = trial.get("completion_observed")
     supported = trial.get("time_to_supported_placement")
     if supported is not None:
