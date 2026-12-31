@@ -354,13 +354,15 @@ def add_play_recovery(live):
     return evidence
 
 
-def first_decision_client(client, trace, prompt, *, greedy=False):
-    """Bind only after prepare. Keep JSON key order, including schema property order."""
-    from types import SimpleNamespace
+def fingerprint(value):
+    """Keep JSON key order, including schema property order."""
+    encoded = json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    return hashlib.sha256(encoded.encode('utf8')).hexdigest()
 
-    def fingerprint(value):
-        encoded = json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
-        return hashlib.sha256(encoded.encode('utf8')).hexdigest()
+
+def first_decision_client(client, trace, prompt, *, greedy=False, recall=None):
+    """Bind only after prepare, before the first decision."""
+    from types import SimpleNamespace
 
     first = True
 
@@ -381,6 +383,8 @@ def first_decision_client(client, trace, prompt, *, greedy=False):
                 parts['prompt'] = fingerprint(prompt)
             parts['without_temperature'] = fingerprint({k: v for k, v in kwargs.items() if k != 'temperature'})
             trace('first_decision_input', sha256=parts, temperature=kwargs.get('temperature'))
+        if recall is not None:
+            recall.record_request(kwargs, trace)
         return await client.chat.completions.create(**kwargs)
 
     return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
@@ -989,7 +993,7 @@ def vertical_boundaries(cells):
     return ''.join(edges)
 
 
-def neighbor_trial_client(base, show, *, column=False, select=None):
+def neighbor_trial_client(base, show, *, column=False, select=None, recall=None):
     """Probe without task coordinates. First-miss trials vary depth, later ones vary visibility."""
     first = column in ('first', 'first_bottom', 'first_boundary')
     if first:
@@ -1046,6 +1050,7 @@ def neighbor_trial_client(base, show, *, column=False, select=None):
                     cells.append(dict(target=[x, level, z], name=r['observed'].get('name', '未確認')))
                 event['vertical_neighbors'] = cells
                 if select is not None:
+                    original = event['summary']
                     memory = await select(p, cells, self.check)
                     if memory:
                         event['summary'] += '\n' + memory.rstrip()
@@ -1069,6 +1074,8 @@ def neighbor_trial_client(base, show, *, column=False, select=None):
                                              + neighbor_note(cells, column=True))
                     else:
                         event['summary'] += neighbor_note(cells, column=column)
+                if select is not None and recall is not None:
+                    recall.bind(event, original, memory)
                 self.observation_count += 1
             return page
 

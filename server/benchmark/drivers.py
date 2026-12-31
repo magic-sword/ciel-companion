@@ -890,6 +890,7 @@ class LoopDriver:
         self.show_neighbors = show_neighbors
         self.probe_column = probe_column
         self.support_select = support_select
+        self.recall_probe = None
         self.existing_recall = existing_recall
         from .play import ActionSummaries
         self.action_summaries = ActionSummaries()
@@ -975,9 +976,11 @@ class LoopDriver:
             from .lab import inventory_order_client
             client_type = inventory_order_client(client_type, self.first_item, self.trace)
         if self.support_select is not None:
+            from .support_recall import RecallProbe
+            self.recall_probe = RecallProbe()
             client_type = neighbor_trial_client(client_type, True if self.existing_recall else 4,
                                                 column=False if self.existing_recall else 'first',
-                                                select=self.support_select)
+                                                select=self.support_select, recall=self.recall_probe)
         elif self.show_neighbors is not None:
             client_type = neighbor_trial_client(client_type, self.show_neighbors, column=self.probe_column)
         if self.explicit_existing:
@@ -1026,13 +1029,13 @@ class LoopDriver:
         elif task.get('sample_skill'):
             self.task = asyncio.create_task(self._reread_trial(task))
         else:
-            if task.get('gate') and task.get('existing_pillars'):
+            if self.recall_probe is not None or (task.get('gate') and task.get('existing_pillars')):
                 import models
                 import world_loop
                 from .lab import first_decision_client
                 client = models.client_for(world_loop.ROLE, models.create_client(world_loop.ROLE))
                 self.loop.client = first_decision_client(client, self.trace, task['prompt'],
-                                                         greedy=task.get('greedy_first', False))
+                                                         greedy=task.get('greedy_first', False), recall=self.recall_probe)
             self.loop.hear(task['prompt'])
             self.task = asyncio.create_task(self._run())
 

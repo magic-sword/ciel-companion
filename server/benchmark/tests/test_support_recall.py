@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from server.benchmark import lab, support_recall
 
@@ -49,16 +49,46 @@ class AutomaticSupportRecall(unittest.IsolatedAsyncioTestCase):
         self.check.assert_awaited_once_with('inventory_at_least', dict(item='spruce_planks', count=4))
         self.assertEqual(evidence['reason'], 'insufficient_stock')
 
+    async def test_request_comparison_removes_only_inserted_note_and_keeps_history(self):
+        async def run(shown, history='private', tail='below', copies=1):
+            probe = support_recall.RecallProbe()
+            trace, backend = Mock(), Mock()
+            backend.chat.completions.create = AsyncMock()
+            create = lab.first_decision_client(backend, trace, 'task', recall=probe).chat.completions.create
+            await create(messages=[dict(role='system', content='system')], response_format={})
+            trace.reset_mock()
+            summary = 'missing' + ('\nprivate' if shown else '') + '\n' + tail
+            probe.bind(dict(action_id=3, summary=summary), 'missing', 'private\n' if shown else None)
+            request = dict(messages=[dict(role='assistant', content=history),
+                                     dict(role='user', content='view ' + summary * copies)], temperature=0.2)
+            before = lab.fingerprint(request)
+            await create(**request)
+            self.assertEqual(lab.fingerprint(backend.chat.completions.create.await_args.kwargs), before)
+            await create(**request)
+            trace.assert_called_once()
+            self.assertNotIn('private', str(trace.call_args))
+            self.assertEqual(trace.call_args.kwargs['shown'], shown)
+            return trace.call_args.kwargs['sha256']
+
+        control, shown = await run(False), await run(True)
+        self.assertEqual(control['request'], shown['without_recall'])
+        self.assertNotEqual(control['request'], shown['request'])
+        for change in (dict(history='other'), dict(tail='other')):
+            self.assertNotEqual(control['request'], (await run(True, **change))['without_recall'])
+        for copies in (0, 2):
+            self.assertNotIn('without_recall', await run(True, copies=copies))
+
     async def test_first_direct_failure_uses_same_checks_with_or_without_display(self):
         results = []
         for show in (True, False):
             select, evidence = support_recall.lookup(self.recording, show=show)
-            miss = dict(kind='action_done', placement=self.miss, summary='missing')
+            miss = dict(kind='action_done', action_id=3, placement=self.miss, summary='missing')
             class Client:
                 async def events(self, *args):
                     return dict(events=[dict(miss, in_skill=1), dict(miss), dict(miss)])
 
-            client = lab.neighbor_trial_client(Client, 4, column='first', select=select)()
+            probe = support_recall.RecallProbe()
+            client = lab.neighbor_trial_client(Client, 4, column='first', select=select, recall=probe)()
             client.check = AsyncMock(side_effect=[(200, dict(observed=c)) for c in self.cells(3)]
                                     + [(200, dict(result=True))])
             skill, first, again = (await client.events(0))['events']
@@ -66,7 +96,10 @@ class AutomaticSupportRecall(unittest.IsolatedAsyncioTestCase):
             self.assertEqual('## play' in first['summary'], show)
             self.assertEqual(first['displayed_y'], [89, 88, 87, 86])
             self.assertEqual(evidence['reason'], 'shown' if show else 'withheld')
-            results.append((client.check.await_args_list, evidence['candidate_sha256']))
+            trace = Mock()
+            probe.record_request(dict(messages=[dict(role='user', content=first['summary'])]), trace)
+            normalized = trace.call_args.kwargs['sha256']['without_recall']
+            results.append((client.check.await_args_list, evidence['candidate_sha256'], normalized))
         self.assertEqual(*results)
 
     async def test_existing_block_requires_verified_same_material_and_free_cell_above(self):

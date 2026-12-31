@@ -3,8 +3,38 @@ import hashlib
 import json
 import re
 
-from .lab import column_note, support_memories
+from .lab import column_note, fingerprint, support_memories
 from .play_review import existing_then_above
+
+
+class RecallProbe:
+    """Compare the request immediately after lookup, without changing any message sent."""
+    def __init__(self):
+        self.pending = None
+
+    def bind(self, event, original, memory):
+        insert = '\n' + memory.rstrip() if memory else ''
+        displayed = event['summary']
+        if not original or not displayed.startswith(original + insert):
+            raise ValueError('Unexpected recall insertion')
+        control = original + displayed[len(original + insert):]
+        self.pending = (event['action_id'], displayed, control)
+
+    def record_request(self, request, trace):
+        if self.pending is None:
+            return
+        action, displayed, control = self.pending
+        self.pending = None
+        messages = request['messages']
+        last = messages[-1]
+        text = last['content']
+        hits = text.count(displayed) if last['role'] == 'user' else 0
+        parts = dict(request=fingerprint(request), history=fingerprint(messages[:-1]))
+        if hits == 1:
+            normalized = dict(last, content=text.replace(displayed, control, 1))
+            parts['observation_without_recall'] = fingerprint(normalized)
+            parts['without_recall'] = fingerprint(dict(request, messages=[*messages[:-1], normalized]))
+        trace('recall_input', action_id=action, shown=displayed != control, matches=hits, sha256=parts)
 
 
 def read_existing(trace):
