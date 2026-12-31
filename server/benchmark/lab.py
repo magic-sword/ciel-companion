@@ -176,21 +176,88 @@ SUPPORT_PLAY = SNAPSHOTS.parent / 'results/smoke-play-blocked-179867358234303630
 SUPPORT_TRACE_SHA = '39a6354aa01e5efc8bf0c479ecc9a9315492a8d03fbf110c786eb9f15d5b74f8'
 
 
-def load_play_recovery(live):
-    """Bind the observed episode to a fresh copy of the original workspace."""
+EARLIER_WORKSHOPS = (
+    ('1798671130741917033', 'spontaneous-workshop-106-few106',
+     '8931b5217f29d47bc6b9698bd304e4f563b972373bda8c9db7345e384ff265b2'),
+    ('1798671467024645431', 'spontaneous-workshop-106-stocked106',
+     'f6787d888e8393c7fcf39f7940dba516a8eaa32811c27ad25465f255dbdcfa01'),
+    ('1798672264652836423', 'spontaneous-workshop-107-stocked107',
+     '7f2680d58b3198e917b30447ba6ff32813b773f295f4ae9a7dd3633bd892a878'),
+)
+
+
+def _workshop(path, name, sha, live=None):
     from .play_review import review
-    manifest = json.loads((SUPPORT_PLAY / 'report.json').read_text(encoding='utf8'))['manifest']
+    manifest = json.loads((path / 'report.json').read_text(encoding='utf8'))['manifest']
     saved = manifest['workspace']['saved']
     if (manifest['mode'] != 'play' or manifest['completion'] != 'complete'
-            or saved['name'] != SUPPORT_SNAPSHOT or saved['game_sha256'] != digest(live)):
+            or saved['name'] != name or (live is not None and saved['game_sha256'] != digest(live))):
         raise ValueError('Play record and trial workspace differ')
-    path = SUPPORT_PLAY / 'trace.jsonl'
-    if hashlib.sha256(path.read_bytes()).hexdigest() != SUPPORT_TRACE_SHA:
-        raise ValueError('Unexpected play trace')
-    events = [e for r in review(path, workshop=True) for e in r['events']]
+    trace = path / 'trace.jsonl'
+    if hashlib.sha256(trace.read_bytes()).hexdigest() != sha:
+        raise ValueError('Play trace changed')
+    events = [e for r in review(trace, workshop=True) for e in r['events']]
+    return events, dict(source=saved['game_sha256'], trace_sha256=sha)
+
+
+def load_play_recovery(live):
+    """Bind the observed episode to a fresh copy of the original workspace."""
+    events, source = _workshop(SUPPORT_PLAY, SUPPORT_SNAPSHOT, SUPPORT_TRACE_SHA, live)
     note, lines = _support_record(events, 'relative')
-    return note, dict(source=saved['game_sha256'], trace_sha256=SUPPORT_TRACE_SHA,
-                      lines=lines, note_sha256=hashlib.sha256(note.encode()).hexdigest())
+    return note, dict(source, lines=lines, note_sha256=hashlib.sha256(note.encode()).hexdigest())
+
+
+def support_examples(events):
+    """Extract only verified repairs. Never join line numbers across recordings."""
+    from .play_review import support_recoveries
+    placements = {e['line']: e for e in events if e['kind'] == 'placement'}
+    for hit in support_recoveries(events):
+        miss, support, retry = (placements[n] for n in hit['lines'])
+        if (any(e.get('in_skill') is not None or e.get('before') != 'air' for e in (miss, support, retry))
+                or miss.get('after') != 'air'
+                or any(not e.get('item') or e.get('after') != e['item'] for e in (support, retry))):
+            continue
+        note = support_memories(miss['item'], support['item'])['relative']
+        yield dict(item=miss['item'], support=support['item'], lines=hit['lines'],
+                   note_sha256=hashlib.sha256(note.encode()).hexdigest())
+
+
+async def match_support(examples, placement, check):
+    if (placement.get('status') != 'not_placed' or placement.get('reason') != 'no_support'
+            or placement.get('before') != 'air' or placement.get('after') != 'air'
+            or not placement.get('item')):
+        return None
+    # Prefer the same block, breaking ties by most recent observed repair.
+    ranked = sorted(reversed(examples), key=lambda e: e['item'] != placement['item'])
+    checked = set()
+    for example in ranked:
+        item = example['support']
+        if item in checked:
+            continue
+        checked.add(item)
+        args = dict(item=item, count=1 + int(item == placement['item']))
+        status, result = await check('inventory_at_least', args)
+        if status != 200 or type(result.get('result')) is not bool:
+            raise RuntimeError('Cannot verify support inventory')
+        if result['result']:
+            return example
+
+
+def load_support_search(live):
+    recordings = [_workshop(SUPPORT_PLAY.parent / ('smoke-play-blocked-' + run), name, sha)
+                  for run, name, sha in EARLIER_WORKSHOPS]
+    recordings.append(_workshop(SUPPORT_PLAY, SUPPORT_SNAPSHOT, SUPPORT_TRACE_SHA, live))
+    examples = [dict(hit, trace_sha256=source['trace_sha256'])
+                for events, source in recordings for hit in support_examples(events)]
+    evidence = dict(recordings=[source for _, source in recordings], examples=examples)
+
+    async def lookup(placement, check):
+        match = await match_support(examples, placement, check)
+        if match is not None:
+            evidence['selected'] = match
+            return support_memories(match['item'], match['support'])['relative']
+
+    return lookup, evidence
 
 
 def add_play_recovery(live):
@@ -212,9 +279,12 @@ def recovery_trial_client(base, note):
                 if (not self.pending or event.get('kind') != 'action_done' or event.get('in_skill') is not None
                         or placement.get('status') != 'not_placed' or placement.get('reason') != 'no_support'):
                     continue
+                memory = await note(placement, self.check) if callable(note) else note
+                if not memory:
+                    continue
                 if not event.get('summary'):
                     raise RuntimeError('Missing placement summary for recall')
-                event['summary'] += '\n' + note.rstrip()
+                event['summary'] += '\n' + memory.rstrip()
                 event['play_recovery_shown'] = True
                 self.pending = False
             return page
@@ -430,6 +500,10 @@ def study_tasks(tasks):
         result.append(dict(target, id=target['id'] + '_saved', play_recovery='off'))
         result.append(dict(target, id=target['id'] + '_recovery', play_recovery='initial'))
         result.append(dict(target, id=target['id'] + '_recall', play_recovery='trigger'))
+        result.append(dict(target, id=target['id'] + '_search', play_recovery='search'))
+        alternate = dict(target, inventory={'stone_bricks': 1, 'birch_planks': height})
+        for suffix, mode in [('birch', 'off'), ('birch_search', 'search')]:
+            result.append(dict(alternate, id=target['id'] + '_' + suffix, play_recovery=mode))
         # P109 direct placements, lines 42/50/64 and 72/83/94.
         for label, lower, upper in [('wood', 'oak_planks', 'oak_stairs'), ('glass', 'glass', 'oak_planks')]:
             result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=stack_memory(lower, upper)))

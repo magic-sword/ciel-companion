@@ -83,6 +83,43 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(first['events'][2]['play_recovery_shown'])
             self.assertFalse(any('play_recovery_shown' in e for e in (await client.events(4))['events']))
 
+    async def test_search_verified_supports_and_check_current_stock(self):
+        from server.benchmark.lab import match_support, support_examples
+
+        def example(line, item, support):
+            def event(offset, block, y):
+                return dict(kind='placement', arena=1, line=line + offset, status='placed',
+                            before='air', after=block, item=block, target=[1, y, 1])
+            miss = dict(event(0, item, 3), status='not_placed', reason='no_support', after='air')
+            return [miss, event(1, support, 2), event(2, item, 3)]
+
+        events = example(1, 'glass', 'glass') + example(4, 'oak_stairs', 'oak_planks')
+        examples = list(support_examples(events))
+        self.assertEqual(len(examples), 2)
+        for change in [dict(after='air'), dict(in_skill=1), dict(arena=2), dict(before='stone')]:
+            bad = [events[0], dict(events[1], **change), events[2]]
+            self.assertFalse(list(support_examples(bad)))
+        calls = []
+        stock = {'glass': 2, 'oak_planks': 1}
+
+        async def check(predicate, args):
+            self.assertEqual(predicate, 'inventory_at_least')
+            calls.append(args)
+            return 200, dict(result=stock.get(args['item'], 0) >= args['count'])
+
+        for miss in [dict(events[0], reason='occupied_station'), dict(events[0], after='stone')]:
+            self.assertIsNone(await match_support(examples, miss, check))
+        self.assertIsNone(await match_support([], events[0], check))
+        self.assertFalse(calls)
+        self.assertEqual(await match_support(examples, events[0], check), examples[0])
+        self.assertEqual(calls, [dict(item='glass', count=2)])
+        stock['glass'] = 1
+        self.assertEqual(await match_support(examples, events[0], check), examples[1])
+        stock.clear()
+        calls.clear()
+        self.assertIsNone(await match_support(examples * 2, events[0], check))
+        self.assertEqual(len(calls), 2)
+
     def test_play_recovery_preserves_original_and_rejects_mismatched_sources(self):
         import hashlib
         import json
@@ -93,7 +130,7 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         from server.benchmark.play import digest, place_workspace
         tasks = {t['id']: t for t in load_tasks()}
         args = SimpleNamespace(mode='loop', workspace=lab.SUPPORT_SNAPSHOT, workspace_scope='game', save_workspace=None)
-        for name, enabled in [('saved', 'off'), ('recovery', 'initial'), ('recall', 'trigger')]:
+        for name, enabled in [('saved', 'off'), ('recovery', 'initial'), ('recall', 'trigger'), ('search', 'search')]:
             task = tasks['lab_support_1_' + name]
             self.assertEqual(task, dict(tasks['lab_support_1'], id=task['id'], play_recovery=enabled))
             validate_lab(args, [task])

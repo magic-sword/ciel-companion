@@ -24,7 +24,7 @@ from .navigation import evaluate_navigation, validate_navigation, task_items, pr
 from .distractors import configuration as distractor_configuration
 from .mindcraft_tasks import expand as expand_mindcraft, progress as inventory_progress
 from . import play_variants
-from .lab import validate_lab, study_tasks, describe_beam_copy, add_play_recovery, load_play_recovery
+from .lab import validate_lab, study_tasks, describe_beam_copy, add_play_recovery, load_play_recovery, load_support_search
 from .farm import validate as validate_farm
 from .house import validate as validate_house
 from .play import LIVE, ACTION_SETS, ITEM_ACTION_SETS, place_workspace, run_play, save_workspace
@@ -555,6 +555,8 @@ async def run(args, *, clock=time.monotonic):
                                 study_edit=edit)
                             if task.get('play_recovery') == 'trigger':
                                 recall_note, result['recovery_source'] = load_play_recovery(LIVE)
+                            elif task.get('play_recovery') == 'search':
+                                recall_note, result['recovery_source'] = load_support_search(LIVE)
                         async with asyncio.timeout(min(args.setup_seconds,available)):
                             fixture = await asyncio.to_thread(world.reset, task, seed)
                             trial_task = bind_fixture(task, fixture)
