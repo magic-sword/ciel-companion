@@ -120,6 +120,40 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await match_support(examples * 2, events[0], check))
         self.assertEqual(len(calls), 2)
 
+    async def test_search_skips_unavailable_material_then_recalls_once(self):
+        from unittest.mock import patch
+        from server.benchmark import lab
+
+        def placement(item, y, line):
+            return dict(kind='placement', arena=1, line=line, status='placed',
+                        before='air', after=item, item=item, target=[1, y, 1])
+
+        failure = dict(placement('stairs', 2, 1), status='not_placed', reason='no_support', after='air')
+        events = [failure, placement('planks', 1, 2), placement('stairs', 2, 3)]
+        with patch.object(lab, '_workshop', return_value=(events, dict(trace_sha256='test'))):
+            lookup, evidence = lab.load_support_search(None)
+        self.assertNotIn('selected', evidence)
+
+        class Client:
+            checks = 0
+
+            async def check(self, predicate, args):
+                self.checks += 1
+                return 200, dict(result=self.checks == 2)
+
+            async def events(self, after, wait_ms):
+                return dict(events=[dict(kind='action_done', placement=failure, summary='failed')])
+
+        client = lab.recovery_trial_client(Client, lookup)()
+        self.assertEqual((await client.events(0))['events'][0]['summary'], 'failed')
+        self.assertNotIn('selected', evidence)
+        recalled = (await client.events(1))['events'][0]
+        self.assertTrue(recalled['play_recovery_shown'])
+        self.assertIn(lab.support_memories('stairs', 'planks')['relative'].strip(), recalled['summary'])
+        self.assertEqual(evidence['selected']['lines'], [1, 2, 3])
+        self.assertEqual((await client.events(2))['events'][0]['summary'], 'failed')
+        self.assertEqual(client.checks, 2)
+
     def test_play_recovery_preserves_original_and_rejects_mismatched_sources(self):
         import hashlib
         import json
