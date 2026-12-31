@@ -439,6 +439,12 @@ class ReviewTests(unittest.TestCase):
         events.append(dict(miss, line=20, item="oak_planks", target=[3, 65, 0]))
         self.assertTrue(response()["next_below"])
         self.assertTrue(response()["next_planks"])
+        events[-1]["item"] = "birch_planks"
+        self.assertTrue(response()["next_planks"])
+        self.assertEqual(response()["next_item"], "birch_planks")
+        events[-1]["item"] = "stone_bricks"
+        self.assertFalse(response()["next_planks"])
+        events[-1]["item"] = "oak_planks"
         self.assertEqual(response()["next_status"], "not_placed")
         self.assertNotIn("retry_line", response())
         events.extend([dict(miss, line=25, item="oak_planks"), dict(miss, line=30)])

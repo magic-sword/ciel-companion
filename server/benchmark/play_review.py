@@ -741,7 +741,8 @@ def support_response(rounds, trial):
         if failed + 1 < len(reports):
             step = reports[failed + 1]
             result.update(next_line=step["line"], next_below=step.get("target") == below,
-                          next_planks=step.get("item") == "oak_planks", next_status=step.get("status"))
+                          next_item=step.get("item"), next_planks=(step.get("item") or "").endswith("_planks"),
+                          next_status=step.get("status"))
     return {"support_response": result}
 
 
