@@ -357,12 +357,26 @@ function obstruction(p, brief = false) {
   if (p.reason === 'no_support') return brief ? '支え不足' : '隣接する6面に支えがない';
 }
 
-export function placementSummary(p) {
+function placementState(p) {
   const state = { placed: '設置確認', already_present: '設置済み', not_placed: '未設置', unknown: '未確認' };
-  const at = p.target ? '(' + p.target.join(', ') + ')' : '座標不明';
   const detail = obstruction(p);
-  return p.item + ' ' + at + ' ' + state[p.status] + '（' + (p.before ?? '不明') + ' → ' +
+  return state[p.status] + '（' + (p.before ?? '不明') + ' → ' +
     (p.after ?? '不明') + '）' + (detail ? '。' + detail : '');
+}
+
+export function placementSummary(p) {
+  const at = p.target ? '(' + p.target.join(', ') + ')' : '座標不明';
+  return p.item + ' ' + at + ' ' + placementState(p);
+}
+
+// Only the trail already prints the action arguments. Preserve any extra diagnostic.
+export function placementTrail(action, args, { placement: p, output, ok }) {
+  if (action === 'placeBlockAt' && ok === true && p.status === 'placed' && Array.isArray(p.target) &&
+      p.target.length === 3 && args.length === 4 && args[0] === p.item && p.target.every((v, i) => v === args[i + 1]) &&
+      typeof output === 'string' && output.trim() === `Action output:\nPlaced ${p.item} at (${p.target.join(', ')}).`) {
+    return placementState(p);
+  }
+  return placementSummary(p) + ' ' + (output ?? '');
 }
 
 // Summarize attempts inside one script, independently of its return value and short trail.

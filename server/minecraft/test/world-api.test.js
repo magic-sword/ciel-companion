@@ -15,7 +15,7 @@ import { awaitSmeltOutput, smeltShortage } from '../src/world/smelting.js';
 import { allowedCommands, worldDocs } from '../src/world/docs.js';
 import { craftReport, craftSummary, itemCraft, materialEvidence } from '../src/world/crafting.js';
 import { closeActionWindow } from '../src/mindcraft/runtime.js';
-import { beginPlacement, placementReport, placementSummary, placementObstacle, reviewPlacements } from '../src/world/placement.js';
+import { beginPlacement, placementReport, placementSummary, placementTrail, placementObstacle, reviewPlacements } from '../src/world/placement.js';
 import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../src/world/collection.js';
 import { EventLog } from '../src/world/events.js';
 import { worldId } from '../src/world-id.js';
@@ -820,6 +820,26 @@ test('blocked craft retains its evidence for a direct request, replay and skill'
     assert.match(done.trail[0].output, /birch_planks/);
     assert.doesNotMatch(done.trail[0].output, /oak_planks/);
   } finally { w.close(); }
+});
+
+test('skill trail drops only a redundant confirmed placement echo', () => {
+  const args = ['stone_bricks', 3, 65, -2];
+  const placement = { item: args[0], target: args.slice(1), status: 'placed', before: 'air', after: args[0] };
+  const output = 'Action output:\nPlaced stone_bricks at (3, 65, -2).\n';
+  const result = { ok: true, placement, output };
+  assert.equal(placementTrail('placeBlockAt', args, result), '設置確認（air → stone_bricks）');
+  assert.equal(result.output, output);
+  assert.equal(placementSummary(placement), 'stone_bricks (3, 65, -2) 設置確認（air → stone_bricks）');
+  for (const [action, inputs, out] of [
+    ['placeHere', [args[0]], result],
+    ['placeBlockAt', ['glass', ...placement.target], result],
+    ['placeBlockAt', [args[0], 3, 65, 2], result],
+    ['placeBlockAt', args, { ...result, ok: false }],
+    ['placeBlockAt', args, { ...result, output: output + 'Warning' }],
+    ['placeBlockAt', args, { ...result, placement: { ...placement, status: 'not_placed', after: 'air' } }],
+  ]) {
+    assert.equal(placementTrail(action, inputs, out), placementSummary(out.placement) + ' ' + out.output);
+  }
 });
 
 test('missing supplies require a matching placement diagnostic and an unchanged cell', () => {

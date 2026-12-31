@@ -10,7 +10,7 @@ import { describeDrops } from './drops.js';
 import { describeMaterials, describeFurnace } from './materials.js';
 import { heldRecipeText } from './recipe-query.js';
 import { craftSummary } from './crafting.js';
-import { placementSummary, reviewPlacements } from './placement.js';
+import { placementSummary, placementTrail, reviewPlacements } from './placement.js';
 import { actionSummary, collectionSummary, inventoryDelta } from './collection.js';
 import { PickupProbe } from './pickup-probe.js';
 import { EventLog } from './events.js';
@@ -276,7 +276,7 @@ export function createWorldApi(deps) {
     const placements = [];
     const note = (action, args, out) => {
       if (out.placement) placements.push(out.placement);
-      const output = out.placement ? placementSummary(out.placement) + ' ' + (out.output ?? '')
+      const output = out.placement ? placementTrail(action, args, out)
         : out.craft?.materials ? craftSummary(out) : out.output;
       trail.push({ action, args, ...out, ...(typeof output === 'string' ? { output: output.replace(/^Action output:\n/, '').trim().slice(0, 240) } : {}) });
       if (trail.length > 12) trail.shift();
