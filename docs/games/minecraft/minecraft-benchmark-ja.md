@@ -548,6 +548,8 @@ Pop-Location
 
 `play_review` の loop 出力で `after_goal` は最終達成時刻と一致する最後の確認から実行記録の末尾までを対象とする。未達、記録なし、時刻不一致では出力しない。`report_grace` は設定値、`recorded_seconds` はポーリングを含む記録上の長さ。`completion_observed` は評価器の値で、達成直前の終了も含み得る。達成後の判断は `decisions` で確かめる。確認は条件名と引数が一致する応答を次の判断までに対応づけ、応答後の記録秒数、次の推論要求（発生時刻基準）と次の判断を分ける。未観測は失敗扱いしない。`calls` は呼び出し、`actions` は達成後に受け付けた直接操作のID別の開始・完了通知を示す。`after_goal_counts` は実行単位の集計で、窓の数と各イベント数を分ける。
 
+`support_response.later_decisions` の座標指定の設置では、材料・観測できた所持数と、同じ座標・材料で空気から設置に成功した直近の行（prior_placement_line）を記録する。直接操作で番号を照合できるときは prior_summary_visible にその結果が判断に届いたかを示す。未記録は不明。設置後に壊れた場合もあるため、過去の成功だけで現在の状態を判定しない。`after_goal.decisions` の同じ行で、判断から次の判断または記録末尾までに受理された直接操作が1件で、同じ操作番号の完了と座標・品の一致を確認できたとき、placement_action_id と placement_status で結果を追える。達成以前に受理された操作の遅い通知は除く。
+
 `play_review` の `support_response.placement_choices` は目標マスで最初に支え不足となった後、最後に達成を確認する前まで（未達なら末尾まで）の直接設置の判断を行番号・材料名・判断時の所持数で示す。所持情報がないときは `null`。設置結果を伴わない選択も含むため、次の設置結果を示す `next_item` や、達成確認後の `later_decisions` と分けて扱う。
 
 `lab_support_1_birch_spare_transfer` は1段でシラカバの板材2枚を渡す。表示順を制御する `lab_support_1_stock_1_stone_bricks` は1段、板材1枚、石レンガを先頭にする。板材2枚は `stock_2`、板材を先頭にするには末尾を `birch_planks` に変更する。どれも異素材の経験を提示する条件。両素材だけを持つ間に観測の列挙順を変え、実物と個数は変えない。`inventory_order` に元の順・表示順・手に持つ物を記録する。
