@@ -1,7 +1,7 @@
 // Mindcraft owns the body. This adapter translates CIEL's ownership/result contract.
 import { join } from 'node:path';
 import { Vec3 } from 'vec3';
-import { beginPlacement, placementReport, placementObstacle, PlacedBlocks, protectBuildingRoutes } from '../world/placement.js';
+import { doorToggle, beginPlacement, placementReport, placementObstacle, PlacedBlocks, protectBuildingRoutes } from '../world/placement.js';
 import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
 import { awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
@@ -425,6 +425,7 @@ export class MindcraftRunner extends BodyCommands {
     if (converted) c.craft = converted.craft;
     const before = (c.collection || c.craft || c.smelt || c.breakAt || c.destination) && bot?.inventory ? inventory(bot) : null;
     const reserved = c.collection && this.placedBlocks?.reserve(c.collection[0]);
+    const toggle = c.useAt && doorToggle(bot, c.useAt);
     const previousWindow = bot?.currentWindow;
     let output, openedWindow;
     try {
@@ -435,6 +436,7 @@ export class MindcraftRunner extends BodyCommands {
         openedWindow = await closeActionWindow(bot, previousWindow, c);
     }
     const note = { output: typeof output === 'string' ? output.slice(0, 4000) : output ?? '' };
+    if (toggle && bot === this.bot) note.door_sync = await toggle(c.token.signal);
     if (c.destination && bot === this.bot && bot?.inventory) {
       const sync = await awaitArrivalPickup(bot, before, c.destination, c.token.signal);
       if (sync) note.arrival_sync = sync;

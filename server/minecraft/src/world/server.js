@@ -59,6 +59,7 @@ export class WorldSession {
       const result = { ok: Boolean(rest.ok), ...(rest.reason ? { reason: rest.reason } : {}), ...(rest.detail ? { detail: rest.detail } : {}),
         ...(rest.note?.output !== undefined ? { output: rest.note.output } : {}) };
       if (result.ok && rest.note?.arrival_sync) result.arrival_sync = rest.note.arrival_sync;
+      if (result.ok && rest.note?.door_sync) result.door_sync = rest.note.door_sync;
       if (result.ok && rest.note?.break_drop_sync) result.break_drop_sync = rest.note.break_drop_sync;
       if (result.ok && rest.note?.break_sync) result.break_sync = rest.note.break_sync;
       if (result.ok && rest.note?.smelt_sync) result.smelt_sync = rest.note.smelt_sync;
@@ -137,6 +138,7 @@ export function commandText(body, allowed) {
     useOnDrop: name === '!useOn' && ['item', 'dropped_item'].includes(String(parsed.args[1]).toLowerCase()),
     destination: name === '!goToCoordinates' ? parsed.args.slice(0, 3) : null,
     breakAt: name === '!breakBlockAt' ? parsed.args : null,
+    useAt: name === '!useBlockAt' ? parsed.args : null,
     digDown: name === '!digDown' ? parsed.args[0] : null,
     checkShaft: name === '!goToSurface' && allowed.some(c => c.name === '!goToCoordinates'),
     craftItems: items ? parsed.args : null,
@@ -207,7 +209,7 @@ export function createWorldApi(deps) {
     s.probe?.beforeAction(cmd.name, id);
     if (inSkill) s.skillActs.set(id, inSkill);
     const done = runner.start({ type: 'do', id, skill: 'command', args: { text: cmd.text }, inSkill,
-      collection: cmd.collection, breakAt: cmd.breakAt, destination: cmd.destination, useOnDrop: cmd.useOnDrop,
+      collection: cmd.collection, breakAt: cmd.breakAt, useAt: cmd.useAt, destination: cmd.destination, useOnDrop: cmd.useOnDrop,
       placement: cmd.placement, craft: cmd.craft,
       craftItems: cmd.craftItems, smelt: cmd.smelt, digDown: cmd.digDown, checkShaft: cmd.checkShaft, scope: s.bodyScope });
     if (inSkill) {

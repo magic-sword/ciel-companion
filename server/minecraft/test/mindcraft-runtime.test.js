@@ -4,7 +4,7 @@ import { ActionScope } from '../src/mindcraft/action-scope.js';
 import { MindcraftRunner, blockedActions, nativeExit } from '../src/mindcraft/runtime.js';
 import { EventEmitter } from 'node:events';
 import pf from 'mineflayer-pathfinder';
-import { PlacedBlocks, protectBuildingRoutes, placementReport, placementSummary } from '../src/world/placement.js';
+import { doorToggle, PlacedBlocks, protectBuildingRoutes, placementReport, placementSummary } from '../src/world/placement.js';
 import { collectionSummary } from '../src/world/collection.js';
 import { Vec3 } from 'vec3';
 import { parseCommand } from '../src/protocol.js';
@@ -160,6 +160,33 @@ test('fast script actions are spaced and a stopped command never reaches Mindcra
   next.token.cancelled = true;
   await assert.rejects(pending, /stopped/);
   assert.equal(starts.length, 7);
+});
+
+test('a door click waits for both halves and cleans up even on cancellation', async () => {
+  const open = [false, false];
+  const bot = Object.assign(new EventEmitter(), {
+    blockAt: p => p.y < 64 ? { name: 'stone' } : {
+      name: 'oak_door', getProperties: () => ({ half: p.y === 65 ? 'upper' : 'lower', open: open[p.y - 64] })
+    }
+  });
+  assert.equal(doorToggle(bot, [0, 63, 0]), undefined);
+  const control = new AbortController();
+  const toggle = doorToggle(bot, [0, 65, 0]);
+  open[1] = true;
+  const result = toggle(control.signal);
+  bot.emit('blockUpdate');
+  assert.equal(bot.listenerCount('blockUpdate'), 1);
+  open[0] = true;
+  bot.emit('blockUpdate');
+  assert.equal((await result).reason, 'confirmed');
+  assert.equal((await doorToggle(bot, [0, 64, 0])(control.signal, 1)).reason, 'timeout');
+  const close = doorToggle(bot, [0, 64, 0]);
+  open.fill(false);
+  assert.equal((await close(control.signal)).reason, 'confirmed');
+  const pending = doorToggle(bot, [0, 64, 0])(control.signal);
+  control.abort();
+  assert.equal((await pending).reason, 'cancelled');
+  assert.deepEqual(bot.eventNames(), []);
 });
 
 test('coordinate navigation can pass open doors but cannot mine either half', async () => {

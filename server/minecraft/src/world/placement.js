@@ -159,6 +159,38 @@ function blockAt(bot, target) {
   catch { return null; }
 }
 
+// A right click returns before both door block states necessarily reach the client.
+export function doorToggle(bot, coords) {
+  const target = coords.map(Math.floor);
+  const door = blockAt(bot, target);
+  if (!isDoor(door?.name)) return;
+  const { half, open } = door.getProperties();
+  if (half === 'upper') target[1]--;
+  const upper = [target[0], target[1] + 1, target[2]];
+  const changed = () => [target, upper].every(pos => {
+    const block = blockAt(bot, pos);
+    return block?.name === door.name && block.getProperties().open === !open;
+  });
+  return (signal, limitMs = 350) => new Promise(resolve => {
+    const started = Date.now();
+    const finish = reason => {
+      clearTimeout(timer);
+      bot.off('blockUpdate', update);
+      bot.off('end', cancel);
+      signal.removeEventListener('abort', cancel);
+      resolve({ reason, ms: Date.now() - started });
+    };
+    const update = () => { if (changed()) finish('confirmed'); };
+    const cancel = () => finish('cancelled');
+    const timer = setTimeout(() => finish('timeout'), limitMs);
+    if (signal.aborted) return cancel();
+    bot.on('blockUpdate', update);
+    bot.once('end', cancel);
+    signal.addEventListener('abort', cancel, { once: true });
+    update();
+  });
+}
+
 export function beginPlacement(bot, [item, ...coords]) {
   const pos = bot?.entity?.position;
   const xyz = coords.length ? coords : [pos?.x, pos?.y, pos?.z];
