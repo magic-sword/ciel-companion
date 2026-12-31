@@ -348,6 +348,30 @@ class PlayTasks(unittest.IsolatedAsyncioTestCase):
             del self.blocks[layout['original'][-1]]
             self.assertFalse(achieved(task, initial, self.world.snapshot(task_items(task))))
 
+    def test_support_transfer_changes_only_memory_per_height_and_layout(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        for rise in (1, 2):
+            task = tasks[f'lab_support_{rise}']
+            for suffix in ('order', 'relative'):
+                other = tasks[task['id'] + '_' + suffix]
+                note = other['study_knowledge']
+                self.assertEqual(other, dict(task, id=other['id'], study_knowledge=note))
+                self.assertNotIn('stone_bricks', note)
+                self.assertEqual('真下' in note, suffix == 'relative')
+            for seed, (x, z) in [(7321, (3, 0)), (7322, (0, 3))]:
+                self.blocks.clear()
+                fixture = self.world.reset(dict(task, id='test'), seed)
+                self.assertEqual(fixture['wall']['holes'], [(x, 64 + rise, z)])
+                initial = self.world.snapshot(task_items(task))
+                self.assertFalse(achieved(task, initial, initial))
+                for y in range(64, 64 + rise):
+                    self.blocks[x, y, z] = 'minecraft:oak_planks'
+                self.assertFalse(achieved(task, initial, self.world.snapshot(task_items(task))))
+                self.blocks[x, 64 + rise, z] = 'minecraft:stone_bricks'
+                self.assertTrue(achieved(task, initial, self.world.snapshot(task_items(task))))
+                del self.blocks[x, 63, z]
+                self.assertFalse(achieved(task, initial, self.world.snapshot(task_items(task))))
+
     def test_dense_row_observation_pair_uses_identical_floor_and_targets(self):
         tasks = {t['id']: t for t in load_tasks()}
         task = tasks['lab_row_materials']

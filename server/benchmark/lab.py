@@ -141,6 +141,28 @@ def furnace_view_tasks():
             yield dict(heat_task, id='lab_heat_' + layout + suffix, diagnostics=views[suffix])
 
 
+def support_memory(target, support, *, relative):
+    """A past observation, not a rule about how the current task should be solved."""
+    if not all(re.fullmatch(r'[a-z0-9_]{1,64}', item) for item in (target, support)):
+        raise ValueError('Unexpected block name')
+    relation = 'その真下に' if relative else 'その後に'
+    return (f'## play\n- [fact] {target} は支え不足で置けなかった。'
+            f'{relation} {support} を置き、元の位置に {target} を置けた。\n')
+
+
+def extract_support_memory(events, *, relative):
+    from .play_review import support_recoveries
+    hits = support_recoveries(events)
+    if len(hits) != 1:
+        raise ValueError('Expected one support recovery')
+    by_line = {e['line']: e for e in events}
+    miss, support, retry = [by_line[n] for n in hits[0]['lines']]
+    if (any(e.get('in_skill') is not None for e in (miss, support, retry))
+            or any(not e.get('item') or e.get('after') != e['item'] for e in (support, retry))):
+        raise ValueError('Expected direct, verified placements')
+    return support_memory(miss['item'], support['item'], relative=relative)
+
+
 def study_tasks(tasks):
     base = {task['id']: task for task in tasks}
     meadow = dict(base['play_meadow'], id='lab_meadow')
@@ -334,6 +356,15 @@ def study_tasks(tasks):
         result.append(dict(base['transfer_wall_six'], id='lab_row_' + mode.replace('-', '_'),
                            dense_row=True, diagnostics=mode, holes=3, inventory={'stone_bricks': 3},
                            prompt='手持ちの石レンガを指定の3マス（{holes}）に並べてください。元の床は残してください。'))
+    # Frozen output of extract_support_memory from both P107 and P109. No dependency on private logs.
+    for height in (1, 2):
+        target = dict(base['transfer_wall_six'], id=f'lab_support_{height}', rise=height,
+                      holes=1, inventory={'stone_bricks': 1, 'oak_planks': height},
+                      prompt='石レンガを指定の位置 {holes} に1個置いてください。石レンガの土台は残してください。')
+        result.append(target)
+        for label in ('order', 'relative'):
+            note = support_memory('oak_stairs', 'oak_planks', relative=label == 'relative')
+            result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=note))
     gate = dict(base['transfer_wall_six'], gate=True, holes=7, inventory={'stone_bricks': 7})
     for suffix, geometry in [('', '柱の下端を{feet}として、左右に高さ2の柱を立て、その上に幅3の梁を渡し'),
                              ('_listed', '指定の7マス（{holes}）に設置し')]:

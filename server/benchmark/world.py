@@ -183,6 +183,9 @@ class World:
                 self.wall = dict(original=[(x, 63, z) for x in range(-2, 2) for z in range(-2, 2)],
                                  holes=[(x, 64, 3) if seed % 2 else (3, 64, x) for x in (1, 2, 3)],
                                  passage=[])
+            elif task.get('rise'):
+                x, z = (3, 0) if seed % 2 else (0, 3)
+                self.wall = dict(original=[(x, 63, z)], holes=[(x, 64 + task['rise'], z)], passage=[])
             elif task.get('gate'):
                 self.wall = gate_layout(seed, existing_pillars=task.get('existing_pillars', False),
                                         height=task.get('pillar_height', 2))
