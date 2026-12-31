@@ -517,7 +517,10 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(probes(), [])
         hit.update(neighbors_shown=False, vertical_neighbors=cells)
         self.assertEqual(probes(), [dict(line=2, shown=False, cells=cells, summary_visible=True,
-                                         next_choice=dict(line=3, choice="placeBlockAt", target=[2, 65, 0]))])
+                                         next_choice=dict(line=3, choice="placeBlockAt", target=[2, 65, 0],
+                                                          placement_item="oak_planks"))])
+        rows[-1]["do"] = dict(kind="act", action="stats")
+        self.assertEqual(probes()[0]["next_choice"], dict(line=3, choice="stats"))
 
     def test_support_choices_include_unreported_attempts_before_verified_goal(self):
         from server.benchmark.play_review import review, support_response

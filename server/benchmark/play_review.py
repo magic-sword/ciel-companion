@@ -871,7 +871,8 @@ def support_response(rounds, trial):
             probe.update({k: report[k] for k in ("visible_depth", "displayed_y", "boundary_shown") if k in report})
             choice = next((e for e in events if e["kind"] == "decision" and e["line"] > report["line"]), None)
             if choice:
-                probe["next_choice"] = {k: choice[k] for k in ("line", "choice", "target") if k in choice}
+                probe["next_choice"] = {k: choice[k] for k in ("line", "choice", "target", "placement_item")
+                                        if k in choice}
                 if "action_summaries" in choice and type(report.get("action_id")) is int:
                     probe["summary_visible"] = report["action_id"] in choice["action_summaries"]
             result["column_observations"].append(probe)
