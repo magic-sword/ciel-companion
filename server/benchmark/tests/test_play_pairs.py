@@ -128,6 +128,16 @@ class PairedStudy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Mismatched limits'):
             audit(*roots, repeats=[again])
 
+    def test_wall_log_comparisons_are_distinct_from_ordinary_runs(self):
+        from server.benchmark.wall_memo import audit
+        roots, _, _, _ = self.wall_reports()
+        root = roots[-1][0]
+        report = json.loads((root / 'report.json').read_text())
+        report['manifest']['wall_log_probe'] = True
+        self.save(root, report)
+        with self.assertRaisesRegex(ValueError, 'Incompatible'):
+            audit(*roots)
+
     def test_wall_inference_columns_do_not_count_next_request_or_blend_incomplete_waits(self):
         from server.benchmark.wall_memo import inference_columns
         timing = dict(dispatch=-0.2, first_content=2.2, decision=3.1, cutoff=5.1,

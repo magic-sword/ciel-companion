@@ -28,9 +28,11 @@ def events(trace):
 
 
 def condition(manifest):
-    return {key: manifest[key] for key in (
+    settings = {key: manifest[key] for key in (
         'git_commit', 'git_dirty', 'source_sha256', 'suite_sha256', 'backend',
         'model_id', 'inference_server', 'minecraft_version', 'actions', 'body_blocked_actions')}
+    settings['wall_log_probe'] = manifest.get('wall_log_probe', False)
+    return settings
 
 
 def counts(trace):
