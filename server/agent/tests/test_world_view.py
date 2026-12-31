@@ -87,15 +87,24 @@ class WorldViewTests(unittest.TestCase):
 class HeartbeatTests(unittest.IsolatedAsyncioTestCase):
     async def test_heartbeat_resends_until_stopped(self):
         sent = []
-        view = world_view.WorldView(sent.append)
+        repeated = asyncio.Event()
+
+        def record(message):
+            sent.append(message)
+            if len(sent) >= 2:
+                repeated.set()
+
+        view = world_view.WorldView(record)
         with patch.object(world_view, 'HEARTBEAT', 0.01):
             view.start()
-            await asyncio.sleep(0.05)
-            view.stop()
-        n = len(sent)
-        self.assertGreaterEqual(n, 2)
-        await asyncio.sleep(0.03)
-        self.assertEqual(len(sent), n)
+            try:
+                await asyncio.wait_for(repeated.wait(), timeout=2)
+            finally:
+                view.stop()
+            n = len(sent)
+            self.assertGreaterEqual(n, 2)
+            await asyncio.sleep(0.03)
+            self.assertEqual(len(sent), n)
 
 
 class WorldVoiceViewTests(unittest.IsolatedAsyncioTestCase):
