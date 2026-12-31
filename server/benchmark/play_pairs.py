@@ -58,7 +58,7 @@ def arm(roots, expected, workspace, *, scope='game'):
     for root in roots:
         report = read(root / 'report.json')
         m = report['manifest']
-        if (condition(m) != expected or m['mode'] != 'loop' or m['policy'] != 'practical-v1'
+        if (m.get('support_recall') or condition(m) != expected or m['mode'] != 'loop' or m['policy'] != 'practical-v1'
                 or m['completion'] != 'complete' or m['workspace'] !=
                 {'name': workspace, 'scope': scope, 'learn': False}):
             raise ValueError(f'Incompatible or incomplete run: {root}')

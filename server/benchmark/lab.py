@@ -607,6 +607,7 @@ def study_tasks(tasks):
         target = dict(base['transfer_wall_six'], id=f'lab_support_{height}', rise=height,
                       holes=1, inventory={'stone_bricks': 1, 'oak_planks': height},
                       prompt='石レンガを指定の位置 {holes} に1個置いてください。石レンガの土台は残してください。')
+        result.append(target)
         if height == 3:
             for depth in (2, 4):
                 result.append(dict(target, id=f'lab_support_3_column_first_{depth}', own_recall=True,
@@ -631,7 +632,6 @@ def study_tasks(tasks):
                 result.append(dict(target, id=f'lab_support_3_column_{label}', own_recall=True,
                                    show_neighbors=[True, refresh], probe_column=True))
             continue
-        result.append(target)
         for suffix, show in [('own', True), ('withheld', False)]:
             result.append(dict(target, id=target['id'] + '_' + suffix, own_recall=show))
         if height == 2:
@@ -771,6 +771,12 @@ def scripted_lab_task(task):
 
 def validate_lab(args, tasks):
     lab = [task['id'].startswith('lab_') for task in tasks]
+    if getattr(args, 'support_recall', None):
+        other = {'own_recall', 'play_recovery', 'study_knowledge', 'show_neighbors', 'gate_view', 'describe_beam'}
+        if (args.mode != 'loop' or not args.workspace or args.workspace == 'empty'
+                or args.workspace_scope != 'game' or args.save_workspace or not all(lab)
+                or any(other.intersection(task) for task in tasks)):
+            raise ValueError('Support recall requires plain lab loop tasks and one saved game without export')
     if any(lab) and args.mode == 'world':
         if not all(map(scripted_lab_task, tasks)) or args.seed != [7101]:
             raise ValueError('Scripted world trials require layout 7101')
@@ -903,7 +909,7 @@ def vertical_boundaries(cells):
     return ''.join(edges)
 
 
-def neighbor_trial_client(base, show, *, column=False):
+def neighbor_trial_client(base, show, *, column=False, select=None):
     """Probe without task coordinates. First-miss trials vary depth, later ones vary visibility."""
     first = column in ('first', 'first_bottom', 'first_boundary')
     if first:
@@ -953,6 +959,11 @@ def neighbor_trial_client(base, show, *, column=False):
                         raise RuntimeError('Neighbor observation failed')
                     cells.append(dict(target=[x, level, z], name=r['observed'].get('name', '未確認')))
                 event['vertical_neighbors'] = cells
+                if select is not None:
+                    memory = await select(p, cells, self.check)
+                    if memory:
+                        event['summary'] += '\n' + memory.rstrip()
+                        event['play_recovery_shown'] = True
                 event['neighbors_shown'] = displays[self.observation_count]
                 if event['neighbors_shown']:
                     if first:

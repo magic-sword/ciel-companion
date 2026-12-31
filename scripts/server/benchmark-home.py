@@ -262,6 +262,7 @@ if __name__ == '__main__':
     ap.add_argument('action',choices=['inspect','stage','body','conversation','world','loop','play','logs','status','pull','recover','stop'])
     ap.add_argument('--immediate-dig',action='store_true',help='scripted world pickup trials only: omit direct drop synchronization')
     ap.add_argument('--workspace',help='loop/play: saved workspace name under benchmark/data/workspaces, or empty')
+    ap.add_argument('--support-recall', choices=['shown', 'withheld'], help='loop: select support memories from observed gaps and stock')
     ap.add_argument('--workspace-scope',choices=['all','game','game-no-skills'],default='all')
     ap.add_argument('--committed',action='store_true',help='stage: send only the server files from HEAD')
     ap.add_argument('--view',help='pull: include the recorded view folder from the play manifest')
@@ -395,6 +396,10 @@ subprocess.run(['docker','compose','--env-file','.env.benchmark','-f','compose.b
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.save_workspace):
                 ap.error('Invalid trial snapshot name')
             extra += ['--save-workspace', args.save_workspace]
+        if args.support_recall:
+            if args.action != 'loop':
+                ap.error('--support-recall is for loop')
+            extra += ['--support-recall', args.support_recall]
         if args.actions != 'all':
             if args.action not in ('loop','play'):
                 ap.error('--actions is for loop or play')

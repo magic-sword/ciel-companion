@@ -532,6 +532,8 @@ async def run(args, *, clock=time.monotonic):
                 'workspace':{'name':args.workspace,'scope':args.workspace_scope,'learn':args.mode == 'play'} if args.workspace else None,
                 'actions':{'set':args.actions,'excluded':ACTION_SETS[args.actions]},
                 **provenance()}
+    if args.support_recall:
+        manifest['support_recall'] = args.support_recall
     study_tasks_with_notes = [t['id'] for t in tasks if t.get('study_knowledge')]
     if study_tasks_with_notes:
         # Prevent standard play comparisons from treating a prepared note as an empty workspace.
@@ -580,7 +582,7 @@ async def run(args, *, clock=time.monotonic):
                               **({'upstream':task['upstream']} if task.get('upstream') else {})}
                     try:
                         safe_release = False
-                        recall_note = None
+                        recall_note = support_select = None
                         if args.workspace:
                             # Every trial starts from the same copy: trials do not learn from each other.
                             description = task.get('describe_beam')
@@ -590,7 +592,12 @@ async def run(args, *, clock=time.monotonic):
                             result['workspace'] = place_workspace(
                                 args.workspace, args.workspace_scope, study_knowledge=task.get('study_knowledge'),
                                 study_edit=edit)
-                            if 'own_recall' in task and not task.get('door_clearance'):
+                            if args.support_recall:
+                                from . import support_recall
+                                recording = workspace_recording(LIVE, args.workspace, reader=support_recall.read_examples)
+                                support_select, result['recovery_source'] = support_recall.lookup(
+                                    recording, show=args.support_recall == 'shown')
+                            elif 'own_recall' in task and not task.get('door_clearance'):
                                 detail = task.get('recall_detail', 'relative')
                                 recording = workspace_recording(
                                     LIVE, args.workspace, reader=read_stack_evidence if detail in ('stack', 'stack_material') else None)
@@ -622,6 +629,7 @@ async def run(args, *, clock=time.monotonic):
                                                  partial_edits=task.get('partial_edits', False),
                                                  gate_view=task.get('gate_view'),
                                                  show_neighbors=task.get('show_neighbors'), recall_note=recall_note,
+                                                 support_select=support_select,
                                                  probe_column=task.get('probe_column', False),
                                                  first_item=task.get('first_item'),
                                                  craft_items=args.actions in ITEM_ACTION_SETS or task.get('craft_items', False),
@@ -718,6 +726,7 @@ def parser():
     ap.add_argument('--list',action='store_true')
     ap.add_argument('--mode',choices=['body','conversation','world','loop','play'],default='body')
     ap.add_argument('--workspace',help='Saved workspace (data/workspaces/<name>) or "empty", copied fresh before each trial')
+    ap.add_argument('--support-recall', choices=['shown', 'withheld'], help='loop: select support memories from observed gaps and stock')
     ap.add_argument('--workspace-scope',choices=['all','game','game-no-skills'],default='all',help='game: leave out the world folders, as in another world')
     ap.add_argument('--record-view', action='store_true', help='play: sample the dedicated bot camera once per second')
     ap.add_argument('--play-seconds',type=float,default=1800,help='Play mode: how long to play')
