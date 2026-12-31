@@ -565,6 +565,10 @@ loop は評価を打ち切る直前に `loop_cutoff` を残す。判定やイベ
 - `cutoff` は判定時の記録終了時刻。最後の推論に限り `rest_pending` は応答処理が未終了かを示す。`end_at` は最後の終了判断と結果が一致し、判断後に更新された場合だけ残す。記録終了後の動作は推定しない。
 - `after_goal.open_request` は記録終了時の最後の推論に判断も応答終了もない場合に、要求時刻と記録終了時刻を残す。確認操作後に始まった次の推論も対象。両者の差は観測した待ち時間の下限であり、判断が出た回の所要時間と分ける。`wall_memo` のCSVにも同じ項目を出力する。
 
+壁の4穴・6穴の loop では各要求の `dispatch`（クライアント呼び出し直前）、`stream_open`、`first_chunk`、`first_content`（最初の空でない本文）を区別する。`inference` には要求全体、末尾の1メッセージを除いた履歴、末尾の1メッセージのハッシュとその文字数を記録する。本文のコピーは作らない。使用量はモデルの通知があったときだけ残す。
+
+`wall_memo` のCSVでは達成後の最初の判断を対象に、`first_content_seconds`、`content_to_decision_seconds`、`dispatch_to_decision_seconds` を出す。判断がなく要求が続いているときは `unfinished_seconds` が待ち時間の下限。判断後に始まった別の要求は混ぜない。最新の入力と過去の履歴を `post_latest` と `post_prefix` で別々に照合し、`post_request` で要求全体の一致を確認する。使用量の空欄は未観測。最初の本文までの時間には通信や待ち行列も含む。
+
 `support_response.later_decisions` の座標指定の設置では、材料・観測できた所持数と、同じ座標・材料で空気から設置に成功した直近の行（prior_placement_line）を記録する。直接操作で番号を照合できるときは prior_summary_visible にその結果が判断に届いたかを示す。未記録は不明。設置後に壊れた場合もあるため、過去の成功だけで現在の状態を判定しない。`after_goal.decisions` の同じ行で、判断から次の判断または記録末尾までに受理された直接操作が1件で、同じ操作番号の完了と座標・品の一致を確認できたとき、placement_action_id と placement_status で結果を追える。達成以前に受理された操作の遅い通知は除く。
 
 `play_review` の `support_response.placement_choices` は目標マスで最初に支え不足となった後、最後に達成を確認する前まで（未達なら末尾まで）の直接設置の判断を行番号・材料名・判断時の所持数で示す。所持情報がないときは `null`。設置結果を伴わない選択も含むため、次の設置結果を示す `next_item` や、達成確認後の `later_decisions` と分けて扱う。
