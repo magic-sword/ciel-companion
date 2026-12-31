@@ -22,8 +22,13 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         args = SimpleNamespace(mode='loop', workspace=lab.GATE_SNAPSHOT, workspace_scope='game', save_workspace=None)
         for name in ('lab_gate', 'lab_gate_beam'):
             task = tasks[name + '_described']
-            self.assertEqual(task, dict(tasks[name], id=name + '_described', describe_beam=True))
+            self.assertEqual(task, dict(tasks[name], id=name + '_described', describe_beam='scope'))
             validate_lab(args, [task])
+            previous = tasks[name + '_previous']
+            self.assertEqual(previous, dict(tasks[name], id=name + '_previous', describe_beam='previous'))
+            validate_lab(SimpleNamespace(**vars(args), seed=[7320]), [previous])
+            with self.assertRaisesRegex(ValueError, 'rotated'):
+                validate_lab(SimpleNamespace(**vars(args), seed=[7319]), [previous])
         for key, value in [('workspace', 'empty'), ('workspace_scope', 'all'), ('save_workspace', 'another')]:
             with self.assertRaises(ValueError):
                 validate_lab(SimpleNamespace(**{**vars(args), key: value}), [task])
@@ -47,6 +52,11 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(original, updated)
             self.assertEqual(original.split(b'\n', 1)[1], updated.split(b'\n', 1)[1])
             self.assertEqual(info['version'], sha256(updated).hexdigest())
+            (live / relative).write_bytes(original)
+            with patch.object(lab, 'GATE_VERSION', sha256(original).hexdigest()):
+                previous = lab.describe_beam_copy(live, show_previous=True)
+            self.assertEqual(previous['body'], info['body'])
+            self.assertIn(b'(3,66,1) (3,66,-1) (3,66,0)', (live / relative).read_bytes())
 
     def test_stocked_workshop_changes_only_the_supplies(self):
         tasks = {t['id']: t for t in load_tasks()}

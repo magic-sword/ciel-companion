@@ -11,7 +11,7 @@ GATE_SNAPSHOT = 'gate-p131-7319'
 GATE_VERSION = 'a96e58dc10d67ffba08f353609220ceafcbfc2f51559035d41ee368b7b563e28'
 
 
-def describe_beam_copy(live):
+def describe_beam_copy(live, *, show_previous=False):
     """Relabel only the frozen skill on a fresh trial copy. Keep the executable bytes."""
     path = live / 'minecraft/skills/stone_brick_gate.js'
     data = path.read_bytes()
@@ -19,7 +19,11 @@ def describe_beam_copy(live):
     if version != GATE_VERSION or not data.startswith(b'// when: '):
         raise ValueError('Unexpected gate revision')
     body = data.split(b'\n', 1)[1]
-    updated = '// when: 石レンガで門の梁3個を固定座標に配置\n'.encode() + body
+    header = '// when: 石レンガで門の梁3個を固定座標に配置'
+    if show_previous:
+        # P131 trace 169, 174, 180. Never use the evaluated layout to generate this list.
+        header += '。前回の設置先 (3,66,1) (3,66,-1) (3,66,0)'
+    updated = (header + '\n').encode() + body
     path.write_bytes(updated)
     return {'source': version, 'version': hashlib.sha256(updated).hexdigest(),
             'body': hashlib.sha256(body).hexdigest()}
@@ -280,7 +284,8 @@ def study_tasks(tasks):
                        '両方の柱の上を幅3の梁でつないでください。中央の通路は空け、柱と土台は残してください。')
     result.append(beam)
     for original in (next(t for t in result if t['id'] == 'lab_gate'), beam):
-        result.append(dict(original, id=original['id'] + '_described', describe_beam=True))
+        result.append(dict(original, id=original['id'] + '_described', describe_beam='scope'))
+        result.append(dict(original, id=original['id'] + '_previous', describe_beam='previous'))
     result.append(dict(beam, id='lab_gate_beam_materials', diagnostics='materials'))
     result.append(dict(beam, id='lab_gate_beam_clearance',
                        prompt=beam['prompt'].replace('中央の通路は空け', '中央の通路は高さ2マスを空け')))
@@ -377,6 +382,8 @@ def validate_lab(args, tasks):
             raise ValueError('Lab trials require a separate run with game scope')
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.workspace or ''):
             raise ValueError('Choose an initial workspace or empty')
+        if any(t.get('describe_beam') == 'previous' for t in tasks) and args.seed != [7320]:
+            raise ValueError('Previous placements require the rotated layout')
         if any(t.get('describe_beam') for t in tasks) and not (
                 args.mode == 'loop' and args.workspace == GATE_SNAPSHOT and args.workspace_scope == 'game'
                 and not args.save_workspace):

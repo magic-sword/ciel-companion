@@ -5,6 +5,7 @@ python -m benchmark.run --mode body --output /tmp/benchmark-run
 """
 import argparse
 import asyncio
+from functools import partial
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -536,9 +537,11 @@ async def run(args, *, clock=time.monotonic):
                         safe_release = False
                         if args.workspace:
                             # Every trial starts from the same copy: trials do not learn from each other.
+                            description = task.get('describe_beam')
                             result['workspace'] = place_workspace(
                                 args.workspace, args.workspace_scope, study_knowledge=task.get('study_knowledge'),
-                                study_edit=describe_beam_copy if task.get('describe_beam') else None)
+                                study_edit=partial(describe_beam_copy, show_previous=description == 'previous')
+                                if description else None)
                         async with asyncio.timeout(min(args.setup_seconds,available)):
                             fixture = await asyncio.to_thread(world.reset, task, seed)
                             trial_task = bind_fixture(task, fixture)
