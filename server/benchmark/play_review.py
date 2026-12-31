@@ -81,7 +81,16 @@ def smelt_report(output):
             reports.append({"reason": "missing_furnace"})
         elif match := re.fullmatch(r"Successfully smelted (\w+), got ([0-9]{1,9}) (\w+)\.", line):
             reports.append({"source": match[1], "reported": int(match[2]), "item": match[3]})
-    return reports[0] if len(reports) == 1 else None
+    if len(reports) != 1:
+        return None
+    report = reports[0]
+    # These operations can happen inside a single smeltItem call.
+    for line in output.splitlines():
+        if re.fullmatch(r"Placed furnace at \(-?\d+, -?\d+, -?\d+\)\.", line):
+            report["placed_furnace"] = True
+        elif line == "Collected 1 furnace.":
+            report["collected_furnace"] = True
+    return report
 
 
 def break_tool_shortage(result):
@@ -212,6 +221,9 @@ def review(trace: Path, *, workshop=False):
                     event["in_skill"] = result["in_skill"]
             elif kind == "smelt":
                 event.update(smelt, action_id=result.get("action_id"))
+                sync = result.get("smelt_sync")
+                if isinstance(sync, dict):
+                    event["smelt_sync"] = {k: sync[k] for k in ("item", "initial", "target", "reason", "ms") if k in sync}
                 if "in_skill" in result:
                     event["in_skill"] = result["in_skill"]
             elif kind == "break_block":
@@ -308,6 +320,11 @@ def review(trace: Path, *, workshop=False):
                                 and args[:3] == previous_result["known_table"])
                     previous_result = None
                 event["choice"] = label
+                if label == "smeltItem" and isinstance(args, list) and args:
+                    if isinstance(args[0], str) and re.fullmatch(r"[a-z0-9_]+", args[0]):
+                        event["smelt_input"] = args[0]
+                    if len(args) > 1 and type(args[1]) is int:
+                        event["requested"] = args[1]
                 if workshop:
                     event.update(workshop_view(e.get("surroundings_before")))
                 if isinstance(e.get("block_names_before"), list):

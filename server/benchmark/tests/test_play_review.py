@@ -60,6 +60,27 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual((made["source"], made["reported"], made["item"]), ("cobblestone", 4, "stone"))
         self.assertNotIn("private", str(events))
 
+    def test_smelt_decision_and_internal_station_use_are_independent(self):
+        from server.benchmark.play_review import review
+        path = self.root / "trace.jsonl"
+        decision = dict(kind="act", action="smeltItem", args=["sand", 4])
+        output = ("Placed furnace at (-1, 64, 0).\nCollected 1 furnace.\n"
+                  "Successfully smelted sand, got 4 glass.\n")
+        result = dict(kind="action_done", output=output, action_id=3,
+                      smelt_sync=dict(reason="timeout", target=4, raw="private"))
+        rows = [dict(t=1, kind="decision", do=decision), dict(t=2, kind="world_event", event=result),
+                dict(t=3, kind="decision", do=dict(decision, args=["private text", True])),
+                dict(t=4, kind="world_event", event=dict(kind="action_done", output=output.splitlines()[-1]))]
+        path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        choice, made, invalid, plain = review(path)[0]["events"]
+        self.assertEqual((choice["smelt_input"], choice["requested"]), ("sand", 4))
+        self.assertTrue(made["placed_furnace"] and made["collected_furnace"])
+        self.assertEqual(made["smelt_sync"], dict(reason="timeout", target=4))
+        self.assertNotIn("requested", invalid)
+        self.assertNotIn("smelt_input", invalid)
+        self.assertNotIn("placed_furnace", plain)
+        self.assertNotIn("collected_furnace", plain)
+
     def test_stone_break_report_does_not_imply_pickup(self):
         from server.benchmark.play_review import cobblestone_evidence
         path = self.root / "trace.jsonl"
