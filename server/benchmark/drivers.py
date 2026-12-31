@@ -445,6 +445,27 @@ class WorldDriver:
         self.trace('world_check', result=r)
         return status == 200 and r.get('result') is True
 
+    async def _brick_recipe_probe(self, inventory):
+        expected = ['Craft 8 cobblestone -> 1 furnace', 'Smelt 4 cobblestone in a furnace with fuel -> 4 stone',
+                    'Craft 4 stone -> 4 stone_bricks']
+        for installed in (False, True):
+            reply = await self.act('!getCraftingPlan("stone_bricks", 4)')
+            output = reply.get('output', '')
+            steps = [s for s in output.splitlines() if s.startswith(('Craft ', 'Smelt ', 'Mine '))]
+            if not reply.get('query') or 'obtainItem' in output or steps != expected[int(installed):]:
+                raise RuntimeError(f'Unexpected brick plan: {reply}')
+            status, seen = await self.call('GET', '/observe')
+            if status != 200 or seen.get('inventory') != inventory:
+                raise RuntimeError('Inventory changed during the brick query')
+            if not installed:
+                await self.act('!craftItems("furnace", 1)')
+                result = await self.act('!placeHere("furnace")')
+                if result.get('placement', {}).get('status') != 'placed':
+                    raise RuntimeError('Furnace not placed before second query')
+                inventory = dict(inventory, cobblestone=inventory['cobblestone'] - 8)
+        await self.act('!smeltItem("cobblestone", 4)')
+        await self.act('!craftItems("stone_bricks", 4)')
+
     async def _door_probe(self, case):
         if case == 'door_blocked':
             for y in (64, 65):
@@ -642,6 +663,10 @@ class WorldDriver:
                 self.trace('block_search', radius=radius, seconds=round(time.monotonic() - started, 3))
                 if not event.get('ok') or f'Could not find any oak_log in {radius} blocks.' not in event.get('output', ''):
                     raise RuntimeError(f'Expected an empty search area at radius {radius}')
+        if task.get('recipe_query') == 'bricks':
+            await self._brick_recipe_probe(task['inventory'])
+            self.completed_at = time.time()
+            return
         if task.get('recipe_query'):
             reply = await self.act('!getCraftingPlan("wooden_axe", 2)')
             output = reply.get('output', '')

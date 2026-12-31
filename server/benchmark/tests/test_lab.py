@@ -351,6 +351,27 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(holdout, tasks['lab_replay_two_axes_supplied'] | dict(
             id=holdout['id'], inventory={'spruce_planks': 6, 'stick': 4}, milestones=['spruce_planks', 'stick']))
 
+    async def test_brick_query_requires_smelting_and_drops_installed_furnace(self):
+        task = next(t for t in load_tasks() if t['id'] == 'lab_recipe_bricks')
+        validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), [task])
+        furnace = 'Craft 8 cobblestone -> 1 furnace\n'
+        bricks = 'Craft 4 stone -> 4 stone_bricks'
+        smelt = 'Smelt 4 cobblestone in a furnace with fuel -> 4 stone\n' + bricks
+        for first, second in [(bricks, smelt), (furnace + smelt, furnace + smelt),
+                              (furnace + smelt, smelt)]:
+            driver = WorldDriver('test', Mock())
+            driver.act = AsyncMock(side_effect=[dict(query=True, output=first), {},
+                dict(placement=dict(status='placed')), dict(query=True, output=second), {}, {}])
+            driver.call = AsyncMock(side_effect=[(200, dict(inventory=task['inventory'])),
+                (200, dict(inventory=dict(task['inventory'], cobblestone=4)))])
+            if first == bricks or second != smelt:
+                with self.assertRaisesRegex(RuntimeError, 'Unexpected brick plan'):
+                    await driver._brick_recipe_probe(task['inventory'])
+            else:
+                await driver._brick_recipe_probe(task['inventory'])
+                self.assertEqual([c.args[0] for c in driver.act.await_args_list][-2:],
+                                 ['!smeltItem("cobblestone", 4)', '!craftItems("stone_bricks", 4)'])
+
     async def test_recipe_query_must_leave_inventory_intact(self):
         task = next(t for t in load_tasks() if t['id'] == 'lab_recipe_query')
         validate_lab(SimpleNamespace(mode='world', workspace=None, save_workspace=None, seed=[7101]), [task])

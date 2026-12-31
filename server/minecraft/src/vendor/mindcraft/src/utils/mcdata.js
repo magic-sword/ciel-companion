@@ -333,6 +333,7 @@ export function getItemSmeltingIngredient(itemName) {
         iron_ingot: 'raw_iron',
         gold_ingot: 'raw_gold',
         copper_ingot: 'raw_copper',
+        stone: 'cobblestone',
         glass: 'sand'
     }[itemName];
 }

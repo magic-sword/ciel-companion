@@ -297,10 +297,9 @@ export const queryList = [
 
             // Generate crafting plan
             try {
-                // A placed table within crafting range counts as available, like craftRecipe.
-                const tableAvailable = (curr_inventory['crafting_table'] || 0) > 0
-                    || world.getNearestBlock(bot, 'crafting_table', 16) !== null;
-                let craftingPlan = mc.getDetailedCraftingPlan(target_item, quantity, curr_inventory, tableAvailable);
+                const available = name => curr_inventory[name] > 0 || world.getNearestBlock(bot, name, 16) != null;
+                const stations = { crafting_table: available('crafting_table'), furnace: available('furnace') };
+                let craftingPlan = mc.getDetailedCraftingPlan(target_item, quantity, curr_inventory, stations);
                 craftingPlan = prefixMessage + craftingPlan;
                 if (!agent.blocked_actions.includes('!obtainItem'))
                     craftingPlan += `\n\n!obtainItem("${target_item}", ${quantity}) carries out this whole plan in order.`;

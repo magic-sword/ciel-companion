@@ -10,6 +10,21 @@ mc.useVersion('1.21.11');
 const steps = plan => plan.split('\n').filter(line => /^(Craft|Mine|Smelt) /.test(line));
 const index = (lines, pattern) => lines.findIndex(line => pattern.test(line));
 
+test('stone bricks require smelting only missing stone and budgeting for an absent furnace', () => {
+  const stock = { cobblestone: 12, coal: 1, wooden_pickaxe: 1 };
+  const plan = (inventory, furnace) => steps(mc.getDetailedCraftingPlan('stone_bricks', 4, inventory,
+    { crafting_table: true, furnace }));
+  const bricks = 'Craft 4 stone -> 4 stone_bricks';
+  assert.deepEqual(plan(stock, false), [
+    'Craft 8 cobblestone -> 1 furnace', 'Smelt 4 cobblestone in a furnace with fuel -> 4 stone', bricks,
+  ]);
+  assert.deepEqual(plan({ ...stock, stone: 2 }, true), [
+    'Smelt 2 cobblestone in a furnace with fuel -> 2 stone', bricks,
+  ]);
+  assert.deepEqual(plan({ stone: 4 }, false), [bricks]);
+  assert.deepEqual(stock, { cobblestone: 12, coal: 1, wooden_pickaxe: 1 });
+});
+
 test('held recipes account for yields, alternatives, workstations and already owned inputs', () => {
   const axes = inventory => heldRecipe('wooden_axe', 2, inventory, true);
   assert.deepEqual(axes({ birch_log: 2 }), [

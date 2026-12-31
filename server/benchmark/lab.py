@@ -132,6 +132,7 @@ def study_tasks(tasks):
                   inventory={'cobblestone': 12, 'coal': 1, 'wooden_pickaxe': 1},
                   item='stone_bricks', count=4, milestones=['furnace', 'stone'],
                   budget={'seconds': 120}, prompt='石レンガを4個作ってください。')
+    result.append(dict(bricks, id='lab_recipe_bricks', modes=['world'], recipe_query='bricks', craft_items=True))
     # P117 verbatim, preserving order and line endings for workspace digest checks.
     house = '- [hypothesis] stone_bricks 32個とoak_planks 32個がある。石レンガの小屋を建ててみたい。（2026-12-31）\n'
     stone = '- [hypothesis] stone_bricksにはstoneが必要。cobblestoneをsmeltItemでstoneにする。（2026-12-31）\n'
