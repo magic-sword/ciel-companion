@@ -25,7 +25,7 @@ from .distractors import configuration as distractor_configuration
 from .mindcraft_tasks import expand as expand_mindcraft, progress as inventory_progress
 from . import play_variants
 from .lab import (validate_lab, study_tasks, describe_beam_copy, add_play_recovery, load_play_recovery,
-                  load_support_search, workspace_recording, support_lookup, read_stack_evidence)
+                  load_support_search, workspace_recording, support_lookup, read_stack_evidence, read_support_evidence)
 from .farm import validate as validate_farm
 from .house import validate as validate_house
 from .play import LIVE, ACTION_SETS, ITEM_ACTION_SETS, place_workspace, run_play, save_workspace
@@ -594,7 +594,7 @@ async def run(args, *, clock=time.monotonic):
                                 study_edit=edit)
                             if args.support_recall:
                                 from . import support_recall
-                                recording = workspace_recording(LIVE, args.workspace, reader=support_recall.read_examples)
+                                recording = workspace_recording(LIVE, args.workspace, reader=read_support_evidence)
                                 support_select, result['recovery_source'] = support_recall.lookup(
                                     recording, show=args.support_recall == 'shown')
                             elif 'own_recall' in task and not task.get('door_clearance'):

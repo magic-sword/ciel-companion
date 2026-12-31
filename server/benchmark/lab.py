@@ -286,11 +286,16 @@ def load_support_search(live, *, mode='search', wording='id'):
     return support_lookup(recordings, mode=mode, wording=wording)
 
 
-def read_stack_evidence(trace):
+def read_support_evidence(trace):
     """Bind each column to the latest verified use of its material as support in this play."""
     from .play_review import read_columns, review
     events = [e for row in review(trace, workshop=True) for e in row['events']]
-    return pair_columns(read_columns(trace), support_examples(events))
+    repairs = list(support_examples(events))
+    return repairs, pair_columns(read_columns(trace), repairs)
+
+
+def read_stack_evidence(trace):
+    return read_support_evidence(trace)[1]
 
 
 def pair_columns(runs, examples):

@@ -2,14 +2,7 @@
 import hashlib
 import re
 
-from .lab import column_note, pair_columns, support_examples, support_memories
-from .play_review import read_columns, review
-
-
-def read_examples(trace):
-    events = [event for row in review(trace, workshop=True) for event in row['events']]
-    repairs = list(support_examples(events))
-    return repairs, pair_columns(read_columns(trace), repairs)
+from .lab import column_note, support_memories
 
 
 def gap(placement, cells):
