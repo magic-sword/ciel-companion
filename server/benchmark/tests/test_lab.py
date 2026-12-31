@@ -637,6 +637,33 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(placement_alignment([cell(3, 64, 1)] * 2), "")
         self.assertEqual(placement_alignment([cell(3, 64, 1), cell(1, 64, 3)]), "")
 
+    async def test_first_miss_probes_same_four_cells_and_only_displays_selected_depth(self):
+        from server.benchmark.lab import neighbor_trial_client, recovery_trial_client
+        tasks = {t['id']: t for t in load_tasks()}
+
+        class Client:
+            async def events(self, after, wait_ms):
+                return dict(events=[dict(kind='action_done', summary='未設置。', placement=dict(
+                    status='not_placed', reason='no_support', target=[-2, y, 4],
+                    before='air', after='air')) for y in (79, 78)])
+
+        for depth in (2, 4):
+            task = tasks[f'lab_support_3_column_first_{depth}']
+            self.assertEqual(task, dict(tasks['lab_support_3_column_once'], id=task['id'],
+                                        show_neighbors=depth, probe_column='first'))
+            client = neighbor_trial_client(recovery_trial_client(Client, '経験'), task['show_neighbors'],
+                                           column=task['probe_column'])()
+            client.check = AsyncMock(side_effect=[(200, dict(observed=dict(name=name)))
+                                                  for name in ('air', 'air', 'air', 'dirt')])
+            first, second = (await client.events(0))['events']
+            self.assertEqual([c.args[1]['y'] for c in client.check.await_args_list], [78, 77, 76, 75])
+            self.assertEqual(len(first['vertical_neighbors']), 4)
+            self.assertEqual(first['visible_depth'], depth)
+            self.assertIn('経験', first['summary'])
+            self.assertEqual('dirt' in first['summary'], depth == 4)
+            self.assertEqual(first['summary'].count('(-2,'), depth)
+            self.assertNotIn('vertical_neighbors', second)
+
     async def test_column_refresh_only_at_new_lower_miss_in_original_column(self):
         from server.benchmark.lab import neighbor_trial_client, recovery_trial_client
         tasks = {t['id']: t for t in load_tasks()}

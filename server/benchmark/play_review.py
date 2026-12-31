@@ -314,6 +314,8 @@ def review(trace: Path, *, workshop=False):
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
                 if kind == "placement" and isinstance(result.get("neighbors_shown"), bool):
                     event["neighbors_shown"] = result["neighbors_shown"]
+                    if "visible_depth" in result:
+                        event["visible_depth"] = result["visible_depth"]
                     event["vertical_neighbors"] = [
                         dict(target=c.get("target"), name=c.get("name")) for c in result.get("vertical_neighbors", [])]
                 if kind == "placement" and result.get("play_recovery_shown") is True:
@@ -739,6 +741,9 @@ def column_progress(placements, levels, events, target, verified_line):
         prefix.append(step["line"])
     progress = dict(plank_lines=prefix,
                     brick_in_support_lines=[step["line"] for step in placements if step["item"] == "stone_bricks"])
+    if prefix:
+        progress["decisions_to_first_plank"] = sum(
+            e["kind"] == "decision" and e["line"] < prefix[0] for e in events)
     if levels and len(prefix) == levels:
         progress["target_choice_lines"] = [
             e["line"] for e in events if e["kind"] == "decision" and e["line"] > prefix[-1]
@@ -778,6 +783,8 @@ def support_response(rounds, trial):
             if "neighbors_shown" not in report:
                 continue
             probe = dict(line=report["line"], shown=report["neighbors_shown"], cells=report["vertical_neighbors"])
+            if "visible_depth" in report:
+                probe["visible_depth"] = report["visible_depth"]
             choice = next((e for e in events if e["kind"] == "decision" and e["line"] > report["line"]), None)
             if choice:
                 probe["next_choice"] = {k: choice[k] for k in ("line", "choice", "target") if k in choice}

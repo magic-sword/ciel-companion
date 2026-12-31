@@ -569,6 +569,9 @@ def study_tasks(tasks):
                       holes=1, inventory={'stone_bricks': 1, 'oak_planks': height},
                       prompt='石レンガを指定の位置 {holes} に1個置いてください。石レンガの土台は残してください。')
         if height == 3:
+            for depth in (2, 4):
+                result.append(dict(target, id=f'lab_support_3_column_first_{depth}', own_recall=True,
+                                   show_neighbors=depth, probe_column='first'))
             for label, refresh in [('once', False), ('refresh', True)]:
                 result.append(dict(target, id=f'lab_support_3_column_{label}', own_recall=True,
                                    show_neighbors=[True, refresh], probe_column=True))
@@ -835,8 +838,14 @@ def neighbor_note(cells, *, column=False):
 
 
 def neighbor_trial_client(base, show, *, column=False):
-    """Probe descending misses without task coordinates. Each flag controls one observation."""
-    displays = tuple(show) if isinstance(show, list) else (show,)
+    """Probe without task coordinates. First-miss trials vary depth, later ones vary visibility."""
+    first = column == 'first'
+    if first:
+        if type(show) is not int or show not in (2, 4):
+            raise ValueError('Expected two or four visible cells on the first miss')
+        displays = (True,)
+    else:
+        displays = tuple(show) if isinstance(show, list) else (show,)
 
     class NeighborTrialClient(base):
         observation_count = 0
@@ -856,13 +865,16 @@ def neighbor_trial_client(base, show, *, column=False):
                             or p.get('after') != 'air' or not p.get('target')):
                         continue
                     x, y, z = p['target']
-                    self.previous_miss = (x, y, z)
-                    if self.refresh_target is not None and self.previous_miss != self.refresh_target:
-                        continue
-                    if previous != (x, y + 1, z):
-                        continue
-                    self.refresh_target = (x, y - 1, z)
-                    levels = (y - 1, y - 2)
+                    if first:
+                        levels = range(y - 1, y - 5, -1)
+                    else:
+                        self.previous_miss = (x, y, z)
+                        if self.refresh_target is not None and self.previous_miss != self.refresh_target:
+                            continue
+                        if previous != (x, y + 1, z):
+                            continue
+                        self.refresh_target = (x, y - 1, z)
+                        levels = (y - 1, y - 2)
                 else:
                     if event.get('in_skill') or p.get('status') != 'already_present' or not p.get('target'):
                         continue
@@ -877,7 +889,11 @@ def neighbor_trial_client(base, show, *, column=False):
                 event['vertical_neighbors'] = cells
                 event['neighbors_shown'] = displays[self.observation_count]
                 if event['neighbors_shown']:
-                    event['summary'] += neighbor_note(cells, column=column)
+                    if first:
+                        event['visible_depth'] = show
+                        event['summary'] += '\n' + neighbor_note(cells[:show], column=True)
+                    else:
+                        event['summary'] += neighbor_note(cells, column=column)
                 self.observation_count += 1
             return page
 
