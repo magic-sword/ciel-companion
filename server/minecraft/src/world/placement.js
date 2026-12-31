@@ -54,7 +54,7 @@ async function approachPlacement(bot, goal, route, start) {
 
 // Observe only the movement phase. The subsequent intentional block edit is
 // outside goto, so its target is not mistaken for a change along the route.
-export function protectBuildingRoutes(bot, current) {
+export function protectBuildingRoutes(bot, current, placed) {
   const pf = bot.pathfinder;
   if (!pf?.goto) return;
   const go = pf.goto.bind(pf);
@@ -67,8 +67,10 @@ export function protectBuildingRoutes(bot, current) {
     const walk = Object.create(fallback);
     walk.canDig = false;
     walk.scafoldingBlocks = []; // Mineflayer-pathfinder's spelling.
-    // For regular travel keep an escape route when walking alone is impossible.
-    const route = start || hasRoute(bot, walk, goal) ? walk : fallback;
+    // A removed block can leave an unreachable waypoint in midair. Do not
+    // excavate a route through the remaining structure to reach its drop.
+    if (command.destination && placed?.targetsLooseDrop(command.destination)) command.pickupWalk = true;
+    const route = start || command.pickupWalk || hasRoute(bot, walk, goal) ? walk : fallback;
     // For elevated placements use the same 4.5-block approach threshold as
     // placeBlock itself. An existing ledge may be just outside GoalNear(4).
     const approach = start && goal.rangeSq === 16 && goal.y > bot.entity.position.y &&
@@ -144,9 +146,7 @@ export class PlacedBlocks {
     this.removal = drop ? { center: new Vec3(...target), drop } : null;
   }
 
-  // While the removed item is still loose, also spare neighbouring caps
-  // supported by exposed posts, even if they predate this connection.
-  reserveNeighbours(sources, excluded) {
+  nearbyRemoval() {
     if (!this.removal) return;
     const { center, drop } = this.removal;
     const bot = this.bot;
@@ -154,9 +154,26 @@ export class PlacedBlocks {
       this.removal = null;
       return;
     }
+    if (drop.position.distanceTo(bot.entity.position) <= 8 && center.distanceTo(bot.entity.position) <= 8 &&
+        bot.blockAt(center)?.name === 'air') return this.removal;
+  }
+
+  targetsLooseDrop(destination) {
+    const removal = this.nearbyRemoval();
+    if (!removal) return false;
+    const cell = new Vec3(...destination).floored();
+    return cell.equals(removal.center) || cell.equals(removal.drop.position.floored());
+  }
+
+  // While the removed item is still loose, also spare neighbouring caps
+  // supported by exposed posts, even if they predate this connection.
+  reserveNeighbours(sources, excluded) {
+    const removal = this.nearbyRemoval();
+    if (!removal) return;
+    const { center, drop } = removal;
+    const bot = this.bot;
     const item = droppedItem(drop)?.name;
-    if (!sources.includes(item) || drop.position.distanceTo(bot.entity.position) > 8 ||
-        center.distanceTo(bot.entity.position) > 8 || bot.blockAt(center)?.name !== 'air') return;
+    if (!sources.includes(item)) return;
     for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
       const cap = center.offset(dx, 0, dz);
       if (bot.blockAt(cap)?.name !== item) continue;

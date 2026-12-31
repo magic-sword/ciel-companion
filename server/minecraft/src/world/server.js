@@ -66,7 +66,12 @@ export class WorldSession {
         const target = destination.join(', ');
         const report = '移動先の指定 (' + target + ')。終了時の足元のマスは' +
           (feet ? '(' + feet.join(', ') + ')' : '未確認') + '。';
-        const output = String(result.output ?? '');
+        // Mindcraft reports its preliminary path before goto applies the walking constraint.
+        const raw = String(result.output ?? '');
+        const output = result.movement.pickup_walk
+          ? raw.replace(/^(?:Found destructive path\.|Path not found, but attempting to navigate anyway using destructive movements\.)\r?$/m,
+            '落下物の近くへの移動は掘削と足場設置を使わずに試みた。')
+          : raw;
         const reached = 'You have reached at ' + target + '.';
         result.summary = '操作 #' + id + '：' +
           (output.includes(reached) ? output.replace(reached, report) : output + '\n' + report).trim();

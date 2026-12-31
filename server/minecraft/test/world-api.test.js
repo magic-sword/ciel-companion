@@ -58,6 +58,20 @@ test('coordinate result reports actual feet without losing raw output or pickup 
   } finally { await w.close(); }
 });
 
+test('pickup walk preserves the preliminary path log only in raw output', async () => {
+  const output = 'Found destructive path.\nPathfinding stopped: No path.';
+  const w = await setup({ run: async c => ({ ok: true, note: { output,
+    movement: { destination: c.destination, feet: [0, 64, 0], pickup_walk: true } } }) });
+  try {
+    await w.join();
+    const r = await w.call('POST', '/act', { action: 'goToCoordinates', args: [3, 66, 0, 1], wait_ms: 1000 });
+    assert.equal(r.json.result.output, output);
+    assert.doesNotMatch(r.json.result.summary, /destructive/);
+    assert.match(r.json.result.summary, /Pathfinding stopped/);
+    assert.match(r.json.result.summary, /掘削と足場設置/);
+  } finally { await w.close(); }
+});
+
 function fakeBot() {
   return {
     entity: { position: new Vec3(10, 64, -5) },

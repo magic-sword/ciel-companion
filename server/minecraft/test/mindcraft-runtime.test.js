@@ -256,6 +256,37 @@ test('coordinate movement keeps supplies when walking is possible and retains a 
   assert.equal(pf.movements, original);
 });
 
+test('travel to a loose drop or its former block never falls back to digging', async () => {
+  const drop = { id: 5, position: new Vec3(4.24, 64, 0.24) };
+  const bot = Object.assign(new EventEmitter(), {
+    entity: { position: new Vec3(0.5, 64, 0.5) }, entities: { 5: drop }, blockAt: () => ({ name: 'air' })
+  });
+  const original = { canDig: true, scafoldingBlocks: [4] };
+  const pf = bot.pathfinder = {
+    movements: original,
+    setMovements(m) { this.movements = m; },
+    *getPathFromTo() { yield { result: { status: 'noPath' } }; },
+    async goto() { return this.movements; }
+  };
+  const placed = new PlacedBlocks(bot);
+  placed.rememberRemoval([3, 66, 0], drop);
+  let command;
+  protectBuildingRoutes(bot, () => command, placed);
+  for (const destination of [[3, 66, 0], [3.39, 66.16, 0.72], [4.24, 64, 0.24]]) {
+    command = { destination };
+    const route = await pf.goto({});
+    assert.equal(command.pickupWalk, true);
+    assert.equal(route.canDig, false);
+    assert.deepEqual(route.scafoldingBlocks, []);
+    assert.equal(pf.movements, original);
+  }
+  command = { destination: [3, 65, 0] };
+  assert.equal((await pf.goto({})).canDig, true);
+  delete bot.entities[5];
+  command = { destination: [3, 66, 0] };
+  assert.equal((await pf.goto({})).canDig, true);
+});
+
 test('placement movement preserves blocks, records route changes and restores the original movement', async () => {
   const bot = Object.assign(new EventEmitter(), {
     entity: { position: new Vec3(0.5, 64, 0.5) }, blockAt: () => ({ name: 'air' })

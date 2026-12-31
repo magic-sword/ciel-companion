@@ -197,7 +197,7 @@ export class MindcraftRunner extends BodyCommands {
     indexUniformSections(bot);
     confirmedCrafting(bot);
     protectCraftMaterials(bot, () => this.bot === bot ? this.current?.craft : null);
-    protectBuildingRoutes(bot, () => this.bot === bot ? this.current : null);
+    protectBuildingRoutes(bot, () => this.bot === bot ? this.current : null, this.placedBlocks);
     preferExposedBlocks(bot, () => this.bot === bot ? this.current : null);
     if (process.env.CIEL_BENCH_IMMEDIATE_DIG !== '1') {
       syncDirectDig(bot, () => this.bot === bot ? this.current : null);
@@ -462,7 +462,7 @@ export class MindcraftRunner extends BodyCommands {
       const sync = await awaitArrivalPickup(bot, before, c.destination, c.token.signal);
       if (sync) note.arrival_sync = sync;
       if (bot === this.bot && !c.token.cancelled)
-        note.movement = { destination: c.destination, feet: feetCell(bot) };
+        note.movement = { destination: c.destination, feet: feetCell(bot), ...(c.pickupWalk && { pickup_walk: true }) };
     }
     if (c.breakAt && bot === this.bot) this.placedBlocks?.rememberRemoval(c.breakAt, c.removalDrop);
     if (c.breakAt && c.dropSync) {
