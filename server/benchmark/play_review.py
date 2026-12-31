@@ -361,12 +361,16 @@ def review(trace: Path, *, workshop=False):
                     event["action_summaries"] = ids
                 if choice["kind"] == "check" and choice.get("predicate") == "block_at":
                     event["predicate"] = "block_at"
+                    if isinstance(args, dict) and all(type(args.get(k)) is int for k in ("x", "y", "z")):
+                        event["target"] = [args[k] for k in ("x", "y", "z")]
                 event.update(furnace_view(e.get("surroundings_before")))
                 if label == "end" and choice.get("outcome") in ("done", "cannot", "waiting_owner"):
                     event["outcome"] = choice["outcome"]
                 if (label in ("placeBlockAt", "placeHere") and isinstance(args, list) and args
                         and isinstance(args[0], str) and re.fullmatch(r"[a-z0-9_]{1,64}", args[0])):
                     event["placement_item"] = args[0]
+                    if label == "placeBlockAt" and len(args) == 4 and all(type(n) is int for n in args[1:]):
+                        event["target"] = args[1:]
                 if label == "smeltItem" and isinstance(args, list) and args:
                     if isinstance(args[0], str) and re.fullmatch(r"[a-z0-9_]+", args[0]):
                         event["smelt_input"] = args[0]
@@ -727,6 +731,9 @@ def support_response(rounds, trial):
               "target_lines": [reports[i]["line"] for i in attempts],
               "base_intact": (trial.get("final") or {}).get("wall_intact")}
     result["recall_lines"] = [e["line"] for e in reports if e.get("play_recovery_shown")]
+    if "after_release" in trial:
+        result["after_release"] = {key: trial["after_release"][key]
+                                   for key in ("support", "target_intact", "base_intact")}
     # The server may observe the target before its corresponding action_done arrives.
     # A target subsequently lost and rebuilt starts a new reporting window.
     elapsed = trial.get("time_to_goal_seconds")
@@ -737,8 +744,18 @@ def support_response(rounds, trial):
         if verified:
             result["verified_line"] = verified["line"]
             result["later_decisions"] = [
-                {key: e[key] for key in ("line", "choice", "outcome", "action_summaries") if key in e}
+                {key: e[key] for key in ("line", "choice", "outcome", "action_summaries", "target") if key in e}
                 for e in events if e["kind"] == "decision" and e["line"] > verified["line"]]
+            # Match only an unambiguous direct placement. A later result can arrive after verification.
+            placed = [reports[i] for i in attempts if reports[i].get("status") == "placed"
+                      and reports[i].get("after") == "stone_bricks"]
+            for decision in result["later_decisions"]:
+                coords = decision.pop("target", None)
+                if coords is not None:
+                    decision["cell"] = "goal" if coords == target else "below" if coords == below else "other"
+                if (len(placed) == 1 and placed[0].get("in_skill") is None
+                        and type(placed[0].get("action_id")) is int and "action_summaries" in decision):
+                    decision["goal_summary_visible"] = placed[0]["action_id"] in decision["action_summaries"]
             result["completion_observed"] = trial.get("completion_observed")
     if failed is not None:
         result["failure_line"] = reports[failed]["line"]

@@ -442,6 +442,29 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(result["support_placements"], [
             dict(line=6, item="birch_planks", level=1), dict(line=7, item="birch_planks", level=2)])
 
+    def test_support_after_release_is_separate_from_intent_and_visible_result(self):
+        from server.benchmark.play_review import review, support_response
+        path = self.root / "trace.jsonl"
+        trial = dict(task="lab_support_1_birch_planks_keep", time_to_goal_seconds=8,
+                     after_release=dict(support="birch_planks", target_intact=True, base_intact=True),
+                     fixture=dict(wall=dict(holes=[[3, 65, 0]])))
+        rows = [dict(kind="goal_condition_verified", elapsed=8),
+                dict(kind="world_event", event=dict(kind="action_done", action_id=3, placement=dict(
+                    item="stone_bricks", target=[3, 65, 0], status="placed", after="stone_bricks"))),
+                dict(kind="decision", action_summaries=[3], do=dict(kind="act", action="breakBlockAt",
+                                                                   args=[3, 64, 0])),
+                dict(kind="decision", action_summaries=[], do=dict(kind="check", predicate="block_at",
+                                                                   args=dict(x=3, y=65, z=0))),
+                dict(kind="decision", do=dict(kind="act", action="placeBlockAt", args=["birch_planks", 3, 64, 0]))]
+        path.write_text("\n".join(json.dumps(dict(t=i, **r)) for i, r in enumerate(rows)), encoding="utf8")
+        result = support_response(review(path), trial)["support_response"]
+        self.assertEqual(result["after_release"], trial["after_release"])
+        decisions = result["later_decisions"]
+        self.assertEqual([d["cell"] for d in decisions], ["below", "goal", "below"])
+        self.assertTrue(decisions[0]["goal_summary_visible"])
+        self.assertFalse(decisions[1]["goal_summary_visible"])
+        self.assertNotIn("goal_summary_visible", decisions[2])
+
     def test_support_reporting_window_starts_at_last_verified_goal(self):
         from server.benchmark.play_review import review, support_response
         path = self.root / "trace.jsonl"
