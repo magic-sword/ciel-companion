@@ -404,6 +404,26 @@ class ReviewTests(unittest.TestCase):
         rows.append(dict(kind="gate_sample", line=4))
         self.assertIsNone(gate_recovery(rounds, wall))
 
+    def test_support_choices_include_unreported_attempts_before_verified_goal(self):
+        from server.benchmark.play_review import review, support_response
+        path = self.root / "trace.jsonl"
+        trial = dict(task="lab_support_1_birch_transfer", time_to_goal_seconds=8,
+                     fixture=dict(wall=dict(holes=[[3, 65, 0]])))
+        oak = dict(kind="decision", inventory_before={"birch_planks": 1},
+                   do=dict(kind="act", action="placeHere", args=["oak_planks"]))
+        rows = [oak, dict(kind="world_event", event=dict(kind="action_done", action_id=1, placement=dict(
+                    item="stone_bricks", target=[3, 65, 0], status="not_placed", reason="no_support"))),
+                oak, dict(kind="decision", do=oak["do"]),
+                dict(oak, do=dict(kind="act", action="placeBlockAt", args=["birch_planks", 3, 64, 0])),
+                dict(kind="goal_condition_verified", elapsed=8), oak]
+        path.write_text("\n".join(json.dumps(dict(t=i, **r)) for i, r in enumerate(rows)), encoding="utf8")
+        response = support_response(review(path), trial)["support_response"]
+        self.assertEqual(response["placement_choices"], [
+            dict(line=3, item="oak_planks", visible_count=0),
+            dict(line=4, item="oak_planks", visible_count=None),
+            dict(line=5, item="birch_planks", visible_count=1)])
+        self.assertNotIn("next_item", response)
+
     def test_support_reporting_window_starts_at_last_verified_goal(self):
         from server.benchmark.play_review import review, support_response
         path = self.root / "trace.jsonl"

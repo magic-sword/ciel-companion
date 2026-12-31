@@ -361,6 +361,9 @@ def review(trace: Path, *, workshop=False):
                 event.update(furnace_view(e.get("surroundings_before")))
                 if label == "end" and choice.get("outcome") in ("done", "cannot", "waiting_owner"):
                     event["outcome"] = choice["outcome"]
+                if (label in ("placeBlockAt", "placeHere") and isinstance(args, list) and args
+                        and isinstance(args[0], str) and re.fullmatch(r"[a-z0-9_]{1,64}", args[0])):
+                    event["placement_item"] = args[0]
                 if label == "smeltItem" and isinstance(args, list) and args:
                     if isinstance(args[0], str) and re.fullmatch(r"[a-z0-9_]+", args[0]):
                         event["smelt_input"] = args[0]
@@ -735,6 +738,15 @@ def support_response(rounds, trial):
             result["completion_observed"] = trial.get("completion_observed")
     if failed is not None:
         result["failure_line"] = reports[failed]["line"]
+        # A choice can fail before the server emits any placement report.
+        result["placement_choices"] = [
+            dict(line=e["line"], item=e["placement_item"],
+                 visible_count=e["inventory_before"].get(e["placement_item"], 0)
+                 if "inventory_before" in e else None)
+            for row in rounds for e in row["events"]
+            if e["kind"] == "decision" and "placement_item" in e and e["line"] > result["failure_line"]
+            and ("verified_line" not in result or e["line"] < result["verified_line"])]
+
         retry = next((i for i in attempts if i > failed), None)
         if retry is not None:
             result["retry_line"] = reports[retry]["line"]
