@@ -10,6 +10,22 @@ from server.benchmark.world import World
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
+    def test_direct_stacks_preserve_material_roles_without_coordinates_or_replacements(self):
+        from server.benchmark.lab import direct_stacks
+        tasks = {t['id']: t for t in load_tasks()}
+        for label, lower, upper in [('wood', 'oak_planks', 'oak_stairs'), ('glass', 'glass', 'oak_planks')]:
+            rows = [dict(kind='placement', arena=1, line=i, status='placed', before='air',
+                         after=item, item=item, target=[15, 64+i, -4]) for i, item in enumerate((lower, lower, upper))]
+            [(lines, note)] = direct_stacks(rows)
+            self.assertEqual(lines, [0, 1, 2])
+            self.assertNotIn('15', note)
+            for rise in (1, 2):
+                task = tasks[f'lab_support_{rise}']
+                name = task['id'] + '_' + label
+                self.assertEqual(tasks[name], dict(task, id=name, study_knowledge=note))
+            for change in [dict(arena=2), dict(in_skill=1), dict(before='stone'), dict(target=[16, 65, -4])]:
+                self.assertFalse(list(direct_stacks([rows[0], dict(rows[1], **change), rows[2]])))
+
     def test_support_memory_is_relative_and_uses_only_verified_direct_retries(self):
         from server.benchmark.lab import extract_support_memory
         def step(line, y, item):

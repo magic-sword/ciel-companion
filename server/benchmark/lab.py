@@ -163,6 +163,31 @@ def extract_support_memory(events, *, relative):
     return support_memory(miss['item'], support['item'], relative=relative)
 
 
+def stack_memory(base, top):
+    if not all(re.fullmatch(r'[a-z0-9_]{1,64}', item) for item in (base, top)):
+        raise ValueError('Unexpected block name')
+    return f'## play\n- [fact] {base} を下から縦に2個置き、そのすぐ上に {top} を1個置けた。\n'
+
+
+def direct_stacks(events):
+    """Three consecutive new placements, ascending in one column without replacing blocks."""
+    placements = [e for e in events if e['kind'] == 'placement']
+    for a, b, c in zip(placements, placements[1:], placements[2:]):
+        if a.get('arena') is None or any(
+                e.get('arena') != a['arena'] or e.get('in_skill') is not None or e.get('status') != 'placed'
+                or e.get('before') != 'air' or not e.get('item') or e.get('after') != e['item']
+                for e in (a, b, c)):
+            continue
+        if a['item'] != b['item'] or a['item'] == c['item']:
+            continue
+        xyz = a.get('target')
+        if not isinstance(xyz, list) or len(xyz) != 3 or not all(type(v) is int for v in xyz):
+            continue
+        x, y, z = xyz
+        if b.get('target') == [x, y + 1, z] and c.get('target') == [x, y + 2, z]:
+            yield [a['line'], b['line'], c['line']], stack_memory(a['item'], c['item'])
+
+
 def study_tasks(tasks):
     base = {task['id']: task for task in tasks}
     meadow = dict(base['play_meadow'], id='lab_meadow')
@@ -362,6 +387,9 @@ def study_tasks(tasks):
                       holes=1, inventory={'stone_bricks': 1, 'oak_planks': height},
                       prompt='石レンガを指定の位置 {holes} に1個置いてください。石レンガの土台は残してください。')
         result.append(target)
+        # P109 direct placements, lines 42/50/64 and 72/83/94.
+        for label, lower, upper in [('wood', 'oak_planks', 'oak_stairs'), ('glass', 'glass', 'oak_planks')]:
+            result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=stack_memory(lower, upper)))
         for label in ('order', 'relative'):
             note = support_memory('oak_stairs', 'oak_planks', relative=label == 'relative')
             result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=note))
