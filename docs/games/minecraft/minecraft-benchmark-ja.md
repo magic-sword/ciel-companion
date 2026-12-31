@@ -592,6 +592,10 @@ Pop-Location
 
 `manifest.support_recall` は提示条件、試行の `recovery_source` は参照元・判定理由・空きの深さ・所持照会・選択した行番号と候補文ハッシュを記録する。操作結果の `play_recovery_shown` と次の判断の `action_summaries` も照合する。
 
+### 新しく置いたブロックの直下の観測
+
+`lab_beam_headroom_hidden` と `lab_beam_headroom_shown` は lab_gate_beam と同じ依頼・所持品・採点。技の外で空気からブロックへの設置を初めて確認したとき、両条件でその1段下と2段下を block_at で照会する。shown だけ操作要約に設置前後の変化と直下2マスの座標・ブロック名を追記する。下方の状態は設置後のみの観測。通行可否や正解座標は伝えない。初手で正しい高さを選んだ件数と、通路を塞いだ後に直した件数を分ける。
+
 ### 既設のブロックの上に置いた経験
 
 `loop --task lab_gate_beam --task lab_gate_beam_planks --seed 7319 --workspace spontaneous-workshop-109-stocked109 --workspace-scope game --actions assisted-items --blocked-action '!obtainItem' --support-recall existing-shown --failure-streak 6 --run-seconds 600` で既設の柱に梁を渡す。通常は石レンガ3個、planks はオークの板材2枚も支給する。梁の3マス、柱と土台を維持したか、通路6マスが空気かをサーバーで確認する。
