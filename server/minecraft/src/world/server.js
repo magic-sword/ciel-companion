@@ -72,7 +72,15 @@ export class WorldSession {
           (output.includes(reached) ? output.replace(reached, report) : output + '\n' + report).trim();
       }
       if (result.ok && rest.note?.door_sync) result.door_sync = rest.note.door_sync;
-      if (result.ok && rest.note?.break_drop_sync) result.break_drop_sync = rest.note.break_drop_sync;
+      if (result.ok && rest.note?.break_drop_sync) {
+        result.break_drop_sync = rest.note.break_drop_sync;
+        const { appeared, item } = result.break_drop_sync;
+        if (appeared && item) {
+          // The entity can move after spawning. Use the live observation for its location.
+          result.summary = `操作 #${id} が終わった。結果：${result.output ?? ''}`.trimEnd()
+            + `\n${item} の落下物が出現した。落ちている品はその位置へ移動して触れると拾える。collectBlocks は周囲のブロックを新たに掘る操作。`;
+        }
+      }
       if (result.ok && rest.note?.break_sync) result.break_sync = rest.note.break_sync;
       if (result.ok && rest.note?.smelt_sync) result.smelt_sync = rest.note.smelt_sync;
       if (result.ok && rest.note?.placement) {

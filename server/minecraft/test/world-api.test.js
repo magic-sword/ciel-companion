@@ -404,6 +404,22 @@ test('pickup diagnostics sample an existing observation and the next movement wi
   } finally { w.close(); }
 });
 
+test('break feedback distinguishes an observed drop from digging another block', async () => {
+  const output = 'Broke stone at x:3.0, y:66.0, z:0.0.';
+  const sync = [{ appeared: 1, item: 'cobblestone' }, { appeared: 0, timeout: 1 }];
+  const w = await setup({ run: async () => ({ ok: true, note: { output, break_drop_sync: sync.shift() } }) });
+  try {
+    await w.join();
+    for (let i = 0; i < 2; i++)
+      await w.call('POST', '/act', { action: 'breakBlockAt', args: [3, 66, 0], wait_ms: 1000 });
+    const [drop, timeout] = await events(w, 'action_done');
+    assert.equal(drop.output, output);
+    assert.ok(drop.summary.includes(output));
+    assert.match(drop.summary, /cobblestone の落下物.*移動.*collectBlocks/);
+    assert.equal(timeout.summary, undefined);
+  } finally { await w.close(); }
+});
+
 test('distant break waits for a matching drop without moving or waiting on the approach', async () => {
   const command = { breakAt: [0, 62, 1], token: new AbortController() };
   const bot = Object.assign(new EventEmitter(), {
@@ -423,6 +439,7 @@ test('distant break waits for a matching drop without moving or waiting on the a
   bot.emit('itemDrop', { position: new Vec3(0.5, 62.5, 1.5), getDroppedItem: () => ({ name: 'cobblestone' }) });
   assert.equal(await pending, 42);
   assert.equal(command.dropSync.appeared, 1);
+  assert.equal(command.dropSync.item, 'cobblestone');
   assert.equal(command.directDrop, undefined);
   assert.equal(bot.listenerCount('itemDrop'), 0);
 });
