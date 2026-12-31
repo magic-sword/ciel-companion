@@ -570,6 +570,10 @@ Pop-Location
 
 3段の `lab_support_3_column_first_4` に対し、末尾 `_bottom` は観測結果の表示順だけを反転する。`_boundary` は通常の順序に、同じ列で空気の直下に名前の分かる非空気ブロックがある各組の座標と上下関係を添える。設置可否や到達距離の判定には使わない。両比較で初回の失敗位置から下4マスを近い順に照会し、遊びの経験は位置関係を含めて提示する。`column_observations` の `cells` は照会順、`displayed_y` は表示順。`_boundary` の `boundary_shown` は該当する組を表示したかを示す。
 
+3段の `lab_support_3_column_first_4_stack_material` と `lab_support_3_column_mirror_stack_material` は、各IDの末尾に `_withheld` を付けると、同じ検索と所持照会で選んだ積み上げ・支えの両方を伏せる。選んだ記録は `recovery_source.withheld` に残し、下4マスの表示は維持する。
+
+同じ配置で併記と対照（非提示または積み上げ単独）を1回ずつ実行した組は、リポジトリのルートから `python -m server.benchmark.column_pairs 実行ディレクトリ ...` で照合できる。各ディレクトリは `report.json` と2件の行動記録を含む。同じ版・同じ種類の対照ごとに分ける。初回失敗に続く判断に通知が入り、経験文を除いた要約が組内で一致するかを確認する。実行順の `choice` は選択、`brick` は目標列の支えへの石レンガ設置、`outside` は目標確認前（未確認なら終了まで）に別の列で空気から設置材料に変わった通知。成否と別に記録する。両条件の順序や配置数は結果の実行IDと照合する。
+
 3段の `lab_support_3_column_mirror_stack` と `lab_support_3_column_mirror_stack_material` は、対応する `first_4` の配置を開始地点の反対側に移す。奇数 seed の列は (x,z) = (-3,0)、偶数は (0,-3)。土台は高さ63、目標は67。経験の抽出・表示と達成条件は各元課題と共通。`column_observations.next_choice.placement_item` は照会後の最初の判断で指定した設置材料。材料が読み取れない場合や移動などでは省略する。実際の設置は操作の結果で確認する。
 
 3段の `lab_support_3_column_first_4_stack_material` は、下記の積み上げと同じ遊びの記録から、同じ材料を支えに使って設置に成功した最後の修正例を探す。見つかれば材料と結果の1文を積み上げの記録に添える。該当例がなければ積み上げだけを提示する。両条件で同じ在庫照会を行い、照合した修正例は `selected.repair`、実際に添えた場合の行番号は `included_repair_lines`、提示した全文のハッシュは `shown_sha256` に残す。
