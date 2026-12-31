@@ -230,7 +230,7 @@ def review(trace: Path, *, workshop=False):
                 skill_operations.clear()
                 if not isinstance(e.get("immediate_dig"), bool):
                     continue
-            elif kind not in {"play", "sample_ready", "gate_sample", "decision", "world_continued", "world_already_done", "round_carry", "skill", "skill_read", "skill_written", "skill_restored", "world_refused",
+            elif kind not in {"play", "sample_ready", "gate_sample", "first_decision_input", "decision", "world_continued", "world_already_done", "round_carry", "skill", "skill_read", "skill_written", "skill_restored", "world_refused",
                             "play_memo_choice", "play_memos", "reflect", "reflect_timeout", "reflect_unreadable"}:
                 continue
             if kind == "play" or not rounds:
@@ -246,7 +246,16 @@ def review(trace: Path, *, workshop=False):
                     request_line = None
             if isinstance(result.get("at"), (float, int)):
                 event["body_seconds"] = round(result["at"] - start, 3)
-            if kind in ("goal_condition_verified", "supported_placement"):
+            if kind == "first_decision_input":
+                hashes = e.get("sha256")
+                if not isinstance(hashes, dict):
+                    continue
+                keys = ("request", "system", "history", "response_format", "settings", "observation", "prompt")
+                event["sha256"] = {k: hashes[k] for k in keys if isinstance(hashes.get(k), str)
+                                   and re.fullmatch(r"[a-f0-9]{64}", hashes[k])}
+                if "request" not in event["sha256"]:
+                    continue
+            elif kind in ("goal_condition_verified", "supported_placement"):
                 event["elapsed"] = e["elapsed"]
             elif kind == "world_check":
                 event["predicate"] = "block_at"
