@@ -872,6 +872,35 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('vertical_neighbors', later)
             self.assertEqual(client.check.await_count, 2)
 
+    async def test_decision_hashes_preserve_request_and_separate_input_changes(self):
+        from server.benchmark.lab import first_decision_client
+        backend = Mock()
+        backend.chat.completions.create = AsyncMock(return_value=object())
+
+        async def capture(system='secret system', observation='secret state', prompt='secret task',
+                          schema=None, temperature=0.2, suffix=True):
+            trace = Mock()
+            create = first_decision_client(backend, trace, prompt).chat.completions.create
+            message = observation + ('\n\n博士：' + prompt if suffix else '')
+            request = dict(messages=[dict(role='system', content=system), dict(role='user', content=message)],
+                           response_format=schema or {'a': 1, 'b': 2}, temperature=temperature, stream=True)
+            result = await create(**request)
+            self.assertIs(result, backend.chat.completions.create.return_value)
+            backend.chat.completions.create.assert_called_with(**request)
+            await create(messages=[])
+            trace.assert_called_once()
+            self.assertNotIn('secret', str(trace.call_args))
+            return trace.call_args.kwargs['sha256']
+
+        base = await capture()
+        self.assertEqual(base, await capture())
+        for args, changed in [({'system': 'new'}, {'system'}), ({'observation': 'new'}, {'history', 'observation'}),
+                              ({'prompt': 'new'}, {'history', 'prompt'}), ({'temperature': 0}, {'settings'}),
+                              ({'schema': {'b': 2, 'a': 1}}, {'response_format'})]:
+            other = await capture(**args)
+            self.assertEqual({k for k in base if base[k] != other[k]}, changed | {'request'})
+        self.assertNotIn('observation', await capture(suffix=False))
+
     async def test_view_along_pillars_distinguishes_ray_hit_from_requested_cell(self):
         tasks = {t['id']: t for t in load_tasks()}
         for label, side in [('north', -1), ('south', 1)]:

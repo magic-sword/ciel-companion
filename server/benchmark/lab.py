@@ -354,6 +354,35 @@ def add_play_recovery(live):
     return evidence
 
 
+def first_decision_client(client, trace, prompt):
+    """Bind only after prepare. Keep JSON key order, including schema property order."""
+    from types import SimpleNamespace
+
+    def fingerprint(value):
+        encoded = json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+        return hashlib.sha256(encoded.encode('utf8')).hexdigest()
+
+    first = True
+
+    async def create(**kwargs):
+        nonlocal first
+        if first:
+            first = False
+            messages = kwargs['messages']
+            parts = dict(request=fingerprint(kwargs), system=fingerprint(messages[0]),
+                         history=fingerprint(messages[1:]), response_format=fingerprint(kwargs['response_format']),
+                         settings=fingerprint({k: v for k, v in kwargs.items() if k not in ('messages', 'response_format')}))
+            suffix = '\n\n博士：' + prompt
+            if (len(messages) == 2 and messages[-1]['role'] == 'user'
+                    and messages[-1]['content'].endswith(suffix)):
+                parts['observation'] = fingerprint(messages[-1]['content'][:-len(suffix)])
+                parts['prompt'] = fingerprint(prompt)
+            trace('first_decision_input', sha256=parts)
+        return await client.chat.completions.create(**kwargs)
+
+    return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+
+
 def inventory_order_client(base, first, trace):
     """Vary only the order of the two supplied entries in the text observation."""
     class InventoryOrderClient(base):
