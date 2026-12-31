@@ -386,6 +386,10 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             driver.act = AsyncMock(return_value=dict(ok=True, placement=dict(status='placed')))
             await driver._play(task)
             self.assertEqual(driver.outcome, 'route_finished')
+            if case == 'torch_support':
+                self.assertEqual([call.args[0] for call in driver.act.await_args_list],
+                                 ['!craftRecipe("torch", 1)', '!placeBlockAt("torch", 1, 64, 0)',
+                                  '!collectBlocks("cobblestone", 1)'])
             final = dict(position=[-2.5, 64, 0.5], inventory={'cobblestone': 8},
                          scaffold_at_start=False, torch_intact=True, support_intact=True)
             self.assertTrue(achieved(task, initial, final))
