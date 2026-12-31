@@ -1019,9 +1019,10 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         from server.benchmark.mindcraft_tasks import progress
         from server.benchmark.navigation import task_items
         tasks = {t['id']: t for t in load_tasks()}
-        for distance in (0, 1, 2):
-            task = tasks[f'lab_drop_beam_{distance}']
-            self.assertEqual(task, dict(tasks['lab_drop_beam'], id=task['id'], modes=['world'], pickup_distance=distance))
+        for suffix, distance, height in [('high', 1, 66), ('0', 0, 64), ('1', 1, 64), ('2', 2, 64)]:
+            task = tasks[f'lab_drop_beam_{suffix}']
+            self.assertEqual(task['pickup_distance'], distance)
+            self.assertEqual(task.get('pickup_height', 64), height)
             self.assertIn('stone_bricks', task_items(task))
             validate_lab(SimpleNamespace(mode='world', seed=[7101], workspace=None, save_workspace=None), [task])
             driver = WorldDriver('test', Mock())
@@ -1031,7 +1032,7 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             driver._events = AsyncMock()
             await driver._play(task)
             self.assertEqual([c.args[0] for c in driver.act.await_args_list], [
-                '!breakBlockAt(3, 66, 0)', f'!goToCoordinates(3, 64, 0, {distance})'])
+                '!breakBlockAt(3, 66, 0)', f'!goToCoordinates(3, {height}, 0, {distance})'])
             driver.idle_pickup = True
             with self.assertRaisesRegex(RuntimeError, 'idle pickup'):
                 await driver._play(task)

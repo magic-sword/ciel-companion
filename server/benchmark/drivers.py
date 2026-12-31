@@ -504,7 +504,7 @@ class WorldDriver:
         else:
             raise RuntimeError('Missing beam center or pickaxe')
         await self.act('!breakBlockAt(3, 66, 0)')
-        await self.act(f"!goToCoordinates(3, 64, 0, {task['pickup_distance']})")
+        await self.act(f"!goToCoordinates(3, {task.get('pickup_height', 64)}, 0, {task['pickup_distance']})")
         # Drain late pickup notifications without retrying or moving again.
         await self._events(250)
         self.completed_at = time.time()

@@ -791,6 +791,7 @@ def study_tasks(tasks):
                    prompt='門の梁の中央{cells[1]}だけを外して、その石レンガを1個拾ってください。'
                           '梁の両端と柱、土台は残してください。')
     result.append(recover)
+    result.append(dict(recover, id='lab_drop_beam_high', modes=['world'], pickup_distance=1, pickup_height=66))
     for distance in (0, 1, 2):
         result.append(dict(recover, id=f'lab_drop_beam_{distance}', modes=['world'], pickup_distance=distance))
     for supply in ('none', 'outside'):
