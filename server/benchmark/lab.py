@@ -141,14 +141,16 @@ def furnace_view_tasks():
             yield dict(heat_task, id='lab_heat_' + layout + suffix, diagnostics=views[suffix])
 
 
-def support_memories(target, support, *, category=False):
+def support_memories(target, support, *, wording='id'):
     """Hold the failed attempt fixed while varying the reason and subsequent repair."""
     if not all(re.fullmatch(r'[a-z0-9_]{1,64}', item) for item in (target, support)):
         raise ValueError('Unexpected block name')
-    if category:
-        if not support.endswith('_planks'):
-            raise ValueError('Expected a plank support for the category study')
+    if wording == 'category' and support.endswith('_planks'):
         support = '板材'
+    elif wording == 'japanese' and support == 'oak_planks':
+        support = 'オークの板材'
+    elif wording != 'id':
+        raise ValueError('Unsupported material or wording for the recall study')
     miss = f'{target} は置けなかった。'
     reason = f'{target} は支え不足で置けなかった。'
     retry = f'その真下に {support} を置き、元の位置に {target} を置けた。'
@@ -251,7 +253,7 @@ async def match_support(examples, placement, check, *, fallback=False, checks=No
         return ranked[0]
 
 
-def load_support_search(live, *, mode="search", category=False):
+def load_support_search(live, *, mode='search', wording='id'):
     recordings = [_workshop(SUPPORT_PLAY.parent / ('smoke-play-blocked-' + run), name, sha)
                   for run, name, sha in EARLIER_WORKSHOPS]
     recordings.append(_workshop(SUPPORT_PLAY, SUPPORT_SNAPSHOT, SUPPORT_TRACE_SHA, live))
@@ -268,7 +270,7 @@ def load_support_search(live, *, mode="search", category=False):
         match = await match_support(examples, placement, check, fallback=mode == 'transfer', checks=checks)
         if match is not None:
             evidence['selected'] = match
-            note = support_memories(match['item'], match['support'], category=category)['relative']
+            note = support_memories(match['item'], match['support'], wording=wording)['relative']
             evidence['shown_sha256'] = hashlib.sha256(note.encode()).hexdigest()
             return note
 
@@ -547,7 +549,8 @@ def study_tasks(tasks):
                                  inventory=dict(alternate['inventory'], birch_planks=count), first_item=first)
                     result.append(stock)
                     if count == 1:
-                        category = dict(stock, id=stock['id'] + '_category', support_category=True)
+                        result.append(dict(stock, id=stock['id'] + '_japanese', support_wording='japanese'))
+                        category = dict(stock, id=stock['id'] + '_category', support_wording='category')
                         result.append(category)
                         for suffix, keep in [('open', False), ('keep', True)]:
                             prompt = category['prompt'] + ('足場はそのまま残してください。' if keep else '')

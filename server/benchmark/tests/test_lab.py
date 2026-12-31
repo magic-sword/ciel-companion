@@ -222,15 +222,16 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(high, dict(spare, id=high['id'], rise=2))
         self.assertEqual(spare['rise'], 1)
 
-    async def test_category_changes_only_the_support_in_the_shown_record(self):
+    async def test_wording_changes_only_the_support_in_the_shown_record(self):
         import hashlib
         from unittest.mock import patch
         from server.benchmark import lab
         tasks = {t['id']: t for t in load_tasks()}
         for first in ('stone_bricks', 'birch_planks'):
             base = tasks[f'lab_support_1_stock_1_{first}']
-            name = base['id'] + '_category'
-            self.assertEqual(tasks[name], dict(base, id=name, support_category=True))
+            for wording in ('category', 'japanese'):
+                name = base['id'] + '_' + wording
+                self.assertEqual(tasks[name], dict(base, id=name, support_wording=wording))
 
         async def check(predicate, args):
             self.assertEqual(args, dict(item='oak_planks', count=1))
@@ -239,17 +240,19 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         example = dict(item='oak_stairs', support='oak_planks')
         miss = dict(item='stone_bricks', before='air', after='air', status='not_placed', reason='no_support')
         original = lab.support_memories('oak_stairs', 'oak_planks')['relative']
-        for category in (False, True):
+        for wording, label in [('id', 'oak_planks'), ('category', '板材'), ('japanese', 'オークの板材')]:
             with patch.object(lab, '_workshop', return_value=([], dict(trace_sha256='test'))), patch.object(
                     lab, 'support_examples', return_value=[example]):
-                lookup, evidence = lab.load_support_search(None, mode='transfer', category=category)
+                lookup, evidence = lab.load_support_search(None, mode='transfer', wording=wording)
             note = await lookup(miss, check)
-            self.assertEqual(note, original.replace('oak_planks', '板材') if category else original)
+            self.assertEqual(note, original.replace('oak_planks', label))
             self.assertEqual(evidence['shown_sha256'], hashlib.sha256(note.encode()).hexdigest())
             self.assertEqual(evidence['selected']['support'], 'oak_planks')
             self.assertIsNone(await lookup(miss, check))
         with self.assertRaises(ValueError):
-            lab.support_memories('oak_stairs', 'glass', category=True)
+            lab.support_memories('oak_stairs', 'glass', wording='category')
+        with self.assertRaises(ValueError):
+            lab.support_memories('oak_stairs', 'birch_planks', wording='japanese')
 
     async def test_birch_transfer_checks_once_in_both_arms_without_rewriting_memory(self):
         from unittest.mock import patch

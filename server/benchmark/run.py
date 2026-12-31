@@ -588,7 +588,7 @@ async def run(args, *, clock=time.monotonic):
                                 recall_note, result['recovery_source'] = load_play_recovery(LIVE)
                             elif task.get('play_recovery') in ('search', 'once', 'transfer'):
                                 recall_note, result['recovery_source'] = load_support_search(
-                                    LIVE, mode=task['play_recovery'], category=task.get('support_category', False))
+                                    LIVE, mode=task['play_recovery'], wording=task.get('support_wording', 'id'))
                         async with asyncio.timeout(min(args.setup_seconds,available)):
                             fixture = await asyncio.to_thread(world.reset, task, seed)
                             trial_task = bind_fixture(task, fixture)
