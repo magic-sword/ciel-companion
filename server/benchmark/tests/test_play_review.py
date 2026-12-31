@@ -1061,6 +1061,20 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(done['drop_sync'], {'ms': 3})
         self.assertNotIn('private', json.dumps(row))
 
+    def test_workshop_index_exports_a_single_stack_without_commands(self):
+        manifest = dict(mode="play", task_ids=["lab_workshop_stocked"], play=dict(rounds=1, decisions=0))
+        (self.root / "report.json").write_text(json.dumps(dict(manifest=manifest)))
+        rows = [dict(kind="play")]
+        for i in range(4):
+            y = 68 + i
+            rows.extend([dict(kind="world_act", command=f'placeBlockAt("oak_planks", 1, {y}, 2)', action_id=i),
+                         dict(kind="world_event", event=dict(kind="action_done", action_id=i, ok=True,
+                             placement=dict(item="oak_planks", status="placed", before="air", after="oak_planks",
+                                            target=[1, y, 2])))])
+        (self.root / "trace.jsonl").write_text("\n".join(
+            json.dumps(dict(t=i, **row)) for i, row in enumerate(rows)))
+        self.assertEqual(export(self.root)["column_runs"], [dict(item="oak_planks", lines=[3, 5, 7, 9])])
+
     def test_play_requests_are_not_choices(self):
         manifest = {"mode": "play", "play_conditions": {"keep_arena": True}, "play": {"rounds": 2, "decisions": 3}}
         (self.root / "report.json").write_text(json.dumps({"manifest": manifest}))

@@ -1276,6 +1276,8 @@ def export(root: Path):
     if m["mode"] == "play":
         workshop = m.get("task_ids") in (["lab_workshop"], ["lab_workshop_stocked"], ["lab_workshop_few_planks"])
         index["rounds"] = review(root / "trace.jsonl", workshop=workshop)
+        if workshop:
+            index["column_runs"] = read_columns(root / "trace.jsonl")
         index["direct_choices"] = play_choices(index["rounds"])
         index["activity"] = play_activity(root / "trace.jsonl", index["rounds"])
         index["history_boundaries"] = history_boundaries(root / "trace.jsonl")
