@@ -49,7 +49,7 @@ def digest(root: Path, *, game_only=False) -> str | None:
 
 
 def place_workspace(name: str, scope: str = 'all', *, live: Path = LIVE, snapshots: Path = SNAPSHOTS,
-                    study_knowledge: str | None = None) -> dict:
+                    study_knowledge: str | None = None, study_edit=None) -> dict:
     if study_knowledge and (name != 'empty' or scope != 'game'):
         raise ValueError('Study knowledge needs an empty game workspace')
     if scope not in ('all', 'game', 'game-no-skills'):
@@ -71,10 +71,12 @@ def place_workspace(name: str, scope: str = 'all', *, live: Path = LIVE, snapsho
         game = live / 'minecraft'
         game.mkdir()
         (game / 'KNOWLEDGE.md').write_bytes(study_knowledge.encode('utf8'))
+    revision = study_edit(live) if study_edit else None
     # The runner is root; the body that writes the workspace is not.
     for p in [live, *live.rglob('*')]:
         p.chmod(0o777 if p.is_dir() else 0o666)
     return {'name': name, 'scope': scope, 'sha256': digest(live),
+            **({'study_edit': revision} if revision else {}),
             **({'study_knowledge': True} if study_knowledge else {})}
 
 

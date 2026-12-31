@@ -1,9 +1,28 @@
 """Opt-in controlled studies on the dedicated flat research level."""
+import hashlib
 import re
 import time
 
 from .play import SNAPSHOTS
 from .play_variants import place_features
+
+
+GATE_SNAPSHOT = 'gate-p131-7319'
+GATE_VERSION = 'a96e58dc10d67ffba08f353609220ceafcbfc2f51559035d41ee368b7b563e28'
+
+
+def describe_beam_copy(live):
+    """Relabel only the frozen skill on a fresh trial copy. Keep the executable bytes."""
+    path = live / 'minecraft/skills/stone_brick_gate.js'
+    data = path.read_bytes()
+    version = hashlib.sha256(data).hexdigest()
+    if version != GATE_VERSION or not data.startswith(b'// when: '):
+        raise ValueError('Unexpected gate revision')
+    body = data.split(b'\n', 1)[1]
+    updated = '// when: 石レンガで門の梁3個を固定座標に配置\n'.encode() + body
+    path.write_bytes(updated)
+    return {'source': version, 'version': hashlib.sha256(updated).hexdigest(),
+            'body': hashlib.sha256(body).hexdigest()}
 
 
 # Arguments Ciel used on the frozen, parameterless skill in P58.
@@ -260,6 +279,8 @@ def study_tasks(tasks):
                 prompt='石レンガの門を完成させてください。高さ2の柱は2本とも建っていて、下端は{feet}です。'
                        '両方の柱の上を幅3の梁でつないでください。中央の通路は空け、柱と土台は残してください。')
     result.append(beam)
+    for original in (next(t for t in result if t['id'] == 'lab_gate'), beam):
+        result.append(dict(original, id=original['id'] + '_described', describe_beam=True))
     result.append(dict(beam, id='lab_gate_beam_materials', diagnostics='materials'))
     result.append(dict(beam, id='lab_gate_beam_clearance',
                        prompt=beam['prompt'].replace('中央の通路は空け', '中央の通路は高さ2マスを空け')))
@@ -356,6 +377,10 @@ def validate_lab(args, tasks):
             raise ValueError('Lab trials require a separate run with game scope')
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', args.workspace or ''):
             raise ValueError('Choose an initial workspace or empty')
+        if any(t.get('describe_beam') for t in tasks) and not (
+                args.mode == 'loop' and args.workspace == GATE_SNAPSHOT and args.workspace_scope == 'game'
+                and not args.save_workspace):
+            raise ValueError('Beam description requires the frozen gate workspace without export')
         if any(t.get('study_knowledge') for t in tasks) and not (
                 args.mode == 'loop' and args.workspace == 'empty' and args.workspace_scope == 'game'
                 and not args.save_workspace):

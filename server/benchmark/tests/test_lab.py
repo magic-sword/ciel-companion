@@ -10,6 +10,44 @@ from server.benchmark.world import World
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
+    def test_gate_description_changes_only_the_copy_header(self):
+        from hashlib import sha256
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from server.benchmark import lab
+        from server.benchmark.play import place_workspace
+
+        tasks = {t['id']: t for t in load_tasks()}
+        args = SimpleNamespace(mode='loop', workspace=lab.GATE_SNAPSHOT, workspace_scope='game', save_workspace=None)
+        for name in ('lab_gate', 'lab_gate_beam'):
+            task = tasks[name + '_described']
+            self.assertEqual(task, dict(tasks[name], id=name + '_described', describe_beam=True))
+            validate_lab(args, [task])
+        for key, value in [('workspace', 'empty'), ('workspace_scope', 'all'), ('save_workspace', 'another')]:
+            with self.assertRaises(ValueError):
+                validate_lab(SimpleNamespace(**{**vars(args), key: value}), [task])
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            relative = Path('minecraft/skills/stone_brick_gate.js')
+            source = root / lab.GATE_SNAPSHOT / relative
+            source.parent.mkdir(parents=True)
+            original = b'// when: old\n// args: \nasync function main() {}\n'
+            source.write_bytes(original)
+            live = root / 'live'
+            def prepare():
+                return place_workspace(args.workspace, 'game', live=live, snapshots=root,
+                                       study_edit=lab.describe_beam_copy)
+            with self.assertRaisesRegex(ValueError, 'revision'):
+                prepare()
+            with patch.object(lab, 'GATE_VERSION', sha256(original).hexdigest()):
+                info = prepare()['study_edit']
+            updated = (live / relative).read_bytes()
+            self.assertEqual(source.read_bytes(), original)
+            self.assertNotEqual(original, updated)
+            self.assertEqual(original.split(b'\n', 1)[1], updated.split(b'\n', 1)[1])
+            self.assertEqual(info['version'], sha256(updated).hexdigest())
+
     def test_stocked_workshop_changes_only_the_supplies(self):
         tasks = {t['id']: t for t in load_tasks()}
         base, stocked = tasks['lab_workshop'], tasks['lab_workshop_stocked']
