@@ -596,6 +596,12 @@ Pop-Location
 
 #### 経験文以外の推論入力の照合
 
+`lab_beam_center_empty_hand` は梁の中央と柱の下端、`lab_beam_cells_empty_hand` は梁の中央と両端を指定する。どちらも高さ2の既設柱2本、石レンガ3個と板材2枚、空手開始。手順は指定しない。梁の3マスと通路、柱・土台を従来の門と同じ条件で検査する。経験の選択には操作結果、下方の観測、在庫、保存した遊びだけを渡す。
+
+support_pairs は初手の推論引数の一致を first_request_equal、候補選択の結果を各側の lookup に示す。初手の記録が欠けるか重複すると null。not_triggered は検索対象の失敗なし、insufficient_stock は照会で材料不足。いずれも経験文の効果の比較には使わず、differences に missing_evidence を残す。
+
+play_review の beam_response は梁の3マスに対する最初の設置報告と、空気から指定した材料に変わった記録を区別する。in_skill はプログラム内での実行を示す。最終状態は final_blocks、passage_clear、intact で確認する。after_goal.decisions の break_shortage は判断後、次の判断か記録末尾までに新たに受理・完了した直接操作が1件で、出力が道具不足を明示した場合の記録。未記録から破壊の成否を推定しない。
+
 初手と候補選択直後の support_view は、実際に送った観測文を一意に確認できた場合だけ記録する。観測文全体、元データから項目を1つずつ除いて再描画した文、直前のモデル応答をそれぞれハッシュ化する。held_index は持ち物一覧内の位置（先頭0、一覧外-1、空手は null）で、ホットバーの番号ではない。support_pairs の observations は first と recall ごとに観測文の一致、異なる場合に除外すると一致する項目、直前の応答の一致を示す。記録の欠落や重複で判定できない段階は null。項目を除いた一致は原因の調査用で、後述の differences の判定は緩めない。
 
 `lab_support_1_empty_hand`、`lab_support_2_empty_hand`、`lab_support_3_empty_hand` は石レンガと板材を inventory.0 と inventory.1 に入れる。前の試行で選択したホットバーの位置にかかわらず空手で始め、サーバーで手持ちと所持数を確認する。通常の配布を使う課題とは別集計にし、両条件とも同じ課題で測る。
