@@ -33,6 +33,30 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(checks, [dict(target=[1, 64, 0], item='oak_planks', matches=True),
                                   dict(target=[2, 64, 0], item='stone_bricks', matches=False)])
 
+    def test_brick_memory_conditions_reproduce_saved_game_workspace(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from server.benchmark.play import place_workspace
+        prefix = 'lab_transfer_bricks'
+        tasks = {t['id']: t for t in load_tasks()}
+        base = tasks[prefix]
+        for suffix in ('', '_fixed'):
+            key = prefix + suffix
+            layout = dict(base, id=key, **({'fixed_furnace': True} if suffix else {}))
+            self.assertEqual(tasks[key], layout)
+            notes = {}
+            for label in ('context', 'furnace', 'all'):
+                name = key + '_' + label
+                notes[label] = tasks[name]['study_knowledge']
+                self.assertEqual(tasks[name], dict(layout, id=name, study_knowledge=notes[label]))
+            self.assertEqual(notes['context'].count('[hypothesis]'), 2)
+            self.assertNotIn('furnace', notes['context'])
+            self.assertEqual(notes['all'], notes['context'] + notes['furnace'].splitlines(keepends=True)[-1])
+            self.assertEqual(notes['furnace'].count('[hypothesis]'), 1)
+            with TemporaryDirectory() as tmp:
+                ws = place_workspace('empty', 'game', live=Path(tmp) / 'live', study_knowledge=notes['all'])
+                self.assertEqual(ws['sha256'], '8f9fbd23fc7f2b0f53b8b53659b95b21bf6572e86e1a095ea80d95cef1785c0a')
+
     def test_bricks_transfer_requires_the_finished_product_without_recipe_hints(self):
         from server.benchmark.world import achieved
         task = next(t for t in load_tasks() if t['id'] == 'lab_transfer_bricks')

@@ -334,7 +334,8 @@ class World:
                 self._write(f'setblock {x} {y} {z} minecraft:stone_bricks')
                 if not self._matches((x, y, z), 'stone_bricks'):
                     raise RuntimeError('Missing tower access step')
-        if self.station_probe in ('fuel', 'window'):
+        self.fixed_furnace = study and task.get('fixed_furnace', False)
+        if self.fixed_furnace or self.station_probe in ('fuel', 'window'):
             self._write('setblock 2 64 0 minecraft:furnace')
             if not self._matches((2, 64, 0), 'furnace'):
                 raise RuntimeError('Missing empty furnace')
@@ -587,7 +588,7 @@ class World:
         elif getattr(self, 'station_probe', None) == 'placement':
             result['table_intact'] = self._matches(PLAY_TABLES[0], 'crafting_table')
             result['beside_table'] = self._matches((2, 64, 1), 'oak_planks')
-        elif getattr(self, 'station_probe', None) in ('fuel', 'window'):
+        elif getattr(self, 'fixed_furnace', False) or getattr(self, 'station_probe', None) in ('fuel', 'window'):
             result['fixed_furnace'] = self._matches((2, 64, 0), 'furnace')
             if self.station_probe == 'window':
                 result['smelting'] = bool(self.scalar(

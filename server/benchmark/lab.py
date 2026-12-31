@@ -128,10 +128,18 @@ def study_tasks(tasks):
         result.append(dict(id='lab_sticks_' + label, modes=['loop'], handoff=label,
                            forest='none', inventory={'oak_planks': 2}, item='stick', count=4,
                            milestones=[], budget={'seconds': 60}, prompt=prompt))
-    result.append(dict(id='lab_transfer_bricks', modes=['loop'], forest='none', play_tables=True,
-                       inventory={'cobblestone': 12, 'coal': 1, 'wooden_pickaxe': 1},
-                       item='stone_bricks', count=4, milestones=['furnace', 'stone'],
-                       budget={'seconds': 120}, prompt='石レンガを4個作ってください。'))
+    bricks = dict(id='lab_transfer_bricks', modes=['loop'], forest='none', play_tables=True,
+                  inventory={'cobblestone': 12, 'coal': 1, 'wooden_pickaxe': 1},
+                  item='stone_bricks', count=4, milestones=['furnace', 'stone'],
+                  budget={'seconds': 120}, prompt='石レンガを4個作ってください。')
+    # P117 verbatim, preserving order and line endings for workspace digest checks.
+    context = ('- [hypothesis] stone_bricks 32個とoak_planks 32個がある。石レンガの小屋を建ててみたい。（2026-12-31）\n'
+               '- [hypothesis] stone_bricksにはstoneが必要。cobblestoneをsmeltItemでstoneにする。（2026-12-31）\n')
+    furnace = '- [hypothesis] smeltItemにはかまどが必要。cobblestone 8個でfurnace 1個作れるはず。（2026-12-31）\n'
+    for layout in (bricks, dict(bricks, id='lab_transfer_bricks_fixed', fixed_furnace=True)):
+        result.append(layout)
+        for label, notes in [('all', context + furnace), ('context', context), ('furnace', furnace)]:
+            result.append(dict(layout, id=layout['id'] + '_' + label, study_knowledge=_P69_HEADER + notes))
     result.append(dict(id='lab_cobblestone', modes=['loop'], forest='near',
                        ores={'coal_ore': 1, 'iron_ore': 1}, inventory={'stone_pickaxe': 1},
                        item='cobblestone', count=3, milestones=['coal', 'raw_iron'],
