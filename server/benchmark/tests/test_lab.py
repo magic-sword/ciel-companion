@@ -659,6 +659,20 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(achieved(task, initial, failed))
             self.assertEqual(progress(task, [], initial, failed)['target'], 0)
 
+    def test_remaining_glass_requires_three_more_for_either_furnace_view(self):
+        from server.benchmark.world import achieved
+        tasks = {t['id']: t for t in load_tasks()}
+        base = tasks['lab_heat_hot']
+        self.assertEqual(base['inventory'], dict(glass=1, sand=3))
+        for heat in ('hot', 'cold'):
+            for suffix in ('', '_view'):
+                name = 'lab_heat_' + heat + suffix
+                task = tasks[name]
+                self.assertEqual(task, dict(base, id=name, furnace_heat=heat,
+                    diagnostics='furnace-light' if suffix else 'furnace-position'))
+                for n in (1, 3, 4):
+                    self.assertEqual(achieved(task, base, dict(inventory=dict(glass=n))), n == 4)
+
     async def test_hot_furnace_requires_a_second_batch_without_spare_coal(self):
         from server.benchmark.world import achieved
         task = next(t for t in load_tasks() if t['id'] == 'lab_station_heat')

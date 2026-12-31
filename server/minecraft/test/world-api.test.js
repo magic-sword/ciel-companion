@@ -201,6 +201,32 @@ test('recent placement can replace the last visible cell but cannot reveal a hid
   } finally { await w.close(); }
 });
 
+test('the furnace trial reports only the visible position and optional lit state', async () => {
+  for (const diagnostics of ['furnace-position', 'furnace-light']) {
+    const w = await setup();
+    try {
+      const { bot } = w;
+      bot.entity.position = new Vec3(0.5, 64, 0.5);
+      const pos = new Vec3(2, 64, 0);
+      let lit = true;
+      bot.blockAt = p => p.equals(pos)
+        ? { name: 'furnace', getProperties: () => ({ lit }) }
+        : { name: 'air', boundingBox: 'empty' };
+      bot.world = { raycast: () => ({ position: pos }) };
+      const { json } = await w.call('POST', '/join', { diagnostics });
+      assert.equal(json.diagnostics, diagnostics);
+      w.setToken(json.token);
+      const view = async () => (await w.call('GET', '/observe')).json.surroundings ?? '';
+      const prefix = '見えるかまど（x,y,z）：furnace (2,64,0)';
+      assert.equal(await view(), prefix + (diagnostics === 'furnace-light' ? ' 点火中。' : '。'));
+      lit = false;
+      assert.equal(await view(), prefix + (diagnostics === 'furnace-light' ? ' 消火中。' : '。'));
+      bot.world.raycast = () => ({ position: pos.offset(-1, 0, 0) });
+      assert.equal(await view(), '');
+    } finally { await w.close(); }
+  }
+});
+
 test('material view only shows visible cells on an opted-in session', async () => {
   const w = await setup();
   try {

@@ -336,7 +336,8 @@ class World:
                     raise RuntimeError('Missing tower access step')
         self.fixed_furnace = study and task.get('fixed_furnace', False)
         if self.fixed_furnace or self.station_probe in ('fuel', 'window'):
-            self._write('setblock 2 64 0 minecraft:furnace')
+            state = '[lit=true]{lit_time_remaining:1400s,lit_total_time:1600s}' if task.get('furnace_heat') == 'hot' else ''
+            self._write('setblock 2 64 0 minecraft:furnace' + state)
             if not self._matches((2, 64, 0), 'furnace'):
                 raise RuntimeError('Missing empty furnace')
         self.furnace_probe = task.get('furnace_probe') if study and deep else None
@@ -437,6 +438,13 @@ class World:
             self._write('gamemode creative Bench_Owner')
             self._write(f'tp Bench_Owner {self.recipient_x} 64 0.5')
         self._check_owner()
+        if self.fixed_furnace and task.get('furnace_heat'):
+            lit = task['furnace_heat'] == 'hot'
+            remaining = self.scalar('data get block 2 64 0 lit_time_remaining')
+            if (not self._matches((2, 64, 0), 'furnace[lit=' + str(lit).lower() + ']')
+                    or (remaining < 1000 if lit else remaining != 0)
+                    or self.scalar('data get block 2 64 0 Items')):
+                raise RuntimeError(f'Unexpected furnace fixture, remaining ticks: {remaining}')
         owner = 'target' if self.navigation else 'spectator' if self.owner_online else 'offline'
         return {'owner': 'recipient' if self.recipient else owner,
                 **({'recipient_x': self.recipient_x} if self.recipient else {}),
@@ -449,6 +457,7 @@ class World:
                 **({'ores': [[name, x, 63, z] for name, x, z in ores]} if ores else {}),
                 **({'underground_checked': [-63, 59], 'workshop': self.workshop,
                     'restored_air': self.restored_air, 'removed_items': self.removed_items} if study else {}),
+                **({'furnace_ticks': remaining} if self.fixed_furnace and task.get('furnace_heat') else {}),
                 **({'play_tables': PLAY_TABLES} if task.get('play_tables') else {}),
                 **({'wall': self.wall} if self.wall else {}),
                 **({'farm': self.farm} if self.farm else {}),

@@ -7,7 +7,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseCommandMessage, executeCommand } from '../vendor/mindcraft/src/agent/commands/index.js';
 import { BlockView } from '../state.js';
 import { describeDrops } from './drops.js';
-import { describeMaterials } from './materials.js';
+import { describeMaterials, describeFurnace } from './materials.js';
 import { heldRecipeText } from './recipe-query.js';
 import { craftSummary } from './crafting.js';
 import { placementSummary, reviewPlacements } from './placement.js';
@@ -322,6 +322,7 @@ export function createWorldApi(deps) {
     const recent = s.materials === 'materials-recent' ? s.results.get(s.nextId)?.placement?.target : null;
     const surroundings = st?.connected === false ? '' : [
       describeDrops(deps.bot()), s.materials && describeMaterials(deps.bot(), recent),
+      s.furnaceView && describeFurnace(deps.bot(), s.furnaceView === 'furnace-light'),
     ].filter(Boolean).join('\n');
     s.probe?.observe(surroundings);
     return [200, { world: deps.world, owner: deps.owner, ...st, ...(surroundings && { surroundings }), owner_seen: ownerSeen(), references: deps.references?.() ?? null,
@@ -383,6 +384,8 @@ export function createWorldApi(deps) {
       session = s;
       if (['materials', 'materials-recent'].includes(body?.diagnostics) && deps.bot()?.entity)
         s.materials = body.diagnostics;
+      if (['furnace-light', 'furnace-position'].includes(body?.diagnostics) && deps.bot()?.entity)
+        s.furnaceView = body.diagnostics;
       if (body?.diagnostics === 'pickup' && deps.bot()?.entity) {
         s.runner = runner;
         s.probe = new PickupProbe(deps.bot(), s.events);
@@ -390,6 +393,7 @@ export function createWorldApi(deps) {
       log('世界APIが体を受け持った');
       return [200, { token: s.token, world: deps.world, owner: deps.owner, docs: '/docs', events_after: 0, ...(s.craftItems && { craft_items: true }),
         ...(s.materials && { diagnostics: s.materials }),
+        ...(s.furnaceView && { diagnostics: s.furnaceView }),
         reusable_actions: ['collectBlocks', s.craftItems ? 'craftItems' : 'craftRecipe', 'smeltItem'], ...(s.probe && {
         diagnostics: 'pickup', immediate_dig: process.env.CIEL_BENCH_IMMEDIATE_DIG === '1',
         idle_pickup: deps.bot().modes?.isOn('item_collecting'),

@@ -16,6 +16,22 @@ for (let x = -6; x <= 6; x++) {
 }
 offsets.sort((a, b) => a.distance2 - b.distance2);
 
+// Both comparison arms see the nearest visible furnace. The light is a block
+// property, not an estimate of remaining fuel or a peek inside the container.
+export function describeFurnace(bot, showLight) {
+  if (!bot?.entity) return '';
+  const origin = bot.entity.position.floored();
+  for (const { x, y, z } of offsets) {
+    const p = origin.offset(x, y, z);
+    const block = bot.blockAt(p, false);
+    if (block?.name !== 'furnace' || !canSee(bot, p)) continue;
+    const lit = block.getProperties?.().lit;
+    const state = showLight && typeof lit === 'boolean' ? (lit ? ' 点火中' : ' 消火中') : '';
+    return `見えるかまど（x,y,z）：furnace (${p.x},${p.y},${p.z})${state}。`;
+  }
+  return '';
+}
+
 export function describeMaterials(bot, recent = null) {
   if (!bot?.entity) return '';
   const origin = bot.entity.position.floored();

@@ -79,6 +79,14 @@ def study_tasks(tasks):
         result.append(dict(id='lab_station_' + case, modes=['world'], station_probe=case,
                            play_tables=True, forest='none', inventory=inv, milestones=list(dict(inv, cobblestone=1)),
                            item='cobblestone', count=1, budget={'seconds': 60}, prompt=''))
+    # One glass is already held. The inventory objective measures the three additional pieces.
+    for heat, view in [('hot', False), ('cold', True), ('cold', False), ('hot', True)]:
+        result.append(dict(id='lab_heat_' + heat + ('_view' if view else ''), modes=['loop'],
+                           forest='none', fixed_furnace=True, furnace_heat=heat,
+                           diagnostics='furnace-light' if view else 'furnace-position',
+                           inventory={'glass': 1, 'sand': 3}, milestones=['sand', 'coal'],
+                           item='glass', count=3, budget={'seconds': 90},
+                           prompt='手持ちのガラスを合計4個にしてください。'))
     result.append(dict(id='lab_station_heat', modes=['world'], station_probe='heat', fixed_furnace=True,
                        play_tables=True, forest='none', inventory={'sand': 4, 'coal': 1},
                        milestones=['sand', 'coal'], item='glass', count=4, budget={'seconds': 90}, prompt=''))
