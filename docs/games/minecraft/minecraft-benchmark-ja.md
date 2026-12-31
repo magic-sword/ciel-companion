@@ -596,6 +596,10 @@ Pop-Location
 
 #### 経験文以外の推論入力の照合
 
+`lab_beam_retain_bare` と `lab_beam_retain_pickaxe` は梁3マスの依頼で木のツルハシの有無を比較する。`lab_beam_below_pickaxe` では「中央の通路」を「梁の下の通路」に変更。いずれも空手で開始し、体を解放した後にサーバーで梁3マス、通路6マス、柱と土台6マスを再確認する。実行中の最終観測は final、解放後は after_release。解放後に条件が崩れた成功試行は beam_changed で失敗とし、修復数と進捗を再計算する。実行中の失敗を解放後の状態で救済しない。
+
+play_review の beam_retention は、途中で達成状態を失い time_to_goal_seconds が空になった場合も、全達成確認の行と時刻、初回達成からの状態変化、梁の破壊を選んだ行と座標、解放後の照合を残す。placement_visible は同じ場所への直近の直接設置成功の操作番号が判断に届いたかを示す。プログラム経由や通知記録なしは不明。破壊の選択だけでは実際に壊れたと扱わない。
+
 `lab_beam_center_empty_hand` は梁の中央と柱の下端、`lab_beam_cells_empty_hand` は梁の中央と両端を指定する。どちらも高さ2の既設柱2本、石レンガ3個と板材2枚、空手開始。手順は指定しない。梁の3マスと通路、柱・土台を従来の門と同じ条件で検査する。経験の選択には操作結果、下方の観測、在庫、保存した遊びだけを渡す。
 
 support_pairs は初手の推論引数の一致を first_request_equal、候補選択の結果を各側の lookup に示す。初手の記録が欠けるか重複すると null。not_triggered は検索対象の失敗なし、insufficient_stock は照会で材料不足。いずれも経験文の効果の比較には使わず、differences に missing_evidence を残す。
