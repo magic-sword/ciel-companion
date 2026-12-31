@@ -647,6 +647,8 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                     status='not_placed', reason='no_support', target=[-2, y, 4],
                     before='air', after='air')) for y in (79, 78)])
 
+        control = tasks['lab_support_3_column_first_4_withheld']
+        self.assertEqual(control, dict(tasks['lab_support_3_column_first_4'], id=control['id'], own_recall=False))
         for depth in (2, 4):
             task = tasks[f'lab_support_3_column_first_{depth}']
             self.assertEqual(task, dict(tasks['lab_support_3_column_once'], id=task['id'],

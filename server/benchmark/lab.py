@@ -572,6 +572,8 @@ def study_tasks(tasks):
             for depth in (2, 4):
                 result.append(dict(target, id=f'lab_support_3_column_first_{depth}', own_recall=True,
                                    show_neighbors=depth, probe_column='first'))
+            result.append(dict(target, id='lab_support_3_column_first_4_withheld', own_recall=False,
+                               show_neighbors=4, probe_column='first'))
             for label, refresh in [('once', False), ('refresh', True)]:
                 result.append(dict(target, id=f'lab_support_3_column_{label}', own_recall=True,
                                    show_neighbors=[True, refresh], probe_column=True))
