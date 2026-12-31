@@ -783,6 +783,17 @@ def support_response(rounds, trial):
                 for e in events if e["kind"] == "world_check" and e["line"] > verified["line"]
                 and e.get("target") == target and e.get("expected") == "stone_bricks"]
             result["completion_observed"] = trial.get("completion_observed")
+    # Repeated fresh placements imply the cell became empty between them. Do not infer who cleared it.
+    wrong = defaultdict(list)
+    for report in reports:
+        if "verified_line" in result and report["line"] >= result["verified_line"]:
+            break
+        item = report.get("item")
+        if (report.get("target") == target and report.get("status") == "placed"
+                and report.get("before") == "air" and item and item != "stone_bricks"
+                and report.get("after") == item):
+            wrong[item].append(report["line"])
+    result["repeated_wrong_placements"] = {item: lines for item, lines in wrong.items() if len(lines) > 1}
     supported = trial.get("time_to_supported_placement")
     if supported is not None:
         first = next((e for e in events if e["kind"] == "supported_placement"

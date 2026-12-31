@@ -524,6 +524,19 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(response["goal_checks"], [
             dict(line=5, matches=False, seconds_after_goal=3), dict(line=6, matches=True, seconds_after_goal=4)])
 
+    def test_repeated_wrong_placements_only_count_fresh_changes_at_the_goal(self):
+        from server.benchmark.play_review import support_response
+        trial = dict(task="lab_support_1_stock_1_stone_bricks", time_to_goal_seconds=10,
+                     fixture=dict(wall=dict(holes=[[3, 65, 0]])))
+        board = dict(kind="placement", status="placed", target=[3, 65, 0],
+                     item="birch_planks", before="air", after="birch_planks")
+        events = [board, dict(board, status="already_present"), dict(board, target=[3, 64, 0]),
+                  dict(board, before="glass"), dict(board, after="air"), board,
+                  dict(kind="goal_condition_verified", elapsed=10), board]
+        rounds = [dict(events=[dict(e, line=i) for i, e in enumerate(events, 1)])]
+        response = support_response(rounds, trial)["support_response"]
+        self.assertEqual(response["repeated_wrong_placements"], {"birch_planks": [1, 6]})
+
     def test_support_reporting_window_starts_at_last_verified_goal(self):
         from server.benchmark.play_review import review, support_response
         path = self.root / "trace.jsonl"
