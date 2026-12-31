@@ -191,10 +191,17 @@ export function doorToggle(bot, coords) {
   });
 }
 
-export function beginPlacement(bot, [item, ...coords]) {
+function blockCell(xyz) {
+  return xyz.length === 3 && xyz.every(Number.isFinite) ? xyz.map(Math.floor) : null;
+}
+
+export function feetCell(bot) {
   const pos = bot?.entity?.position;
-  const xyz = coords.length ? coords : [pos?.x, pos?.y, pos?.z];
-  const target = xyz.length === 3 && xyz.every(Number.isFinite) ? xyz.map(Math.floor) : null;
+  return blockCell([pos?.x, pos?.y, pos?.z]);
+}
+
+export function beginPlacement(bot, [item, ...coords]) {
+  const target = coords.length ? blockCell(coords) : feetCell(bot);
   const before = blockAt(bot, target)?.name ?? null;
   const start = { item, target, before };
   if (target && isDoor(item) && item !== before) {

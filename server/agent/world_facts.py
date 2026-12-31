@@ -19,6 +19,9 @@ def decision_evidence(seen, *, diagnostics=False):
         return {}
     inventory = seen.get('inventory')
     evidence = {'inventory_before': dict(inventory)} if isinstance(inventory, dict) else {}
+    pos = seen.get('pos')
+    if isinstance(pos, dict) and all(type(pos.get(k)) in (int, float) for k in 'xyz'):
+        evidence['position_before'] = [pos[k] for k in 'xyz']
     if isinstance(seen.get('blocks'), dict):
         evidence['block_names_before'] = visible_block_names(seen)
     owner = seen.get('owner_seen') or {}

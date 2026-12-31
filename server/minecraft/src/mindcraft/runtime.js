@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import { inventory } from '../world/inventory-sync.js';
 import { Vec3 } from 'vec3';
-import { doorToggle, beginPlacement, placementReport, placementObstacle, PlacedBlocks, protectBuildingRoutes } from '../world/placement.js';
+import { doorToggle, feetCell, beginPlacement, placementReport, placementObstacle, PlacedBlocks, protectBuildingRoutes } from '../world/placement.js';
 import { craftReport, itemCraft, materialEvidence } from '../world/crafting.js';
 import { preferExposedBlocks, awaitArrivalPickup, awaitBreakPickup, awaitLastPickup, collectionReport, inventoryDelta } from '../world/collection.js';
 import { BodyCommands } from '../body-command.js';
@@ -437,6 +437,8 @@ export class MindcraftRunner extends BodyCommands {
     if (c.destination && bot === this.bot && bot?.inventory) {
       const sync = await awaitArrivalPickup(bot, before, c.destination, c.token.signal);
       if (sync) note.arrival_sync = sync;
+      if (bot === this.bot && !c.token.cancelled)
+        note.movement = { destination: c.destination, feet: feetCell(bot) };
     }
     if (c.breakAt && c.dropSync) {
       note.break_drop_sync = c.dropSync;

@@ -326,7 +326,7 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
             world, model, loop, _ = self.make([end('done')])
             seen = await world.observe()
             world.diagnostics = 'materials'
-            seen.update(inventory={'oak_planks': 8}, summary=summary, surroundings='visible wall',
+            seen.update(inventory={'oak_planks': 8}, pos=dict(x=0.5, y=64, z=-2.4), summary=summary, surroundings='visible wall',
                         owner_seen={'name': 'owner', 'visible': False})
             world.observe = AsyncMock(return_value=seen)
             await loop.open()
@@ -336,6 +336,8 @@ class WorldLoopTest(unittest.IsolatedAsyncioTestCase):
             decision, = [c.kwargs for c in loop.trace.call_args_list if c.args[0] == 'decision']
             self.assertEqual('oak_planks 8' in model.seen[0], not summary)
             self.assertEqual(decision.get('inventory_before'), None if summary else {'oak_planks': 8})
+            self.assertEqual('x=0.5 y=64 z=-2.4' in model.seen[0], not summary)
+            self.assertEqual(decision.get('position_before'), None if summary else [0.5, 64, -2.4])
             self.assertEqual('visible wall' in model.seen[0], not summary)
             self.assertEqual(decision.get('surroundings_before'), None if summary else 'visible wall')
             self.assertIs(decision.get('owner_visible_before'), None if summary else False)

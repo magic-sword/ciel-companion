@@ -59,6 +59,18 @@ export class WorldSession {
       const result = { ok: Boolean(rest.ok), ...(rest.reason ? { reason: rest.reason } : {}), ...(rest.detail ? { detail: rest.detail } : {}),
         ...(rest.note?.output !== undefined ? { output: rest.note.output } : {}) };
       if (result.ok && rest.note?.arrival_sync) result.arrival_sync = rest.note.arrival_sync;
+      if (result.ok && rest.note?.movement) {
+        result.movement = rest.note.movement;
+        // GoalNear can finish in an adjacent cell. Preserve the raw command log for diagnostics.
+        const { destination, feet } = result.movement;
+        const target = destination.join(', ');
+        const report = '移動先の指定 (' + target + ')。終了時の足元のマスは' +
+          (feet ? '(' + feet.join(', ') + ')' : '未確認') + '。';
+        const output = String(result.output ?? '');
+        const reached = 'You have reached at ' + target + '.';
+        result.summary = '操作 #' + id + '：' +
+          (output.includes(reached) ? output.replace(reached, report) : output + '\n' + report).trim();
+      }
       if (result.ok && rest.note?.door_sync) result.door_sync = rest.note.door_sync;
       if (result.ok && rest.note?.break_drop_sync) result.break_drop_sync = rest.note.break_drop_sync;
       if (result.ok && rest.note?.break_sync) result.break_sync = rest.note.break_sync;

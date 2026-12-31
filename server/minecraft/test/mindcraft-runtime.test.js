@@ -146,6 +146,20 @@ test('stop reaches the native action manager even while inference cancellation i
   await halt;
 });
 
+test('coordinate movement samples the body after execution, flooring negative coordinates', async () => {
+  const runner = new MindcraftRunner(() => {}, null);
+  const bot = { entity: { position: new Vec3(0.5, 64, 0.5) }, inventory: { items: () => [] }, entities: {} };
+  runner.bot = bot;
+  runner.direct = true;
+  runner.agent = { actions: { async runAction() {
+    bot.entity.position = new Vec3(0.5, 64, -1.92);
+    return { message: 'done' };
+  } } };
+  const note = await runner.command({ args: { text: '!goToCoordinates(0, 64, -3, 1)' },
+    destination: [0, 64, -3], token: { signal: new AbortController().signal } });
+  assert.deepEqual(note.movement, { destination: [0, 64, -3], feet: [0, 64, -2] });
+});
+
 test('fast script actions are spaced and a stopped command never reaches Mindcraft', async () => {
   const runner = new MindcraftRunner(() => {}, null);
   const starts = [];

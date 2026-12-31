@@ -25,6 +25,24 @@ import { useVersion } from '../src/vendor/mindcraft/src/utils/mcdata.js';
 
 useVersion('1.21.11');
 
+test('coordinate result reports actual feet without losing raw output or pickup evidence', async () => {
+  const output = 'Action output:\nFound non-destructive path.\nYou have reached at 0, 64, -3.\n';
+  const w = await setup({ run: async c => ({ ok: true, note: { output, arrival_sync: { gained: true },
+    movement: { destination: c.destination, feet: [0, 64, -2] } } }) });
+  try {
+    await w.join();
+    const r = await w.call('POST', '/act', { action: 'goToCoordinates', args: [0, 64, -3, 1], wait_ms: 1000 });
+    const [done] = await events(w, 'action_done');
+    assert.deepEqual(r.json.result.movement, { destination: [0, 64, -3], feet: [0, 64, -2] });
+    assert.equal(r.json.result.summary, done.summary);
+    assert.equal(done.output, output);
+    assert.deepEqual(done.arrival_sync, { gained: true });
+    assert.ok(done.summary.includes('Found non-destructive path.'));
+    assert.ok(done.summary.includes('移動先の指定 (0, 64, -3)。終了時の足元のマスは(0, 64, -2)。'));
+    assert.doesNotMatch(done.summary, /You have reached/);
+  } finally { await w.close(); }
+});
+
 function fakeBot() {
   return {
     entity: { position: new Vec3(10, 64, -5) },
