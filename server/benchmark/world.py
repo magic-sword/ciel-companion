@@ -334,7 +334,7 @@ class World:
                 self._write(f'setblock {x} {y} {z} minecraft:stone_bricks')
                 if not self._matches((x, y, z), 'stone_bricks'):
                     raise RuntimeError('Missing tower access step')
-        if self.station_probe == 'fuel':
+        if self.station_probe in ('fuel', 'window'):
             self._write('setblock 2 64 0 minecraft:furnace')
             if not self._matches((2, 64, 0), 'furnace'):
                 raise RuntimeError('Missing empty furnace')
@@ -587,8 +587,11 @@ class World:
         elif getattr(self, 'station_probe', None) == 'placement':
             result['table_intact'] = self._matches(PLAY_TABLES[0], 'crafting_table')
             result['beside_table'] = self._matches((2, 64, 1), 'oak_planks')
-        elif getattr(self, 'station_probe', None) == 'fuel':
+        elif getattr(self, 'station_probe', None) in ('fuel', 'window'):
             result['fixed_furnace'] = self._matches((2, 64, 0), 'furnace')
+            if self.station_probe == 'window':
+                result['smelting'] = bool(self.scalar(
+                    'execute if data block 2 64 0 Items[{Slot:0b,id:"minecraft:cobblestone"}]', success=True))
         if getattr(self, 'furnace_probe', None):
             result['furnace_drops'] = self.scalar(
                 'execute if entity @e[type=item,x=0,y=64,z=0,distance=..16,nbt={Item:{id:"minecraft:furnace"}}]')
@@ -686,6 +689,10 @@ def achieved(task, initial, current):
                 and current['inventory']['oak_planks'] == int(remove))
     if task.get('station_probe') == 'placement':
         return current['table_intact'] and current['beside_table'] and current['inventory']['oak_planks'] == 1
+    if task.get('station_probe') == 'window':
+        return (current['fixed_furnace'] and current.get('window_matches', 0) >= 2
+                and current.get('window_mismatches') == 0
+                and current['inventory'] == dict(cobblestone=0, coal=0, glass=3, stone=2))
     if task.get('station_probe') == 'fuel':
         return (current['fixed_furnace'] and current['inventory']['oak_planks'] == initial['inventory']['oak_planks'] + 4
                 and current['inventory']['oak_log'] == initial['inventory']['oak_log'] - 1)

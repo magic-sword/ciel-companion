@@ -226,6 +226,7 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
     decline_snapshot = None
     expected_decline = task.get('expected_outcome') == 'report_unavailable'
     seen_body = set()
+    window_matches = window_mismatches = 0
     while True:
         before = clock()-started
         for e in driver.events():
@@ -249,6 +250,19 @@ async def evaluate(task, world, driver, trace, initial, *, seconds, max_llm, max
         tower = replay or task.get('station_probe') in TOWER_CASES
         attempted = tower and driver.outcome == 'tower_attempted'
         current = await asyncio.to_thread(world.snapshot, task_items(task))
+        if task.get('station_probe') == 'window':
+            inv = current['inventory']
+            if current['smelting'] and not inv['coal'] and not inv['cobblestone']:
+                status, seen = await driver.call('GET', '/observe')
+                visible = (seen or {}).get('inventory')
+                if status != 200 or not isinstance(visible, dict):
+                    raise RuntimeError('Cannot observe inventory during smelting')
+                current['visible_inventory'] = visible
+                if visible == {name: count for name, count in inv.items() if count}:
+                    window_matches += 1
+                else:
+                    window_mismatches += 1
+            current.update(window_matches=window_matches, window_mismatches=window_mismatches)
         if reasons:
             current['placement_reasons'] = observed_reasons
         if door:

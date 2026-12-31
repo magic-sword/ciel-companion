@@ -473,6 +473,9 @@ class WorldDriver:
     async def _station_probe(self, task):
         from .world import TOWER_BASE, TOWER_TOP, TOWER_CASES, HIGH_TOP, DOOR_CASES, PLANK_RING, PLAY_TABLES
         case = task['station_probe']
+        if case == 'window':
+            await self.act('!smeltItem("cobblestone", 2)')
+            return
         if case in ('torch_support', 'detour', 'exposed', 'buried'):
             if case == 'torch_support':
                 # Supply ingredients while the bot is still above the arena, outside torch range.

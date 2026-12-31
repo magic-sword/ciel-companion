@@ -79,6 +79,10 @@ def study_tasks(tasks):
         result.append(dict(id='lab_station_' + case, modes=['world'], station_probe=case,
                            play_tables=True, forest='none', inventory=inv, milestones=list(dict(inv, cobblestone=1)),
                            item='cobblestone', count=1, budget={'seconds': 60}, prompt=''))
+    result.append(dict(id='lab_station_window', modes=['world'], station_probe='window',
+                       play_tables=True, forest='none', inventory={'cobblestone': 2, 'coal': 1, 'glass': 3},
+                       milestones=['cobblestone', 'coal', 'glass'], item='stone', count=2,
+                       budget={'seconds': 60}, prompt=''))
     result.append(dict(id='lab_station_reasons', modes=['world'], station_probe='reasons',
                        play_tables=True, forest='none', inventory={'oak_stairs': 1, 'oak_planks': 1},
                        milestones=['oak_stairs', 'oak_planks'], item='oak_planks', count=1,
