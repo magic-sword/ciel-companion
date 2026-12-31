@@ -57,6 +57,20 @@ class Lab(unittest.IsolatedAsyncioTestCase):
                 ws = place_workspace('empty', 'game', live=Path(tmp) / 'live', study_knowledge=notes['all'])
                 self.assertEqual(ws['sha256'], '8f9fbd23fc7f2b0f53b8b53659b95b21bf6572e86e1a095ea80d95cef1785c0a')
 
+    def test_brick_transfer_covers_every_subset_in_original_order(self):
+        prefix = 'lab_transfer_bricks'
+        tasks = {t['id']: t for t in load_tasks()}
+        full = tasks[prefix + '_all']['study_knowledge'].splitlines(keepends=True)
+        header = ''.join(full[:-3])
+        for mask, suffix in enumerate(('', '_house', '_stone', '_context', '_furnace',
+                                       '_house_furnace', '_stone_furnace', '_all')):
+            name = prefix + suffix
+            expected = dict(tasks[prefix], id=name)
+            if mask:
+                notes = ''.join(line for i, line in enumerate(full[-3:]) if mask & (1 << i))
+                expected['study_knowledge'] = header + notes
+            self.assertEqual(tasks[name], expected)
+
     def test_bricks_transfer_requires_the_finished_product_without_recipe_hints(self):
         from server.benchmark.world import achieved
         task = next(t for t in load_tasks() if t['id'] == 'lab_transfer_bricks')

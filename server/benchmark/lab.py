@@ -133,13 +133,17 @@ def study_tasks(tasks):
                   item='stone_bricks', count=4, milestones=['furnace', 'stone'],
                   budget={'seconds': 120}, prompt='石レンガを4個作ってください。')
     # P117 verbatim, preserving order and line endings for workspace digest checks.
-    context = ('- [hypothesis] stone_bricks 32個とoak_planks 32個がある。石レンガの小屋を建ててみたい。（2026-12-31）\n'
-               '- [hypothesis] stone_bricksにはstoneが必要。cobblestoneをsmeltItemでstoneにする。（2026-12-31）\n')
+    house = '- [hypothesis] stone_bricks 32個とoak_planks 32個がある。石レンガの小屋を建ててみたい。（2026-12-31）\n'
+    stone = '- [hypothesis] stone_bricksにはstoneが必要。cobblestoneをsmeltItemでstoneにする。（2026-12-31）\n'
     furnace = '- [hypothesis] smeltItemにはかまどが必要。cobblestone 8個でfurnace 1個作れるはず。（2026-12-31）\n'
+    context = house + stone
     for layout in (bricks, dict(bricks, id='lab_transfer_bricks_fixed', fixed_furnace=True)):
         result.append(layout)
         for label, notes in [('all', context + furnace), ('context', context), ('furnace', furnace)]:
             result.append(dict(layout, id=layout['id'] + '_' + label, study_knowledge=_P69_HEADER + notes))
+    for label, notes in [('house', house), ('stone', stone), ('house_furnace', house + furnace),
+                         ('stone_furnace', stone + furnace)]:
+        result.append(dict(bricks, id=bricks['id'] + '_' + label, study_knowledge=_P69_HEADER + notes))
     result.append(dict(id='lab_cobblestone', modes=['loop'], forest='near',
                        ores={'coal_ore': 1, 'iron_ore': 1}, inventory={'stone_pickaxe': 1},
                        item='cobblestone', count=3, milestones=['coal', 'raw_iron'],
