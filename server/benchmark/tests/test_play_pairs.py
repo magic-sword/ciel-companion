@@ -128,6 +128,25 @@ class PairedStudy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Mismatched limits'):
             audit(*roots, repeats=[again])
 
+    def test_wall_inference_columns_do_not_count_next_request_or_blend_incomplete_waits(self):
+        from server.benchmark.wall_memo import inference_columns
+        timing = dict(dispatch=-0.2, first_content=2.2, decision=3.1, cutoff=5.1,
+                      inference=dict(request='request', prompt_tokens=300, cached_tokens=0))
+        pending = dict(dispatch=4, cutoff=5.1, inference=dict(request='next'))
+        result = inference_columns(dict(decisions=[dict(timing=timing)], open_request=pending))
+        self.assertEqual(result['post_request'], 'request')
+        self.assertEqual(result['cached_tokens'], 0)
+        self.assertEqual(result['first_content_seconds'], 2.4)
+        self.assertEqual(result['content_to_decision_seconds'], 0.9)
+        self.assertEqual(result['dispatch_to_decision_seconds'], 3.3)
+        self.assertIsNone(result['unfinished_seconds'])
+        result = inference_columns(dict(decisions=[], open_request=pending))
+        self.assertEqual(result['unfinished_seconds'], 1.1)
+        self.assertIsNone(result['first_content_seconds'])
+        self.assertIsNone(result['cached_tokens'])
+        self.assertIsNone(result['dispatch_to_decision_seconds'])
+        self.assertTrue(all(v is None for v in inference_columns(None).values()))
+
     def test_end_decision_does_not_imply_completion_observed(self):
         from server.benchmark.wall_memo import audit
         roots, trace, joined, first = self.wall_reports()

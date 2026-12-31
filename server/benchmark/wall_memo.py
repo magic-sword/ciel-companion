@@ -68,6 +68,25 @@ def selected_trials(roots, label, expected, limits, seeds):
     return trials
 
 
+def inference_columns(window):
+    """Use the first post-goal decision, or the unfinished request if there was none."""
+    decisions = window.get('decisions', []) if window else []
+    timing = (decisions[0].get('timing') if decisions else (window or {}).get('open_request')) or {}
+    info = timing.get('inference', {})
+
+    def duration(start, end):
+        if start in timing and end in timing:
+            return round(timing[end] - timing[start], 3)
+
+    return dict(post_request=info.get('request'), post_prefix=info.get('prefix'),
+                post_latest=info.get('latest'), latest_chars=info.get('latest_chars'),
+                prompt_tokens=info.get('prompt_tokens'), cached_tokens=info.get('cached_tokens'),
+                first_content_seconds=duration('dispatch', 'first_content'),
+                content_to_decision_seconds=duration('first_content', 'decision'),
+                dispatch_to_decision_seconds=duration('dispatch', 'decision'),
+                unfinished_seconds=None if decisions else duration('dispatch', 'cutoff'))
+
+
 def audit(empty, play, pond, *, repeats=(), seeds=None):
     manifest = read(empty[0] / 'report.json')['manifest']
     expected = condition(manifest)
@@ -111,7 +130,7 @@ def audit(empty, play, pond, *, repeats=(), seeds=None):
                                  decisions_before_verified=wall['decisions_before_verification'],
                                  decisions_total=stats['decisions'], actions=stats['actions'],
                                  placements=json.dumps(wall['placements']), verified=wall['verified_line'],
-                                 completion_observed=trial.get('completion_observed'),
+                                 completion_observed=trial.get('completion_observed'), **inference_columns(window),
                                  open_request=json.dumps(window['open_request'] if window else None),
                                  after_goal_decisions=json.dumps(window['decisions'] if window else None),
                                  trace=trace.as_posix()))
