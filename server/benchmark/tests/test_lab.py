@@ -10,6 +10,21 @@ from server.benchmark.world import World
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
+    def test_empty_hand_keeps_supplies_out_of_every_hotbar_slot(self):
+        tasks = {t['id']: t for t in load_tasks()}
+        world = Mock(player='Ciel_Debug')
+        for height in (1, 2, 3):
+            base = tasks[f'lab_support_{height}']
+            task = tasks[base['id'] + '_empty_hand']
+            self.assertEqual(task, dict(base, id=task['id'], empty_hand=True))
+            world.reset_mock()
+            World._supply(world, task)
+            self.assertEqual([call.args[0] for call in world._write.call_args_list], [
+                'item replace entity Ciel_Debug inventory.0 with minecraft:stone_bricks 1',
+                f'item replace entity Ciel_Debug inventory.1 with minecraft:oak_planks {height}'])
+            World._supply(world, base)
+            world._write.assert_called_with(f'give Ciel_Debug minecraft:oak_planks {height}')
+
     def test_direct_stacks_preserve_material_roles_without_coordinates_or_replacements(self):
         from server.benchmark.lab import stack_memory
         from server.benchmark.play_review import direct_stacks

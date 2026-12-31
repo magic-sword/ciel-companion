@@ -42,6 +42,25 @@ class SupportPairs(unittest.TestCase):
         (folder / 'trace.jsonl').write_text(''.join(json.dumps(e) + '\n' for e in rows), encoding='utf8')
         return root
 
+    def test_observation_comparison_is_optional_and_separate_from_history(self):
+        def views():
+            return compare([self.a, self.b])[0]['observations']
+
+        self.assertEqual(views(), dict(first=None, recall=None))
+        for root, token in ((self.a, 'a'), (self.b, 'b')):
+            path = next(root.glob('*/trace.jsonl'))
+            with path.open('a', encoding='utf8') as stream:
+                for stage in ('first', 'recall'):
+                    view = dict(kind='support_view', stage=stage, rendered=(token if stage == 'first' else 'c')*64,
+                                without=dict(held='d'*64, pos='', raw='e'*64),
+                                reply=token*64 if stage == 'recall' else None)
+                    print(json.dumps(view), file=stream)
+        self.assertEqual(views()['first'], dict(same=False, omission_matches=['held'], reply_equal=None))
+        self.assertEqual(views()['recall'], dict(same=True, omission_matches=None, reply_equal=False))
+        with path.open('a', encoding='utf8') as stream:
+            print(json.dumps(view), file=stream)
+        self.assertIsNone(views()['recall'])
+
     def test_outcome_changes_are_not_input_differences(self):
         self.save('withheld', item='stone_bricks')
         [pair] = compare([self.a, self.b])

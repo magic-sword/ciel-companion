@@ -5,10 +5,31 @@ import re
 from pathlib import Path
 
 from .play_pairs import condition, events, read
+from .support_recall import VIEW_FIELDS
 
 
 def digest(value):
     return isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value) is not None
+
+
+def view_comparison(arms, stage):
+    views = []
+    for mode in ('shown', 'withheld'):
+        matches = [r for r in arms[mode][2] if r.get('stage') == stage] if mode in arms else []
+        if len(matches) != 1 or not digest(matches[0].get('rendered')):
+            return None
+        views.append(matches[0])
+    left, right = views
+    same = left['rendered'] == right['rendered']
+    replies = [v.get('reply') for v in views]
+    omissions = [v.get('without') for v in views]
+    matches = None
+    if not same and all(isinstance(d, dict) for d in omissions):
+        a, b = omissions
+        matches = [k for k in VIEW_FIELDS
+                   if digest(a.get(k)) and a[k] == b.get(k)]
+    return dict(same=same, omission_matches=matches,
+                reply_equal=replies[0] == replies[1] if all(map(digest, replies)) else None)
 
 
 def evidence(rows, shown):
@@ -61,7 +82,9 @@ def compare(roots):
             if mode in arms:
                 raise ValueError(f'Duplicate {mode} trial: {key}')
             path = root / f'{key[0]}-s{key[1]}-r{key[2]}' / 'trace.jsonl'
-            data, result = evidence(list(events(path)) if path.is_file() else [], mode == 'shown')
+            rows = list(events(path)) if path.is_file() else []
+            data, result = evidence(rows, mode == 'shown')
+            views = [r for r in rows if r['kind'] == 'support_view']
             source = dict(trial.get('recovery_source') or {})
             if (source.pop('reason', None) != mode or not digest(source.get('candidate_sha256'))
                     or trial.get('status') not in ('passed', 'failed')):
@@ -69,13 +92,14 @@ def compare(roots):
             if data is not None:
                 data.update(condition=condition(m), source=source,
                             **{k: trial[k] for k in ('workspace', 'fixture_sha256', 'fixture', 'initial', 'budget')})
-            arms[mode] = data, dict(result, reason=trial['reason'], seconds=trial.get('time_to_goal_seconds'))
+            arms[mode] = data, dict(result, reason=trial['reason'], seconds=trial.get('time_to_goal_seconds')), views
     pairs = []
     for (task, seed, repeat), arms in sorted(groups.items()):
         left, right = (arms.get(k, (None,))[0] for k in ('shown', 'withheld'))
         differences = (['missing_evidence'] if left is None or right is None else
                        [k for k in left if left[k] != right[k]])
         pairs.append(dict(task=task, seed=seed, repeat=repeat, differences=differences,
+                          observations={s: view_comparison(arms, s) for s in ('first', 'recall')},
                           **{k: v[1] for k, v in arms.items()}))
     return pairs
 

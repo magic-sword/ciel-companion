@@ -165,6 +165,19 @@ class World:
                                       'Cannot access', 'outside of the world', 'not loaded', 'too many blocks')):
             raise RuntimeError('Fixture command failed: ' + command.split()[0])
 
+    def _supply(self, task):
+        # Clearing items leaves the selected hotbar slot from the previous trial intact.
+        empty = task.get('empty_hand')
+        if empty and (not task['id'].startswith('lab_') or len(task['inventory']) > 27):
+            raise ValueError('Invalid empty-hand fixture')
+        for slot, (item, count) in enumerate(task['inventory'].items()):
+            if not ITEM.fullmatch(item) or not 1 <= count <= 64:
+                raise ValueError('Invalid fixture inventory')
+            if empty:
+                self._write(f'item replace entity {self.player} inventory.{slot} with minecraft:{item} {count}')
+            else:
+                self._write(f'give {self.player} minecraft:{item} {count}')
+
     def reset(self, task, seed):
         self.guard()
         if not self.lease:
@@ -387,10 +400,7 @@ class World:
         route = build_route(self, task) if study and task.get('first_target') else None
         if study:
             self.removed_items = clear_loose_items(self)
-        for item, count in task['inventory'].items():
-            if not ITEM.fullmatch(item) or not 1 <= count <= 64:
-                raise ValueError('Invalid fixture inventory')
-            self._write(f'give {self.player} minecraft:{item} {count}')
+        self._supply(task)
         self.iron_probe = study and task.get('collect_block') == 'iron_ore'
         landing = None
         spawn = f'{start_x + 0.5} 64 {start_z + 0.5}'
@@ -449,6 +459,8 @@ class World:
             place_drop(self, self.drop_terrain)
         if study:
             supplies = task['inventory']
+            if task.get('empty_hand') and self.scalar(f'data get entity {self.player} SelectedItem', success=True):
+                raise RuntimeError('Unexpected held item after reset')
             if (self.scalar(f'data get entity {self.player} Inventory') != len(supplies)
                     or any(self.scalar(f'clear {self.player} minecraft:{item} 0') != n
                            for item, n in supplies.items())):

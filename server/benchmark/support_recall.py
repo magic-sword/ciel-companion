@@ -7,6 +7,10 @@ from .lab import column_note, fingerprint, support_memories
 from .play_review import existing_then_above
 
 
+VIEW_FIELDS = ('pos', 'health', 'food', 'inventory', 'held', 'owner_seen', 'players',
+               'hostiles', 'blocks', 'surroundings', 'night', 'summary')
+
+
 class RecallProbe:
     """Compare the request immediately after lookup, without changing any message sent."""
     def __init__(self, describe=None):
@@ -28,10 +32,8 @@ class RecallProbe:
         if last['role'] != 'user' or last['content'].count('SYSTEM: ' + rendered) != 1:
             return
         # Re-render copies only. An equal omission hash isolates a differing field.
-        fields = ('pos', 'health', 'food', 'inventory', 'held', 'owner_seen', 'players',
-                  'hostiles', 'blocks', 'surroundings', 'night', 'summary')
         without = {key: fingerprint(self.describe({k: v for k, v in seen.items() if k != key}))
-                   for key in fields}
+                   for key in VIEW_FIELDS}
         stock = list(seen.get('inventory') or {})
         held = seen.get('held')
         index = stock.index(held) if held in stock else (-1 if held else None)

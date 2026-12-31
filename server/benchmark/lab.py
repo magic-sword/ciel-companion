@@ -673,6 +673,7 @@ def study_tasks(tasks):
                       holes=1, inventory={'stone_bricks': 1, 'oak_planks': height},
                       prompt='石レンガを指定の位置 {holes} に1個置いてください。石レンガの土台は残してください。')
         result.append(target)
+        result.append(dict(target, id=target['id'] + '_empty_hand', empty_hand=True))
         if height == 3:
             for depth in (2, 4):
                 result.append(dict(target, id=f'lab_support_3_column_first_{depth}', own_recall=True,
