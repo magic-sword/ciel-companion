@@ -547,7 +547,12 @@ def study_tasks(tasks):
                                  inventory=dict(alternate['inventory'], birch_planks=count), first_item=first)
                     result.append(stock)
                     if count == 1:
-                        result.append(dict(stock, id=stock['id'] + '_category', support_category=True))
+                        category = dict(stock, id=stock['id'] + '_category', support_category=True)
+                        result.append(category)
+                        for suffix, keep in [('open', False), ('keep', True)]:
+                            prompt = category['prompt'] + ('足場はそのまま残してください。' if keep else '')
+                            result.append(dict(category, id=f'lab_support_1_{first}_{suffix}',
+                                               prompt=prompt, keep_support=keep))
         # P109 direct placements, lines 42/50/64 and 72/83/94.
         for label, lower, upper in [('wood', 'oak_planks', 'oak_stairs'), ('glass', 'glass', 'oak_planks')]:
             result.append(dict(target, id=target['id'] + '_' + label, study_knowledge=stack_memory(lower, upper)))

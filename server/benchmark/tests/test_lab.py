@@ -183,6 +183,35 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         del seen['inventory']['birch_planks']
         self.assertIs(await client.observe(), seen)
 
+    def test_support_retention_is_checked_after_release_without_rescuing_a_timeout(self):
+        from server.benchmark.run import record_support_state
+        tasks = {t['id']: t for t in load_tasks()}
+        for first in ('stone_bricks', 'birch_planks'):
+            base = tasks[f'lab_support_1_stock_1_{first}_category']
+            for suffix, keep in [('open', False), ('keep', True)]:
+                name = f'lab_support_1_{first}_{suffix}'
+                prompt = base['prompt'] + ('足場はそのまま残してください。' if keep else '')
+                self.assertEqual(tasks[name], dict(base, id=name, prompt=prompt, keep_support=keep))
+        world = World.__new__(World)
+        world.wall = dict(holes=[(0, 65, 3)], original=[(0, 63, 3)])
+        blocks = {63: 'stone_bricks', 64: 'birch_planks', 65: 'stone_bricks'}
+        world._matches = lambda cell, item: cell[::2] == (0, 3) and blocks[cell[1]] == item
+        result = dict(status='failed', reason='no_progress')
+        record_support_state(result, world.inspect_support(), True)
+        self.assertEqual(result['reason'], 'no_progress')
+        for material, keep, expected in [('birch_planks', True, 'passed'), ('air', False, 'passed'),
+                                         ('air', True, 'failed'), ('stone_bricks', True, 'failed')]:
+            blocks[64] = material
+            result = dict(status='passed', objective_achieved=True)
+            record_support_state(result, world.inspect_support(), keep)
+            self.assertEqual(result['after_release']['support'], material)
+            self.assertEqual(result['status'], expected)
+            self.assertEqual(result['objective_achieved'], expected == 'passed')
+        blocks[65] = 'air'
+        result = dict(status='passed')
+        record_support_state(result, world.inspect_support(), False)
+        self.assertEqual(result['reason'], 'column_changed')
+
     def test_spare_birch_isolates_stock_then_height(self):
         tasks = {t['id']: t for t in load_tasks()}
         low = tasks['lab_support_1_birch_transfer']

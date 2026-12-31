@@ -98,6 +98,20 @@ def load_tasks(path=SUITE):
     return suite['tasks']
 
 
+def record_support_state(result, state, keep):
+    """Post-release evidence can invalidate an achievement, never extend its deadline."""
+    result['after_release'] = state
+    if result['status'] != 'passed':
+        return
+    if not state['base_intact'] or not state['target_intact']:
+        reason = 'column_changed'
+    elif keep and state['support'] != 'birch_planks':
+        reason = 'support_not_retained'
+    else:
+        return
+    result.update(status='failed', reason=reason, outcome='not_achieved', objective_achieved=False)
+
+
 def bind_fixture(task, fixture):
     if not task.get('repair_wall'):
         return task
@@ -618,6 +632,9 @@ async def run(args, *, clock=time.monotonic):
                                 await asyncio.wait_for(driver.close(),10)
                                 await wait_body_released(args.url,timeout=10)
                                 safe_release = True
+                                if 'keep_support' in task and result.get('status') in ('passed', 'failed'):
+                                    state = await asyncio.to_thread(world.inspect_support)
+                                    record_support_state(result, state, task['keep_support'])
                             except Exception as exc:
                                 result.update(status='infrastructure_error',reason='cleanup_'+type(exc).__name__)
                     dummy_calls = [e['event'] for e in trace.execution() if e['kind'] == 'agent_event'

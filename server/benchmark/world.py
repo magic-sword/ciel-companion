@@ -482,6 +482,19 @@ class World:
         x, y, z = cell
         return bool(self.scalar(f'execute if block {x} {y} {z} minecraft:{name}', success=True))
 
+    def inspect_support(self):
+        """Read the one-level column after the body has released the world."""
+        [target] = self.wall['holes']
+        [base] = self.wall['original']
+        x, y, z = target
+        if tuple(base) != (x, y - 2, z):
+            raise ValueError('Expected a one-level support fixture')
+        support = (x, y - 1, z)
+        material = next((item for item in ('birch_planks', 'air', 'stone_bricks')
+                         if self._matches(support, item)), 'other')
+        return dict(target_intact=self._matches(target, 'stone_bricks'),
+                    base_intact=self._matches(base, 'stone_bricks'), support=material)
+
     def check_placements(self, events):
         # Check only the last successful placement per cell in the current arena.
         placed = {}
