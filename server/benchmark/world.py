@@ -690,6 +690,8 @@ def achieved(task, initial, current):
                 and current['inventory']['oak_planks'] == int(remove))
     if task.get('station_probe') == 'placement':
         return current['table_intact'] and current['beside_table'] and current['inventory']['oak_planks'] == 1
+    if task.get('station_probe') == 'heat':
+        return current['fixed_furnace'] and current['inventory'] == dict(glass=4, sand=0, coal=0)
     if task.get('station_probe') == 'window':
         return (current['fixed_furnace'] and current.get('window_matches', 0) >= 2
                 and current.get('window_mismatches') == 0

@@ -659,6 +659,22 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(achieved(task, initial, failed))
             self.assertEqual(progress(task, [], initial, failed)['target'], 0)
 
+    async def test_hot_furnace_requires_a_second_batch_without_spare_coal(self):
+        from server.benchmark.world import achieved
+        task = next(t for t in load_tasks() if t['id'] == 'lab_station_heat')
+        initial = dict(inventory=task['inventory'])
+        driver = WorldDriver('test', Mock())
+        driver.call = AsyncMock(side_effect=[(200, initial), (200, dict(result=True)),
+                                             (200, dict(inventory=dict(glass=1, sand=3)))])
+        driver.act = AsyncMock(return_value=dict(ok=True))
+        await driver._play(task)
+        self.assertEqual([c.args[0] for c in driver.act.await_args_list],
+                         ['!smeltItem("sand", 1)', '!smeltItem("sand", 3)'])
+        final = dict(inventory=dict(glass=4, sand=0, coal=0), fixed_furnace=True)
+        self.assertTrue(achieved(task, initial, final))
+        self.assertFalse(achieved(task, initial, dict(final, fixed_furnace=False)))
+        self.assertFalse(achieved(task, initial, dict(final, inventory=dict(glass=1, sand=3, coal=0))))
+
     async def test_smelting_requires_observations_while_items_are_in_the_furnace(self):
         from server.benchmark.world import achieved
         task = next(t for t in load_tasks() if t['id'] == 'lab_station_window')

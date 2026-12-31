@@ -494,6 +494,14 @@ class WorldDriver:
     async def _station_probe(self, task):
         from .world import TOWER_BASE, TOWER_TOP, TOWER_CASES, HIGH_TOP, DOOR_CASES, PLANK_RING, PLAY_TABLES
         case = task['station_probe']
+        if case == 'heat':
+            await self.act('!smeltItem("sand", 1)')
+            status, seen = await self.call('GET', '/observe')
+            self.trace('between_smelts', inventory=seen.get('inventory'))
+            if status != 200 or seen.get('inventory') != {'glass': 1, 'sand': 3}:
+                raise RuntimeError('Missing first glass or unexpected spare fuel')
+            await self.act('!smeltItem("sand", 3)')
+            return
         if case == 'window':
             await self.act('!smeltItem("cobblestone", 2)')
             return

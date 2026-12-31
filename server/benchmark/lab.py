@@ -79,6 +79,9 @@ def study_tasks(tasks):
         result.append(dict(id='lab_station_' + case, modes=['world'], station_probe=case,
                            play_tables=True, forest='none', inventory=inv, milestones=list(dict(inv, cobblestone=1)),
                            item='cobblestone', count=1, budget={'seconds': 60}, prompt=''))
+    result.append(dict(id='lab_station_heat', modes=['world'], station_probe='heat', fixed_furnace=True,
+                       play_tables=True, forest='none', inventory={'sand': 4, 'coal': 1},
+                       milestones=['sand', 'coal'], item='glass', count=4, budget={'seconds': 90}, prompt=''))
     result.append(dict(id='lab_station_window', modes=['world'], station_probe='window',
                        play_tables=True, forest='none', inventory={'cobblestone': 2, 'coal': 1, 'glass': 3},
                        milestones=['cobblestone', 'coal', 'glass'], item='stone', count=2,
