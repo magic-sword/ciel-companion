@@ -239,6 +239,40 @@ test('placement movement preserves blocks, records route changes and restores th
   assert.equal(await path.goto(goal), original);
 });
 
+test('cancelling an unfinished placement search releases listeners and respects a replacement goal', async () => {
+  const bot = new EventEmitter();
+  const original = {};
+  const path = bot.pathfinder = {
+    movements: original,
+    goto() { assert.fail('placement must wait for a final search result'); },
+    setMovements(m) { this.movements = m; },
+    setGoal(goal) {
+      this.goal = goal;
+      bot.emit('goal_updated', goal);
+    }
+  };
+  const start = { route_search: { status: 'noPath', steps: 0 } };
+  protectBuildingRoutes(bot, () => ({ placementStart: start }));
+  const pending = path.goto({});
+  assert.equal(start.route_search, undefined);
+  bot.emit('path_update', { status: 'partial', path: [] });
+  await Promise.resolve();
+  const next = {};
+  path.setGoal(next);
+  bot.emit('path_update', { status: 'noPath', path: [] });
+  await assert.rejects(pending, /GoalChanged/);
+  assert.equal(path.goal, next);
+  assert.equal(path.movements, original);
+  assert.equal(start.route_search.status, 'partial');
+  assert.deepEqual(bot.eventNames(), []);
+
+  const stopped = path.goto({});
+  bot.emit('path_stop');
+  await assert.rejects(stopped, /PathStopped/);
+  assert.equal(path.goal, null);
+  assert.deepEqual(bot.eventNames(), []);
+});
+
 test('only confirmed self-placements are reserved during collection', async () => {
   const existing = [{ min: [9, 64, 0], max: [9, 64, 0] }];
   const position = new Vec3(2, 64, 1);
