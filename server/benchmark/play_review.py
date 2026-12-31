@@ -312,6 +312,10 @@ def review(trace: Path, *, workshop=False):
                         event["known_table"] = table
                 event.update({key: report[key] for key in fields if key in report})
                 event.update(action_id=result["action_id"], changed=result.get("changed"))
+                if kind == "placement" and isinstance(result.get("neighbors_shown"), bool):
+                    event["neighbors_shown"] = result["neighbors_shown"]
+                    event["vertical_neighbors"] = [
+                        dict(target=c.get("target"), name=c.get("name")) for c in result.get("vertical_neighbors", [])]
                 if kind == "placement" and result.get("play_recovery_shown") is True:
                     event["play_recovery_shown"] = True
                 if workshop and kind == "placement":
@@ -750,6 +754,18 @@ def support_response(rounds, trial):
         result["after_release"] = {key: trial["after_release"][key]
                                    for key in ("support", "target_intact", "base_intact")}
     events = [e for row in rounds for e in row["events"]]
+    if trial["task"].startswith("lab_support_2_column_"):
+        result["column_observations"] = []
+        for report in reports:
+            if "neighbors_shown" not in report:
+                continue
+            probe = dict(line=report["line"], shown=report["neighbors_shown"], cells=report["vertical_neighbors"])
+            choice = next((e for e in events if e["kind"] == "decision" and e["line"] > report["line"]), None)
+            if choice:
+                probe["next_choice"] = {k: choice[k] for k in ("line", "choice", "target") if k in choice}
+                if "action_summaries" in choice and type(report.get("action_id")) is int:
+                    probe["summary_visible"] = report["action_id"] in choice["action_summaries"]
+            result["column_observations"].append(probe)
     # The server can observe the target before its action_done. Only match an unambiguous result.
     placed = [reports[i] for i in attempts if reports[i].get("status") == "placed"
               and reports[i].get("after") == "stone_bricks"]

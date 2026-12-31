@@ -467,6 +467,27 @@ class ReviewTests(unittest.TestCase):
         rows.append(dict(kind="gate_sample", line=4))
         self.assertIsNone(gate_recovery(rounds, wall))
 
+    def test_column_probe_distinguishes_withheld_from_missing(self):
+        from server.benchmark.play_review import review, support_response
+        path = self.root / "trace.jsonl"
+        trial = dict(task="lab_support_2_column_hidden", fixture=dict(wall=dict(holes=[[3, 66, 0]])))
+        cells = [dict(target=[3, 64, 0], name="air"), dict(target=[3, 63, 0], name="stone_bricks")]
+        hit = dict(kind="action_done", action_id=2, placement=dict(item="oak_planks", target=[3, 65, 0],
+                   status="not_placed", reason="no_support"))
+        rows = [dict(kind="decision", do=dict(kind="act", action="stats")),
+                dict(kind="world_event", event=hit),
+                dict(kind="decision", action_summaries=[1, 2], do=dict(kind="act", action="placeBlockAt",
+                                                                     args=["oak_planks", 2, 65, 0]))]
+
+        def probes():
+            path.write_text("\n".join(json.dumps(dict(t=i, **r)) for i, r in enumerate(rows)), encoding="utf8")
+            return support_response(review(path), trial)["support_response"]["column_observations"]
+
+        self.assertEqual(probes(), [])
+        hit.update(neighbors_shown=False, vertical_neighbors=cells)
+        self.assertEqual(probes(), [dict(line=2, shown=False, cells=cells, summary_visible=True,
+                                         next_choice=dict(line=3, choice="placeBlockAt", target=[2, 65, 0]))])
+
     def test_support_choices_include_unreported_attempts_before_verified_goal(self):
         from server.benchmark.play_review import review, support_response
         path = self.root / "trace.jsonl"
