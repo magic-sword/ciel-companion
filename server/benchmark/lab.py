@@ -1,5 +1,6 @@
 """Opt-in controlled studies on the dedicated flat research level."""
 import hashlib
+import json
 import re
 import time
 
@@ -11,7 +12,54 @@ GATE_SNAPSHOT = 'gate-p131-7319'
 GATE_VERSION = 'a96e58dc10d67ffba08f353609220ceafcbfc2f51559035d41ee368b7b563e28'
 
 
-def describe_beam_copy(live, *, show_previous=False):
+GATE_TRACE = SNAPSHOTS.parent / 'results/smoke-loop-blocked-1798685012636835859/lab_gate-s7319-r0/trace.jsonl'
+GATE_TRACE_SHA = '04c1e0657974401f27d6b6fa4f7321e9663e162b0a03cf503e9e3427079c1433'
+
+
+def last_placements(events, name, version):
+    """Return only a complete placement trail from the latest matching invocation."""
+    if not name or not version:
+        return None
+    latest = active = None
+    for line, row in enumerate(events, 1):
+        if row.get('kind') in ('world_joined', 'world_left', 'fixture'):
+            active = None
+        if row.get('kind') == 'skill':
+            active = None
+            if (row.get('name'), row.get('version')) == (name, version):
+                latest = None
+                if type(row.get('run_id')) is int:
+                    active = row['run_id']
+            continue
+        if active is None or row.get('kind') != 'world_event':
+            continue
+        event = row['event']
+        if event.get('kind') != 'skill_done' or event.get('run_id') != active:
+            continue
+        active = None
+        if (event.get('skill'), event.get('version')) != (name, version):
+            continue
+        steps = [step for step in event.get('trail', []) if step.get('action') == 'placeBlockAt']
+        if not steps or len(steps) != event.get('placement_review', {}).get('attempts'):
+            continue
+        records = []
+        for step in steps:
+            p = step.get('placement') or {}
+            xyz = p.get('target')
+            if not (isinstance(xyz, list) and len(xyz) == 3 and all(type(v) is int for v in xyz)):
+                break
+            status = p.get('status')
+            if status not in ('placed', 'already_present', 'not_placed'):
+                status = 'unknown'
+            if status in ('placed', 'already_present') and (not p.get('item') or p.get('item') != p.get('after')):
+                status = 'unknown'
+            records.append(dict(target=xyz, status=status))
+        else:
+            latest = dict(line=line, run_id=event['run_id'], records=records)
+    return latest
+
+
+def describe_beam_copy(live, *, mode='scope'):
     """Relabel only the frozen skill on a fresh trial copy. Keep the executable bytes."""
     path = live / 'minecraft/skills/stone_brick_gate.js'
     data = path.read_bytes()
@@ -20,13 +68,27 @@ def describe_beam_copy(live, *, show_previous=False):
         raise ValueError('Unexpected gate revision')
     body = data.split(b'\n', 1)[1]
     header = '// when: 石レンガで門の梁3個を固定座標に配置'
-    if show_previous:
+    evidence = {}
+    if mode == 'recorded':
+        raw = GATE_TRACE.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != GATE_TRACE_SHA:
+            raise ValueError('Unexpected placement source')
+        history = last_placements(map(json.loads, raw.splitlines()), path.stem, version)
+        if not history:
+            raise ValueError('No complete placement history')
+        placed = [r['target'] for r in history['records'] if r['status'] == 'placed']
+        if not placed:
+            raise ValueError('No verified placements')
+        header = data.split(b'\n', 1)[0].decode() + '。前回の設置先 ' + ' '.join(
+            f'({x},{y},{z})' for x, y, z in placed)
+        evidence = dict(trace_sha256=GATE_TRACE_SHA, history=history)
+    elif mode == 'previous':
         # P131 trace 169, 174, 180. Never use the evaluated layout to generate this list.
         header += '。前回の設置先 (3,66,1) (3,66,-1) (3,66,0)'
     updated = (header + '\n').encode() + body
     path.write_bytes(updated)
     return {'source': version, 'version': hashlib.sha256(updated).hexdigest(),
-            'body': hashlib.sha256(body).hexdigest()}
+            'body': hashlib.sha256(body).hexdigest(), **evidence}
 
 
 # Arguments Ciel used on the frozen, parameterless skill in P58.
@@ -286,6 +348,7 @@ def study_tasks(tasks):
     for original in (next(t for t in result if t['id'] == 'lab_gate'), beam):
         result.append(dict(original, id=original['id'] + '_described', describe_beam='scope'))
         result.append(dict(original, id=original['id'] + '_previous', describe_beam='previous'))
+        result.append(dict(original, id=original['id'] + '_recorded', describe_beam='recorded'))
     result.append(dict(beam, id='lab_gate_beam_materials', diagnostics='materials'))
     result.append(dict(beam, id='lab_gate_beam_clearance',
                        prompt=beam['prompt'].replace('中央の通路は空け', '中央の通路は高さ2マスを空け')))

@@ -540,7 +540,7 @@ async def run(args, *, clock=time.monotonic):
                             description = task.get('describe_beam')
                             result['workspace'] = place_workspace(
                                 args.workspace, args.workspace_scope, study_knowledge=task.get('study_knowledge'),
-                                study_edit=partial(describe_beam_copy, show_previous=description == 'previous')
+                                study_edit=partial(describe_beam_copy, mode=description)
                                 if description else None)
                         async with asyncio.timeout(min(args.setup_seconds,available)):
                             fixture = await asyncio.to_thread(world.reset, task, seed)

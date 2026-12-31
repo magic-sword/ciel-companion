@@ -10,6 +10,28 @@ from server.benchmark.world import World
 
 
 class Lab(unittest.IsolatedAsyncioTestCase):
+    def test_placement_history_is_bound_to_one_complete_run(self):
+        from server.benchmark.lab import last_placements
+        start = dict(kind='skill', name='gate', version='a', run_id=1)
+        steps = [dict(action='placeBlockAt', placement=dict(item='stone', after=after,
+                      target=[i, 66, 1], status=status)) for i, (status, after) in enumerate([
+                          ('placed', 'stone'), ('already_present', 'stone'), ('not_placed', 'air'),
+                          ('placed', 'air'), ('unknown', None)])]
+        end = dict(kind='skill_done', skill='gate', version='a', run_id=1, trail=steps,
+                   placement_review=dict(attempts=len(steps)))
+        def done(**changes):
+            return dict(kind='world_event', event={**end, **changes})
+        rows = [start, done()]
+        result = last_placements(rows, 'gate', 'a')
+        self.assertEqual([r['status'] for r in result['records']],
+                         ['placed', 'already_present', 'not_placed', 'unknown', 'unknown'])
+        for name, version in [('gate', 'b'), ('other', 'a'), ('gate', None)]:
+            self.assertIsNone(last_placements(rows, name, version))
+        for tail in [[], [done(run_id=2)], [done(version='b')], [done(skill='other')],
+                     [dict(kind='world_joined'), done()], [done(trail=steps[1:])]]:
+            self.assertIsNone(last_placements(rows + [start] + tail, 'gate', 'a'))
+        self.assertEqual(last_placements(rows + [dict(start, version='b'), done(version='b')], 'gate', 'a'), result)
+
     def test_gate_description_changes_only_the_copy_header(self):
         from hashlib import sha256
         from pathlib import Path
@@ -24,6 +46,9 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             task = tasks[name + '_described']
             self.assertEqual(task, dict(tasks[name], id=name + '_described', describe_beam='scope'))
             validate_lab(args, [task])
+            recorded = tasks[name + '_recorded']
+            self.assertEqual(recorded, dict(tasks[name], id=name + '_recorded', describe_beam='recorded'))
+            validate_lab(args, [recorded])
             previous = tasks[name + '_previous']
             self.assertEqual(previous, dict(tasks[name], id=name + '_previous', describe_beam='previous'))
             validate_lab(SimpleNamespace(**vars(args), seed=[7320]), [previous])
@@ -54,9 +79,23 @@ class Lab(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(info['version'], sha256(updated).hexdigest())
             (live / relative).write_bytes(original)
             with patch.object(lab, 'GATE_VERSION', sha256(original).hexdigest()):
-                previous = lab.describe_beam_copy(live, show_previous=True)
+                previous = lab.describe_beam_copy(live, mode='previous')
             self.assertEqual(previous['body'], info['body'])
             self.assertIn(b'(3,66,1) (3,66,-1) (3,66,0)', (live / relative).read_bytes())
+            (live / relative).write_bytes(original)
+            trace = root / 'trace.jsonl'
+            trace.write_bytes(b'{}')
+            history = dict(records=[dict(status=status, target=[x, 66, 0])
+                                    for x, status in enumerate(('placed', 'not_placed', 'already_present'))])
+            with patch.object(lab, 'GATE_VERSION', sha256(original).hexdigest()), patch.object(lab, 'GATE_TRACE', trace):
+                with self.assertRaisesRegex(ValueError, 'source'):
+                    lab.describe_beam_copy(live, mode='recorded')
+                with patch.object(lab, 'GATE_TRACE_SHA', sha256(b'{}').hexdigest()), \
+                     patch.object(lab, 'last_placements', return_value=history):
+                    info = lab.describe_beam_copy(live, mode='recorded')
+            self.assertEqual(info['history'], history)
+            self.assertEqual((live / relative).read_text(encoding='utf8').splitlines()[0],
+                             '// when: old。前回の設置先 (0,66,0)')
 
     def test_stocked_workshop_changes_only_the_supplies(self):
         tasks = {t['id']: t for t in load_tasks()}
